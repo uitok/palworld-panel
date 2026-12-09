@@ -108,7 +108,7 @@ fn rejects_unrelated_player_save_that_fails_to_parse() {
 
     let error = remap_world(&input, &output, &mapping(), &RemapOptions::default()).unwrap_err();
 
-    let expected_path = input.join("Players").join(player_name(C));
+    let expected_path = fs::canonicalize(input.join("Players").join(player_name(C))).unwrap();
     assert!(
         matches!(&error, RemapError::Parse { path, .. } if path == &expected_path),
         "unrelated player save must be parsed through its real path, got {error:?}"
