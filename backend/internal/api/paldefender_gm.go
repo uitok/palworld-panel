@@ -17,11 +17,11 @@ import (
 
 const palDefenderGMRequestLimit = 256 << 10
 
-func (s Server) palDefenderGMStatus(c *gin.Context) {
+func (s *Server) palDefenderGMStatus(c *gin.Context) {
 	ok(c, s.defender.GMStatus(c.Request.Context()))
 }
 
-func (s Server) palDefenderGMPlayers(c *gin.Context) {
+func (s *Server) palDefenderGMPlayers(c *gin.Context) {
 	response, err := s.defender.RESTPlayers(c.Request.Context())
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -30,7 +30,7 @@ func (s Server) palDefenderGMPlayers(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderGMPlayer(c *gin.Context) {
+func (s *Server) palDefenderGMPlayer(c *gin.Context) {
 	response, err := s.defender.RESTPlayer(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -39,7 +39,7 @@ func (s Server) palDefenderGMPlayer(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderGMItems(c *gin.Context) {
+func (s *Server) palDefenderGMItems(c *gin.Context) {
 	limit, err := strconv.Atoi(c.DefaultQuery("limit", "100"))
 	if err != nil || limit < 1 || limit > 5000 {
 		fail(c, http.StatusBadRequest, "invalid_limit", "limit must be between 1 and 5000")
@@ -49,7 +49,7 @@ func (s Server) palDefenderGMItems(c *gin.Context) {
 	ok(c, gin.H{"items": items, "returned": len(items)})
 }
 
-func (s Server) palDefenderGMInventory(c *gin.Context) {
+func (s *Server) palDefenderGMInventory(c *gin.Context) {
 	response, err := s.defender.RESTInventory(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -58,7 +58,7 @@ func (s Server) palDefenderGMInventory(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderGMGiveItems(c *gin.Context) {
+func (s *Server) palDefenderGMGiveItems(c *gin.Context) {
 	var request paldefender.GiveItemsRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -69,7 +69,7 @@ func (s Server) palDefenderGMGiveItems(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMRemoveItems(c *gin.Context) {
+func (s *Server) palDefenderGMRemoveItems(c *gin.Context) {
 	var request paldefender.RemoveItemsRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -80,7 +80,7 @@ func (s Server) palDefenderGMRemoveItems(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMTeleport(c *gin.Context) {
+func (s *Server) palDefenderGMTeleport(c *gin.Context) {
 	var request paldefender.TeleportRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -91,7 +91,7 @@ func (s Server) palDefenderGMTeleport(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMSendMessage(c *gin.Context) {
+func (s *Server) palDefenderGMSendMessage(c *gin.Context) {
 	var input struct {
 		SendType string `json:"SendType"`
 		Message  string `json:"Message"`
@@ -106,7 +106,7 @@ func (s Server) palDefenderGMSendMessage(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMBroadcast(c *gin.Context) {
+func (s *Server) palDefenderGMBroadcast(c *gin.Context) {
 	var request struct {
 		Message string `json:"message" binding:"required"`
 		Alert   bool   `json:"alert"`
@@ -120,19 +120,19 @@ func (s Server) palDefenderGMBroadcast(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMKick(c *gin.Context) {
+func (s *Server) palDefenderGMKick(c *gin.Context) {
 	s.palDefenderGMPunishment(c, s.defender.RESTKick)
 }
 
-func (s Server) palDefenderGMBan(c *gin.Context) {
+func (s *Server) palDefenderGMBan(c *gin.Context) {
 	s.palDefenderGMPunishment(c, s.defender.RESTBan)
 }
 
-func (s Server) palDefenderGMUnban(c *gin.Context) {
+func (s *Server) palDefenderGMUnban(c *gin.Context) {
 	s.palDefenderGMPunishment(c, s.defender.RESTUnban)
 }
 
-func (s Server) palDefenderGMPunishment(c *gin.Context, action func(ctx context.Context, identifier string, request paldefender.PunishmentRequest) (paldefender.RESTActionResult, error)) {
+func (s *Server) palDefenderGMPunishment(c *gin.Context, action func(ctx context.Context, identifier string, request paldefender.PunishmentRequest) (paldefender.RESTActionResult, error)) {
 	var request paldefender.PunishmentRequest
 	if c.Request.ContentLength != 0 {
 		if err := bindPalDefenderGMJSON(c, &request); err != nil {

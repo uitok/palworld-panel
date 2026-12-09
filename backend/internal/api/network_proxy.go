@@ -33,7 +33,7 @@ func (f communityProxyFetcher) Fetch(ctx context.Context, query communityservers
 	return client.Fetch(ctx, query)
 }
 
-func (s Server) getNetworkProxyConfig(c *gin.Context) {
+func (s *Server) getNetworkProxyConfig(c *gin.Context) {
 	config, err := s.networkProxy.Config()
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "network_proxy_read_failed", err.Error())
@@ -42,7 +42,7 @@ func (s Server) getNetworkProxyConfig(c *gin.Context) {
 	ok(c, config)
 }
 
-func (s Server) putNetworkProxyConfig(c *gin.Context) {
+func (s *Server) putNetworkProxyConfig(c *gin.Context) {
 	var request networkproxy.ConfigUpdate
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -56,7 +56,7 @@ func (s Server) putNetworkProxyConfig(c *gin.Context) {
 	ok(c, config)
 }
 
-func (s Server) testNetworkProxy(c *gin.Context) {
+func (s *Server) testNetworkProxy(c *gin.Context) {
 	var request networkproxy.TestRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())

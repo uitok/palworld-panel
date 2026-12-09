@@ -10,7 +10,7 @@ type debugLoggingUpdate struct {
 	Enabled bool `json:"enabled"`
 }
 
-func (s Server) debugLoggingStatus(c *gin.Context) {
+func (s *Server) debugLoggingStatus(c *gin.Context) {
 	logger := s.cfg.DebugLogger()
 	if logger == nil {
 		ok(c, gin.H{
@@ -25,7 +25,7 @@ func (s Server) debugLoggingStatus(c *gin.Context) {
 	ok(c, logger.Status())
 }
 
-func (s Server) putDebugLogging(c *gin.Context) {
+func (s *Server) putDebugLogging(c *gin.Context) {
 	logger := s.cfg.DebugLogger()
 	if logger == nil {
 		fail(c, http.StatusServiceUnavailable, "debug_logging_unavailable", "debug logging is unavailable")

@@ -127,7 +127,7 @@ func (s *gmIdempotencyStore) do(
 	return result, false, err
 }
 
-func (s Server) runPalDefenderGMWrite(c *gin.Context, request any, action func(context.Context) (any, error)) {
+func (s *Server) runPalDefenderGMWrite(c *gin.Context, request any, action func(context.Context) (any, error)) {
 	key := c.GetHeader(palDefenderGMRequestHeader)
 	if key == "" {
 		fail(c, http.StatusBadRequest, "idempotency_key_required", palDefenderGMRequestHeader+" is required for GM write operations")

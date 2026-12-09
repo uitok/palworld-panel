@@ -38,7 +38,7 @@ type breedPrincipal struct {
 
 var astrBotNonces sync.Map
 
-func (s Server) exchangeBreedSession(c *gin.Context) {
+func (s *Server) exchangeBreedSession(c *gin.Context) {
 	var input struct {
 		Ticket string `json:"ticket" binding:"required"`
 	}
@@ -69,7 +69,7 @@ func (s Server) exchangeBreedSession(c *gin.Context) {
 	ok(c, breedPrincipal{Subject: subject, QQID: identity.QQID, PlayerUID: identity.PlayerUID, Nickname: identity.Nickname, Balance: &balance})
 }
 
-func (s Server) breedSessionAuth() gin.HandlerFunc {
+func (s *Server) breedSessionAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		cookie, err := c.Cookie(breedSessionCookie)
 		if err != nil {
@@ -100,9 +100,9 @@ func currentBreedPrincipal(c *gin.Context) breedPrincipal {
 	return breedPrincipal{}
 }
 
-func (s Server) breedSessionMe(c *gin.Context) { ok(c, currentBreedPrincipal(c)) }
+func (s *Server) breedSessionMe(c *gin.Context) { ok(c, currentBreedPrincipal(c)) }
 
-func (s Server) breedCatalog(c *gin.Context) {
+func (s *Server) breedCatalog(c *gin.Context) {
 	raw, err := s.breeding.Catalog(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusServiceUnavailable, "palcalc_unavailable", err.Error())
@@ -111,7 +111,7 @@ func (s Server) breedCatalog(c *gin.Context) {
 	c.Data(http.StatusOK, "application/json", raw)
 }
 
-func (s Server) breedSubmitJob(c *gin.Context) {
+func (s *Server) breedSubmitJob(c *gin.Context) {
 	principal := currentBreedPrincipal(c)
 	var input breeding.SubmitInput
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -135,7 +135,7 @@ func (s Server) breedSubmitJob(c *gin.Context) {
 	accepted(c, gin.H{"job": job, "balance": balance})
 }
 
-func (s Server) breedHistory(c *gin.Context) {
+func (s *Server) breedHistory(c *gin.Context) {
 	items, err := s.breeding.History(c.Request.Context(), currentBreedPrincipal(c).Subject, 30)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "breeding_history_failed", err.Error())
@@ -147,7 +147,7 @@ func (s Server) breedHistory(c *gin.Context) {
 	ok(c, items)
 }
 
-func (s Server) breedJob(c *gin.Context) {
+func (s *Server) breedJob(c *gin.Context) {
 	if !s.ownsBreedJob(c) {
 		return
 	}
@@ -159,7 +159,7 @@ func (s Server) breedJob(c *gin.Context) {
 	ok(c, job)
 }
 
-func (s Server) breedJobResult(c *gin.Context) {
+func (s *Server) breedJobResult(c *gin.Context) {
 	if !s.ownsBreedJob(c) {
 		return
 	}
@@ -180,7 +180,7 @@ func (s Server) breedJobResult(c *gin.Context) {
 	ok(c, gin.H{"job_id": item.JobID, "status": item.Status, "fingerprint": item.Fingerprint, "stale": s.breedingResultStale(c.Request.Context(), item.Fingerprint), "result": result})
 }
 
-func (s Server) breedControlJob(action string) gin.HandlerFunc {
+func (s *Server) breedControlJob(action string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !s.ownsBreedJob(c) {
 			return
@@ -196,7 +196,7 @@ func (s Server) breedControlJob(action string) gin.HandlerFunc {
 	}
 }
 
-func (s Server) ownsBreedJob(c *gin.Context) bool {
+func (s *Server) ownsBreedJob(c *gin.Context) bool {
 	item, err := s.store.GetBreedingResultByJob(c.Request.Context(), c.Param("id"))
 	if errorsIsNoRows(err) {
 		fail(c, http.StatusNotFound, "job_not_found", "job was not found")
@@ -215,7 +215,7 @@ func (s Server) ownsBreedJob(c *gin.Context) bool {
 
 func errorsIsNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 
-func (s Server) astrBotSignatureAuth() gin.HandlerFunc {
+func (s *Server) astrBotSignatureAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !s.astrbot.Enabled() {
 			fail(c, http.StatusServiceUnavailable, "astrbot_disabled", "AstrBot integration is not configured")
@@ -252,7 +252,7 @@ func (s Server) astrBotSignatureAuth() gin.HandlerFunc {
 	}
 }
 
-func (s Server) astrBotBindingChallenge(c *gin.Context) {
+func (s *Server) astrBotBindingChallenge(c *gin.Context) {
 	var input struct {
 		PlayerUID string `json:"player_uid"`
 		Nickname  string `json:"nickname"`
@@ -291,7 +291,7 @@ func (s Server) astrBotBindingChallenge(c *gin.Context) {
 	ok(c, result)
 }
 
-func (s Server) astrBotQuickSolve(c *gin.Context) {
+func (s *Server) astrBotQuickSolve(c *gin.Context) {
 	var input struct {
 		QQID      string   `json:"qq_id"`
 		PlayerUID string   `json:"player_uid"`
@@ -350,7 +350,7 @@ func (s Server) astrBotQuickSolve(c *gin.Context) {
 	accepted(c, gin.H{"job": job, "balance": balance})
 }
 
-func (s Server) runAstrBotCatalogSync() {
+func (s *Server) runAstrBotCatalogSync() {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -361,7 +361,7 @@ func (s Server) runAstrBotCatalogSync() {
 	}
 }
 
-func (s Server) triggerAstrBotCatalogSync() {
+func (s *Server) triggerAstrBotCatalogSync() {
 	if !s.astrbot.Enabled() {
 		return
 	}
@@ -372,7 +372,7 @@ func (s Server) triggerAstrBotCatalogSync() {
 	}()
 }
 
-func (s Server) syncAstrBotCatalog(ctx context.Context) error {
+func (s *Server) syncAstrBotCatalog(ctx context.Context) error {
 	index, _, err := s.saveIndex.Current(ctx)
 	if err != nil {
 		return err

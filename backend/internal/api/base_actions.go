@@ -13,7 +13,7 @@ import (
 	"palpanel/internal/saveindex"
 )
 
-func (s Server) cleanSaveBase(c *gin.Context) {
+func (s *Server) cleanSaveBase(c *gin.Context) {
 	active, err := s.store.ActiveSaveSource(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "save_source_read_failed", err.Error())
