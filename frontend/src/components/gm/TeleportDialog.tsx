@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { LoaderCircle, MapPin, Users, X } from 'lucide-react';
 import type { PalDefenderTeleportRequest } from '../../types';
+import { useModalFocus } from '../ui/useModalFocus';
 
 export interface TeleportPlayerOption {
   id: string;
@@ -20,6 +21,7 @@ export const TeleportDialog: React.FC<{
   const [y, setY] = useState('');
   const [z, setZ] = useState('');
   const [targetPlayer, setTargetPlayer] = useState('');
+  const dialog = useModalFocus(() => { if (!pending) onClose(); }, open);
 
   useEffect(() => {
     if (!open) return;
@@ -41,7 +43,7 @@ export const TeleportDialog: React.FC<{
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !pending) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="teleport-title" className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="teleport-title" tabIndex={-1} className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div><h2 id="teleport-title" className="flex items-center gap-2 text-base font-black text-slate-900"><MapPin size={17} className="text-sky-500" />传送 {playerName}</h2><p className="mt-1 text-[11px] font-semibold text-slate-400">传送命令仅对当前在线玩家生效。</p></div>
           <button type="button" aria-label="关闭传送窗口" onClick={onClose} disabled={pending} className="text-slate-400 hover:text-slate-700 disabled:opacity-40"><X size={18} /></button>

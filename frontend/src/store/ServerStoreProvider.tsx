@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { Job, ServerMetrics, ServerStatus, SessionInfo } from '../types';
 import { appEvents, readAppStorage, writeAppStorage } from '../config/defaults';
 import { authApi } from '../api/auth';
-import { resetQueryCache } from '../queryClient';
 import { ServerStoreContext } from './serverStoreContext';
 
 type AuthState = 'loading' | 'register' | 'login' | 'authenticated' | 'unavailable';
 
 export const ServerStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [authState, setAuthState] = useState<AuthState>('loading');
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [autoRefresh, setAutoRefreshState] = useState<boolean>(true);
@@ -44,7 +45,7 @@ export const ServerStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       // Drop everything the previous account cached. The query client resets
       // synchronously and never issues a request here, so a 401 can't fan out
       // into a burst of refetches against an already dead session.
-      resetQueryCache();
+      queryClient.clear();
       setSession(null);
       setAuthState('login');
     };
@@ -54,9 +55,10 @@ export const ServerStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       window.removeEventListener(appEvents.authError, onAuthError);
       window.removeEventListener(appEvents.legacyAuthError, onAuthError);
     };
-  }, []);
+  }, [queryClient]);
 
   const completeAuthentication = (nextSession: SessionInfo) => {
+    queryClient.clear();
     setSession(nextSession);
     setAuthState('authenticated');
   };
@@ -67,7 +69,7 @@ export const ServerStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } finally {
       // Runs even when the logout request itself fails: the panel is about to
       // forget this account, so its cached data must not survive in memory.
-      resetQueryCache();
+      queryClient.clear();
       setSession(null);
       setAuthState('login');
     }

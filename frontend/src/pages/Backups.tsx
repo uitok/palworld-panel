@@ -7,9 +7,11 @@ import { tasksApi } from '../api/tasks';
 import type { BackupInfo, BackupVerifyResult, Job, WebDAVConfig } from '../types';
 import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
-import { formatBytes } from '../utils/monitor';
+import { useDialogs } from '../components/ui/useDialogs';
+import { formatBytes } from '../utils/format';
 
 export const Backups: React.FC = () => {
+  const { confirm } = useDialogs();
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeJob, setActiveJob] = useState<Job | null>(null);
@@ -70,8 +72,11 @@ export const Backups: React.FC = () => {
   };
 
   const restoreBackup = async (backup: BackupInfo) => {
-    if (!window.confirm(`恢复备份 "${backup.name}"？当前服务器会先停止，并自动创建 pre-restore 备份。`)) return;
-    if (!window.confirm('这是高风险操作。请再次确认已经通知在线玩家，并理解恢复会覆盖当前存档。')) return;
+    if (!await confirm({
+      title: '恢复备份',
+      message: `恢复备份 "${backup.name}"？当前服务器会先停止，并自动创建 pre-restore 备份。\n这是高风险操作。请先通知在线玩家。恢复会覆盖当前存档。`,
+      confirmationPhrase: 'RESTORE BACKUP',
+    })) return;
     setPendingAction(`restore:${backup.name}`);
     try {
       const job = await backupsApi.restore(backup.name);
@@ -100,8 +105,11 @@ export const Backups: React.FC = () => {
   };
 
   const deleteBackup = async (backup: BackupInfo) => {
-    if (!window.confirm(`删除备份 "${backup.name}"？`)) return;
-    if (!window.confirm('删除后无法从面板恢复，请再次确认。')) return;
+    if (!await confirm({
+      title: '删除备份',
+      message: `删除备份 "${backup.name}"？\n删除后无法从面板恢复。`,
+      confirmationPhrase: 'DELETE BACKUP',
+    })) return;
     setPendingAction(`delete:${backup.name}`);
     try {
       await backupsApi.delete(backup.name);

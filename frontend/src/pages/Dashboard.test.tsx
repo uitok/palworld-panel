@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { QueryProvider } from '../queryClient';
+import { createQueryClient } from '../queryClient';
 import { ServerStoreProvider } from '../store/ServerStoreProvider';
+import { DialogProvider } from '../components/ui/DialogProvider';
 import { Dashboard } from './Dashboard';
 
 const mocks = vi.hoisted(() => ({
@@ -10,7 +12,7 @@ const mocks = vi.hoisted(() => ({
     getStatus: vi.fn(), getMetrics: vi.fn(), getLogs: vi.fn(), getWorld: vi.fn(), resetWorld: vi.fn(),
     start: vi.fn(), stop: vi.fn(), forceStop: vi.fn(),
   },
-  monitorApi: { history: vi.fn() },
+  monitorApi: { history: vi.fn(), snapshot: vi.fn() },
   tasksApi: { waitForJob: vi.fn() },
 }));
 
@@ -36,14 +38,15 @@ describe('Dashboard world reset and stopped logs', () => {
     });
     mocks.serverApi.resetWorld.mockResolvedValue({ id: 'job_reset', type: 'world_reset', status: 'waiting', progress: 0, created_at: '2026-07-10T00:00:00Z' });
     mocks.monitorApi.history.mockResolvedValue([]);
+    mocks.monitorApi.snapshot.mockResolvedValue(null);
     mocks.tasksApi.waitForJob.mockResolvedValue({ id: 'job_reset', type: 'world_reset', status: 'success', progress: 100, message: 'done', created_at: '2026-07-10T00:00:00Z' });
   });
 
   it('reads logs while stopped and requires the exact reset phrase', async () => {
     render(
-      <QueryProvider>
-        <ServerStoreProvider><Dashboard /></ServerStoreProvider>
-      </QueryProvider>,
+      <QueryClientProvider client={createQueryClient()}>
+        <ServerStoreProvider><DialogProvider><Dashboard /></DialogProvider></ServerStoreProvider>
+      </QueryClientProvider>,
     );
 
     expect(await screen.findByText('last persisted line')).toBeInTheDocument();
@@ -51,7 +54,13 @@ describe('Dashboard world reset and stopped logs', () => {
 	await waitFor(() => expect(mocks.serverApi.getLogs).toHaveBeenCalledWith(80, '', '', '', 'game'));
 	fireEvent.change(screen.getByLabelText('日志来源'), { target: { value: 'launcher' } });
 	await waitFor(() => expect(mocks.serverApi.getLogs).toHaveBeenCalledWith(80, '', '', '', 'launcher'));
-    fireEvent.click(await screen.findByRole('button', { name: '重置世界' }));
+    const trigger = await screen.findByRole('button', { name: '重置世界' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: '重置当前世界' }), { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(mocks.serverApi.resetWorld).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
     expect((await screen.findAllByText('ABC123')).length).toBeGreaterThan(0);
     const execute = screen.getByRole('button', { name: '执行重置' });
     expect(execute).toBeDisabled();

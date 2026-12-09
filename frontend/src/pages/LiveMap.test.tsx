@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveMap } from './LiveMap';
+import { DialogProvider } from '../components/ui/DialogProvider';
 
 const mocks = vi.hoisted(() => ({
   getMapEntities: vi.fn(),
@@ -23,7 +24,7 @@ const renderPage = () => {
   return render(
     <MemoryRouter initialEntries={['/map']}>
       <QueryClientProvider client={client}>
-        <LiveMap />
+        <DialogProvider><LiveMap /></DialogProvider>
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -63,15 +64,20 @@ describe('LiveMap', () => {
   });
 
   it('selects a live base and exposes the guarded cleanup action', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: /主基地 150, 250, 20/ }));
     expect(screen.getByText('清理此基地')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '清理此基地' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(mocks.cleanBase).not.toHaveBeenCalled();
 
-    expect(confirm).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '清理此基地' }));
+    const confirm = screen.getByRole('button', { name: '确认' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: /清理基地/ }), { target: { value: '清理基地' } });
+    fireEvent.click(confirm);
     await waitFor(() => expect(mocks.cleanBase).toHaveBeenCalledWith('base-1'));
   });
 });

@@ -6,8 +6,10 @@ import { palDefenderPanelPermissions, securityApi } from '../api/security';
 import { tasksApi } from '../api/tasks';
 import type { Job, PalDefenderRelease, PalDefenderStatus, TokenResult } from '../types';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { useDialogs } from '../components/ui/useDialogs';
 
 export const Security: React.FC = () => {
+  const { confirm } = useDialogs();
   const [status, setStatus] = useState<PalDefenderStatus | null>(null);
   const [releases, setReleases] = useState<PalDefenderRelease[]>([]);
   const [configText, setConfigText] = useState('{}');
@@ -51,7 +53,7 @@ export const Security: React.FC = () => {
   };
 
   const rollback = async () => {
-    if (!window.confirm('回滚到最近一次 PalDefender 备份？')) return;
+    if (!await confirm({ message: '回滚到最近一次 PalDefender 备份？' })) return;
     try {
       const result = await securityApi.rollback();
       setStatus(result);

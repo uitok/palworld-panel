@@ -4,8 +4,11 @@ import { ArchiveRestore, CheckCircle2, Database, FileArchive, Pencil, RefreshCw,
 import { getErrorMessage } from '../api/client';
 import { saveSourcesApi, type SaveImportInspection } from '../api/saveSources';
 import { MigrationWizardButton, SaveMigrationWizard } from '../components/save/SaveMigrationWizard';
+import { useDialogs } from '../components/ui/useDialogs';
+import { formatBytes } from '../utils/format';
 
 export const SaveSources: React.FC = () => {
+  const { confirm } = useDialogs();
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
@@ -121,7 +124,9 @@ export const SaveSources: React.FC = () => {
                     <button type="button" className="pp-button" onClick={() => { setRenamingID(source.id); setRenameValue(source.name); }}><Pencil size={14} />重命名</button>
                     {!source.active && <button type="button" className="pp-button accent" onClick={() => action.mutate({ type: 'activate', id: source.id })}><CheckCircle2 size={14} />激活</button>}
                     {source.active && <button type="button" className="pp-button" onClick={() => action.mutate({ type: 'rebuild', id: source.id })}><RefreshCw size={14} />重建</button>}
-                    {source.kind !== 'server' && !source.active && <button type="button" className="icon-danger" aria-label="删除存档" onClick={() => window.confirm('删除这个导入存档？') && action.mutate({ type: 'remove', id: source.id })}><Trash2 size={15} /></button>}
+                    {source.kind !== 'server' && !source.active && <button type="button" className="icon-danger" aria-label="删除存档" onClick={async () => {
+                      if (await confirm({ message: '删除这个导入存档？' })) action.mutate({ type: 'remove', id: source.id });
+                    }}><Trash2 size={15} /></button>}
                   </>}
                 </div>
               </article>
@@ -145,7 +150,7 @@ export const SaveSources: React.FC = () => {
                   <input type="radio" name="save-world-candidate" aria-label={`世界 ${label}`} value={candidate.id} disabled={!candidate.valid || importMutation.isPending} checked={candidateID === candidate.id} onChange={() => setCandidateID(candidate.id)} />
                   <div className="source-copy">
                     <strong>{label}</strong>
-                    <span>{candidate.relative_path} · {candidate.player_count} 名玩家 · {formatBytes(candidate.level_size)}</span>
+                    <span>{candidate.relative_path} · {candidate.player_count} 名玩家 · {formatBytes(candidate.level_size, { binary: true, maxUnit: 'MiB' })}</span>
                     {candidate.warnings.map((warning) => <span key={`warning-${warning}`} className="candidate-warning">警告：{readableCandidateError(warning)}</span>)}
                     {candidate.errors.map((error) => <span key={`error-${error}`} className="candidate-error">{readableCandidateError(error)}</span>)}
                   </div>
@@ -177,10 +182,4 @@ const readableCandidateError = (error: string): string => {
     if (error.includes(code)) return `${error} — ${hint}`;
   }
   return error;
-};
-
-const formatBytes = (value: number) => {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
-  return `${(value / 1024 / 1024).toFixed(1)} MiB`;
 };

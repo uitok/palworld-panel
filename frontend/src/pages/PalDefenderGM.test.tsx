@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DialogProvider } from '../components/ui/DialogProvider';
 import { ServerStoreProvider } from '../store/ServerStoreProvider';
 import { PalDefenderGM } from './PalDefenderGM';
 
@@ -58,17 +59,22 @@ const renderPage = () => {
     <MemoryRouter initialEntries={['/gm']}>
       <QueryClientProvider client={client}>
         <ServerStoreProvider>
-          <PalDefenderGM />
+          <DialogProvider><PalDefenderGM /></DialogProvider>
         </ServerStoreProvider>
       </QueryClientProvider>
     </MemoryRouter>,
   );
 };
 
+const approveAction = (message?: string) => {
+  const dialog = screen.getByRole('dialog', { name: '确认操作' });
+  if (message) expect(dialog).toHaveTextContent(message);
+  fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+};
+
 describe('PalDefender player center', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     mocks.authApi.status.mockResolvedValue({
       initialized: true,
       authenticated: true,
@@ -201,7 +207,7 @@ describe('PalDefender player center', () => {
     fireEvent.click(screen.getByRole('button', { name: '加入列表' }));
     fireEvent.click(screen.getByRole('button', { name: '确认发放' }));
 
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Builder'));
+    approveAction('Builder');
     await waitFor(() => expect(mocks.gmApi.giveItems).toHaveBeenCalledWith('steam_1', [{ ItemID: 'Money', Count: 5 }]));
     expect(await screen.findByText('已向 Builder 发放 5 件物品')).toBeInTheDocument();
     await waitFor(() => expect(mocks.gmApi.inventory.mock.calls.length).toBeGreaterThanOrEqual(2));
@@ -224,11 +230,31 @@ describe('PalDefender player center', () => {
   it('adjusts an existing item total by removing the negative delta', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('tab', { name: '物品' }));
-    fireEvent.click(await screen.findByRole('button', { name: '调整总量' }));
+    const trigger = await screen.findByRole('button', { name: '调整总量' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const adjustment = screen.getByRole('dialog', { name: /调整.*总量/ });
+    const field = within(adjustment).getByRole('spinbutton', { name: '目标物品总量' });
+    const adjust = within(adjustment).getByRole('button', { name: '确认调整' });
+    expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: '20' } });
+    adjust.focus();
+    fireEvent.click(adjust);
+    const confirmation = screen.getByRole('dialog', { name: '确认操作' });
+    fireEvent.keyDown(confirmation, { key: 'Escape' });
+    expect(adjust).toHaveFocus();
+    expect(adjustment).toBeInTheDocument();
+    expect(mocks.gmApi.removeItems).not.toHaveBeenCalled();
+    fireEvent.keyDown(adjust, { key: 'Tab' });
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+
+    fireEvent.click(trigger);
     fireEvent.change(screen.getByLabelText('目标物品总量'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: '确认调整' }));
+    approveAction('25 → 20');
     await waitFor(() => expect(mocks.gmApi.removeItems).toHaveBeenCalledWith('steam_1', { Items: [{ ItemID: 'Money', Count: 5 }] }));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('25 → 20'));
   });
 
   it('teleports the selected online player to coordinates', async () => {
@@ -237,6 +263,7 @@ describe('PalDefender player center', () => {
     fireEvent.change(screen.getByLabelText('X'), { target: { value: '100' } });
     fireEvent.change(screen.getByLabelText('Y'), { target: { value: '-200' } });
     fireEvent.click(screen.getByRole('button', { name: '确认传送' }));
+    approveAction();
     await waitFor(() => expect(mocks.gmApi.teleport).toHaveBeenCalledWith('steam_1', { Mode: 'coordinates', X: 100, Y: -200 }));
   });
 
@@ -248,6 +275,7 @@ describe('PalDefender player center', () => {
     fireEvent.change(screen.getByLabelText('帕鲁等级'), { target: { value: '50' } });
 	fireEvent.change(screen.getByLabelText('普通帕鲁发放数量'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: '发放帕鲁' }));
+    approveAction();
 	await waitFor(() => expect(mocks.gmApi.givePals).toHaveBeenCalledWith('steam_1', { Pals: Array.from({ length: 3 }, () => ({ PalID: 'Anubis', Level: 50 })) }));
 
     fireEvent.click(screen.getByRole('button', { name: '导出玩家帕鲁' }));
@@ -272,6 +300,7 @@ describe('PalDefender player center', () => {
     fireEvent.change(screen.getByLabelText('采矿'), { target: { value: '5' } });
 	fireEvent.change(screen.getByLabelText('自定义发放数量'), { target: { value: '4' } });
     fireEvent.click(screen.getByRole('button', { name: '直接发放当前配置' }));
+    approveAction();
 	await waitFor(() => expect(mocks.gmApi.giveCustomPals).toHaveBeenCalledWith('steam_1', { Template: expect.objectContaining({
       PalID: 'Anubis', IsAwakening: true, Passives: ['CraftSpeed_up3'],
       IVs: expect.objectContaining({ Health: 100, AttackMelee: 95 }),
@@ -297,6 +326,7 @@ describe('PalDefender player center', () => {
 	fireEvent.change(screen.getByLabelText('已保存模板'), { target: { value: 'starter.json' } });
 	fireEvent.change(screen.getByLabelText('模板发放数量'), { target: { value: '20' } });
 	fireEvent.click(screen.getByRole('button', { name: '发放模板' }));
+    approveAction();
 	await waitFor(() => expect(mocks.gmApi.givePalTemplates).toHaveBeenCalledWith('steam_1', { PalTemplates: Array.from({ length: 20 }, () => 'starter.json') }));
 
 	fireEvent.change(screen.getByLabelText('模板发放数量'), { target: { value: '21' } });
@@ -339,6 +369,7 @@ describe('PalDefender player center', () => {
     expect(templatePalID).toHaveValue('Anubis');
     expect(screen.getByRole('checkbox', { name: '觉醒个体' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: '直接发放当前配置' }));
+    approveAction();
 	await waitFor(() => expect(mocks.gmApi.giveCustomPals).toHaveBeenCalledWith('steam_1', { Template: expect.objectContaining({
       PalID: 'Anubis', Level: 55, Exp: 123456, Passives: ['Legend'], IsAwakening: true,
       DisableWorkPreferences: ['Mining'], PhysicalHealth: 'Healthful',

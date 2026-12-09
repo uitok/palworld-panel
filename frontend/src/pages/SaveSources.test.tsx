@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DialogProvider } from '../components/ui/DialogProvider';
 import { SaveSources } from './SaveSources';
 
 const mocks = vi.hoisted(() => ({
@@ -21,7 +22,7 @@ vi.mock('../api/saveSources', () => ({ saveSourcesApi: mocks }));
 
 const renderSaveSources = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(<QueryClientProvider client={client}><SaveSources /></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><DialogProvider><SaveSources /></DialogProvider></QueryClientProvider>);
 };
 
 const status = {
@@ -151,8 +152,20 @@ describe('SaveSources archive inspection', () => {
 
     expect(await screen.findByText('无法自动证明目标 UID 模式')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '开始自动迁移' })).toBeDisabled();
-    fireEvent.click(screen.getByLabelText('手动选择 NoSteam UID'));
-    fireEvent.change(screen.getByLabelText('高风险确认'), { target: { value: 'USE NOSTEAM UID' } });
+    const steam = screen.getByRole('radio', { name: '手动选择 Steam UID' });
+    const noSteam = screen.getByRole('radio', { name: '手动选择 NoSteam UID' });
+    const confirmation = screen.getByLabelText('高风险确认');
+    expect(steam.getAttribute('name')).toBeTruthy();
+    expect(noSteam).toHaveAttribute('name', steam.getAttribute('name'));
+    fireEvent.click(steam);
+    fireEvent.change(confirmation, { target: { value: 'USE STEAM UID' } });
+    expect(screen.getByRole('button', { name: '开始自动迁移' })).toBeEnabled();
+    fireEvent.click(noSteam);
+    expect(steam).not.toBeChecked();
+    expect(noSteam).toBeChecked();
+    expect(confirmation).toHaveValue('');
+    expect(screen.getByRole('button', { name: '开始自动迁移' })).toBeDisabled();
+    fireEvent.change(confirmation, { target: { value: 'USE NOSTEAM UID' } });
     expect(screen.getByRole('button', { name: '开始自动迁移' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: '开始自动迁移' }));

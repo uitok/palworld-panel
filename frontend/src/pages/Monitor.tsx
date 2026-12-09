@@ -1,64 +1,82 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, AlertCircle, Bug, Container, Cpu, FileText, HardDrive, MemoryStick, RefreshCw, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { getErrorMessage } from '../api/client';
 import { monitorApi } from '../api/monitor';
 import { useServerStore } from '../store/useServerStore';
-import type { DebugLogStatus, MonitorSample } from '../types';
+import type { MonitorSample } from '../types';
 import { StatCard } from '../components/ui/StatCard';
 import { StatusBadge } from '../components/ui/StatusBadge';
-import { chartTooltipFormatter, formatBytes, percent, toMonitorChartPoints } from '../utils/monitor';
+import { chartTooltipFormatter, percent, toMonitorChartPoints } from '../utils/monitor';
+import { formatBytes } from '../utils/format';
+import { useEventStream } from '../hooks/useEventStream';
+
+const snapshotKey = ['monitor', 'snapshot'] as const;
+const historyKey = ['monitor', 'history', 120] as const;
+const debugKey = ['monitor', 'debug'] as const;
+const monitorFallbackMs = 90_000;
+const emptyHistory: MonitorSample[] = [];
 
 export const Monitor: React.FC = () => {
   const { refreshKey, autoRefresh } = useServerStore();
-  const [snapshot, setSnapshot] = useState<MonitorSample | null>(null);
-  const [history, setHistory] = useState<MonitorSample[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [debugStatus, setDebugStatus] = useState<DebugLogStatus | null>(null);
+  const queryClient = useQueryClient();
+  const lastRefreshKey = useRef(refreshKey);
+  const snapshotQuery = useQuery({
+    queryKey: snapshotKey,
+    queryFn: monitorApi.snapshot,
+    refetchOnReconnect: autoRefresh,
+  });
+  const historyQuery = useQuery({
+    queryKey: historyKey,
+    queryFn: ({ signal }) => monitorApi.history(120, signal),
+    refetchOnReconnect: autoRefresh,
+  });
+  // Monitor events carry sample changes, so refresh the debug setting separately.
+  const debugQuery = useQuery({
+    queryKey: debugKey,
+    queryFn: ({ signal }) => monitorApi.debugStatus(signal),
+    refetchInterval: autoRefresh ? monitorFallbackMs : false,
+    refetchOnWindowFocus: autoRefresh,
+    refetchOnReconnect: autoRefresh,
+  });
+  const snapshot = snapshotQuery.data?.sample ?? null;
+  const history = historyQuery.data ?? emptyHistory;
+  const loading = snapshotQuery.isPending || historyQuery.isPending;
+  const debugStatus = debugQuery.data;
   const [debugSaving, setDebugSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [nextSnapshot, nextHistory, nextDebugStatus] = await Promise.all([
-        monitorApi.snapshot(),
-        monitorApi.history(120),
-        monitorApi.debugStatus(),
-      ]);
-      setSnapshot(nextSnapshot.sample);
-      setHistory(nextHistory);
-      setDebugStatus(nextDebugStatus);
-      setError(null);
-    } catch (loadError) {
-      setSnapshot(null);
-      setHistory([]);
-      setError(getErrorMessage(loadError));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [debugError, setDebugError] = useState<unknown>(null);
+  const requestError = debugError || snapshotQuery.error || historyQuery.error || debugQuery.error;
+  const error = requestError ? getErrorMessage(requestError) : null;
 
   useEffect(() => {
-    load();
-  }, [load, refreshKey]);
+    if (lastRefreshKey.current === refreshKey) return;
+    lastRefreshKey.current = refreshKey;
+    void queryClient.invalidateQueries({ queryKey: ['monitor'] });
+  }, [queryClient, refreshKey]);
 
-  useEffect(() => {
-    if (!autoRefresh) return;
-    const interval = window.setInterval(load, 15000);
-    return () => window.clearInterval(interval);
-  }, [autoRefresh, load]);
+  useEventStream({
+    enabled: autoRefresh,
+    topics: ['monitor'],
+    fallbackMs: monitorFallbackMs,
+    onRefresh: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: snapshotKey, exact: true }),
+      queryClient.invalidateQueries({ queryKey: historyKey, exact: true }),
+    ]),
+  });
 
   const toggleDebug = async () => {
     if (!debugStatus || debugSaving) return;
     setDebugSaving(true);
     try {
       const next = await monitorApi.setDebug(!debugStatus.enabled);
-      setDebugStatus(next);
-      setError(null);
+      queryClient.setQueryData(debugKey, next);
+      // Supersede a status request that may have started before the write.
+      void queryClient.invalidateQueries({ queryKey: debugKey, exact: true });
+      setDebugError(null);
     } catch (toggleError) {
-      setError(getErrorMessage(toggleError));
+      setDebugError(toggleError);
     } finally {
       setDebugSaving(false);
     }

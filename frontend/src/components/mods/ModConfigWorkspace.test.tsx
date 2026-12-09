@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DialogProvider } from '../ui/DialogProvider';
 import { ModConfigWorkspace } from './ModConfigWorkspace';
 
 const mocks = vi.hoisted(() => ({
@@ -29,7 +30,6 @@ const document = {
 describe('ModConfigWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     mocks.listAdapters.mockResolvedValue([{
       id: 'extended-base-range', name: 'Extended Base Range', description: '范围配置', workshop_id: '3625907101',
       available: true, reload_behavior: 'restart_required', files: [file],
@@ -41,7 +41,7 @@ describe('ModConfigWorkspace', () => {
   });
 
   it('edits a typed popular Mod field and requires Lua confirmation before saving', async () => {
-    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite canReloadPalDefender={false} />);
+    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite canReloadPalDefender={false} />, { wrapper: DialogProvider });
 
     expect(await screen.findByText('Extended Base Range')).toBeInTheDocument();
     expect(await screen.findByText('Lua 可执行代码')).toBeInTheDocument();
@@ -49,13 +49,18 @@ describe('ModConfigWorkspace', () => {
     expect(screen.getByText('修改差异')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
 
-    await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Lua 是可执行代码')));
-    expect(mocks.saveAdapter).toHaveBeenCalledWith('extended-base-range', 'opaque-lua', 'local BaseRange = 3\n', 'revision-1', true);
+    expect(await screen.findByText(/Lua 是可执行代码/)).toBeInTheDocument();
+    expect(mocks.saveAdapter).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(mocks.saveAdapter).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认' }));
+    await waitFor(() => expect(mocks.saveAdapter).toHaveBeenCalledWith('extended-base-range', 'opaque-lua', 'local BaseRange = 3\n', 'revision-1', true));
     expect(await screen.findByText('配置已保存，需要安全重启服务器后生效。')).toBeInTheDocument();
   });
 
   it('keeps the editor read-only without mods:write and disables restore', async () => {
-    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite={false} canReloadPalDefender={false} />);
+    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite={false} canReloadPalDefender={false} />, { wrapper: DialogProvider });
 
     const editor = await screen.findByLabelText('Mod 配置原始文件');
     expect(editor).toHaveAttribute('readonly');
@@ -65,9 +70,11 @@ describe('ModConfigWorkspace', () => {
   });
 
   it('restores a selected backup with the current revision', async () => {
-    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite canReloadPalDefender={false} />);
+    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite canReloadPalDefender={false} />, { wrapper: DialogProvider });
 
     fireEvent.click(await screen.findByRole('button', { name: '恢复' }));
+    expect(mocks.restoreAdapter).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: '确认' }));
     await waitFor(() => expect(mocks.restoreAdapter).toHaveBeenCalledWith('extended-base-range', 'opaque-lua', 'backup-1', 'revision-1'));
     expect(await screen.findByText('历史版本已恢复。')).toBeInTheDocument();
   });
@@ -90,7 +97,7 @@ describe('ModConfigWorkspace', () => {
       changed: ['Config/zones.json'], restart_required: true,
     });
 
-    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite canReloadPalDefender={false} />);
+    render(<ModConfigWorkspace mods={[]} localFindings={[]} canWrite canReloadPalDefender={false} />, { wrapper: DialogProvider });
 
     expect(await screen.findByText('尚未创建区域配置')).toBeInTheDocument();
     expect(mocks.runAction).not.toHaveBeenCalled();

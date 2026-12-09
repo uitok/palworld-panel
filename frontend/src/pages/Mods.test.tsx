@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { DialogProvider } from '../components/ui/DialogProvider';
 import { ApiError } from '../api/client';
 import { ServerStoreProvider } from '../store/ServerStoreProvider';
+import { createQueryClient } from '../queryClient';
 import { Mods } from './Mods';
 
 const mocks = vi.hoisted(() => ({
@@ -62,9 +65,13 @@ vi.mock('../api/auth', () => ({
 
 const renderMods = () =>
   render(
-    <ServerStoreProvider>
-      <Mods />
-    </ServerStoreProvider>,
+    <QueryClientProvider client={createQueryClient()}>
+      <ServerStoreProvider>
+        <DialogProvider>
+          <Mods />
+        </DialogProvider>
+      </ServerStoreProvider>
+    </QueryClientProvider>,
   );
 
 describe('Mods Workshop store', () => {

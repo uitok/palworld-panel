@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, DownloadCloud, FolderDown, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { getErrorMessage } from '../api/client';
@@ -8,6 +9,8 @@ import { useServerStore } from '../store/useServerStore';
 import type { Alert, Job, Schedule, ScheduleType } from '../types';
 import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { useDialogs } from '../components/ui/useDialogs';
+import { useEventStream } from '../hooks/useEventStream';
 
 const scheduleTypes: Array<{ value: ScheduleType; label: string }> = [
   { value: 'save', label: '保存世界' },
@@ -61,17 +64,29 @@ const jobTypeLabel = (type: string) => {
 const scheduleTypeLabel = (type: string) => scheduleTypes.find((item) => item.value === type)?.label || type;
 
 const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const jobsKey = ['task-queue', 'jobs'] as const;
+const schedulesKey = ['task-queue', 'schedules'] as const;
+const alertsKey = ['task-queue', 'alerts'] as const;
+const emptyJobs: Job[] = [];
+const emptyAlerts: Alert[] = [];
 
 export const TaskQueue: React.FC = () => {
   const { refreshKey } = useServerStore();
+  const { confirm } = useDialogs();
+  const queryClient = useQueryClient();
+  const lastRefreshKey = useRef(refreshKey);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [scheduleLoading, setScheduleLoading] = useState(true);
+  const jobsQuery = useQuery({ queryKey: jobsKey, queryFn: ({ signal }) => tasksApi.getJobs(signal) });
+  const schedulesQuery = useQuery({ queryKey: schedulesKey, queryFn: ({ signal }) => schedulesApi.list(signal) });
+  const alertsQuery = useQuery({ queryKey: alertsKey, queryFn: ({ signal }) => schedulesApi.alerts(100, signal) });
+  const jobs = Array.isArray(jobsQuery.data) ? jobsQuery.data : emptyJobs;
+  const schedules = schedulesQuery.data ?? [];
+  const alerts = alertsQuery.data ?? emptyAlerts;
+  const loading = jobsQuery.isPending;
+  const scheduleLoading = schedulesQuery.isPending;
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const loadError = jobsQuery.error || schedulesQuery.error || alertsQuery.error;
+  const error = loadError ? getErrorMessage(loadError) : null;
   const requestedTab = searchParams.get('tab');
   const initialTab = requestedTab === 'schedules' || requestedTab === 'alerts' ? requestedTab : 'jobs';
   const [activeTab, setActiveTabState] = useState<'jobs' | 'schedules' | 'alerts'>(initialTab);
@@ -85,37 +100,14 @@ export const TaskQueue: React.FC = () => {
     message: '服务器即将保存并进行例行重启，请暂时停止操作。',
   });
 
-  const fetchJobs = async () => {
-    setLoading(true);
-    try {
-      const data = await tasksApi.getJobs();
-      setJobs(Array.isArray(data) ? data : []);
-      setError(null);
-    } catch (loadError) {
-      setJobs([]);
-      setError(getErrorMessage(loadError));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchSchedulesAndAlerts = async () => {
-    setScheduleLoading(true);
-    try {
-      const [nextSchedules, nextAlerts] = await Promise.all([schedulesApi.list(), schedulesApi.alerts()]);
-      setSchedules(nextSchedules);
-      setAlerts(nextAlerts);
-    } catch (loadError) {
-      setMessage(getErrorMessage(loadError));
-    } finally {
-      setScheduleLoading(false);
-    }
-  };
+  const { refetch: fetchJobs } = jobsQuery;
+  const fetchSchedulesAndAlerts = () => Promise.all([schedulesQuery.refetch(), alertsQuery.refetch()]);
 
   useEffect(() => {
-    fetchJobs();
-    fetchSchedulesAndAlerts();
-  }, [refreshKey]);
+    if (lastRefreshKey.current === refreshKey) return;
+    lastRefreshKey.current = refreshKey;
+    void queryClient.invalidateQueries({ queryKey: ['task-queue'] });
+  }, [queryClient, refreshKey]);
 
   useEffect(() => {
     if (requestedTab === 'jobs' || requestedTab === 'schedules' || requestedTab === 'alerts') {
@@ -128,16 +120,13 @@ export const TaskQueue: React.FC = () => {
     setSearchParams(tab === 'jobs' ? {} : { tab });
   };
 
-  const hasActiveJobs = useMemo(
-    () => jobs.some((job) => job.status === 'running' || job.status === 'waiting'),
-    [jobs],
-  );
-
-  useEffect(() => {
-    if (!hasActiveJobs) return;
-    const interval = window.setInterval(fetchJobs, 1000);
-    return () => window.clearInterval(interval);
-  }, [hasActiveJobs]);
+  useEventStream({
+    topics: ['jobs', 'alerts'],
+    onRefresh: (topics) => Promise.all([
+      topics.has('jobs') && queryClient.invalidateQueries({ queryKey: jobsKey, exact: true }),
+      topics.has('alerts') && queryClient.invalidateQueries({ queryKey: alertsKey, exact: true }),
+    ]),
+  });
 
   const openAlerts = useMemo(() => alerts.filter((alert) => alert.status !== 'acked'), [alerts]);
 
@@ -199,7 +188,7 @@ export const TaskQueue: React.FC = () => {
   };
 
   const deleteSchedule = async (schedule: Schedule) => {
-    if (!window.confirm(`删除计划任务 ${scheduleTypeLabel(schedule.type)}？`)) return;
+    if (!await confirm({ message: `删除计划任务 ${scheduleTypeLabel(schedule.type)}？` })) return;
     try {
       await schedulesApi.delete(schedule.id);
       await fetchSchedulesAndAlerts();
