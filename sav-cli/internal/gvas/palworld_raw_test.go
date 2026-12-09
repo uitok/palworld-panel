@@ -6,6 +6,78 @@ import (
 	"testing"
 )
 
+func TestReadKeepsSiblingsAfterCharacterRawWarning(t *testing.T) {
+	data := characterRawGVASFixture()
+	file, err := Read(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := boundaryPropertyValue(t, file.Properties, "worldSaveData").(map[string]any)
+	entries := boundaryPropertyValue(t, world, "CharacterSaveParameterMap").([]any)
+	if len(entries) != 1 {
+		t.Fatalf("expected one character entry, got %d", len(entries))
+	}
+	entry := entries[0].(map[string]any)["value"].(map[string]any)
+	raw := boundaryPropertyValue(t, entry, "RawData").(map[string]any)
+	character, ok := raw["object"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected decoded character properties, got %#v", raw)
+	}
+	if boundaryPropertyValue(t, character, "Level") != 5 || boundaryPropertyValue(t, file.Properties, "WorldLevel") != 9 {
+		t.Fatalf("unexpected properties after raw warning: %#v", file.Properties)
+	}
+	if len(file.Warnings) != 1 {
+		t.Fatalf("expected one raw warning, got %#v", file.Warnings)
+	}
+	warning := file.Warnings[0]
+	wantOffset := bytes.Index(data, []byte("FutureField")) - 4 // FString length precedes the name.
+	if warning.Code != "unsupported_property" || warning.Path != ".worldSaveData.CharacterSaveParameterMap.Value.RawData.FutureField" ||
+		warning.Offset != wantOffset || warning.Size != 3 {
+		t.Fatalf("unexpected raw warning: %#v, want offset %d", warning, wantOffset)
+	}
+}
+
+func characterRawGVASFixture() []byte {
+	var raw bytes.Buffer
+	propertyTag(&raw, "FutureField", "FutureProperty", 3)
+	raw.WriteByte(0)
+	raw.Write([]byte{1, 2, 3})
+	writeBoundaryInt(&raw, "Level", 5)
+	fstring(&raw, "None")
+	u32(&raw, 0) // four bytes preceding the group ID
+	writeZeroGUID(&raw)
+
+	var entries bytes.Buffer
+	u32(&entries, 0) // removal count
+	u32(&entries, 1) // entry count
+	fstring(&entries, "None")
+	propertyTag(&entries, "RawData", "ArrayProperty", 4+uint32(raw.Len()))
+	fstring(&entries, "ByteProperty")
+	entries.WriteByte(0)
+	u32(&entries, uint32(raw.Len()))
+	entries.Write(raw.Bytes())
+	fstring(&entries, "None")
+
+	var world bytes.Buffer
+	propertyTag(&world, "CharacterSaveParameterMap", "MapProperty", uint32(entries.Len()))
+	fstring(&world, "StructProperty")
+	fstring(&world, "StructProperty")
+	world.WriteByte(0)
+	world.Write(entries.Bytes())
+	fstring(&world, "None")
+
+	var file bytes.Buffer
+	gvasHeader(&file)
+	propertyTag(&file, "worldSaveData", "StructProperty", uint32(world.Len()))
+	fstring(&file, "PalWorldSaveData")
+	writeZeroGUID(&file)
+	file.WriteByte(0)
+	file.Write(world.Bytes())
+	writeBoundaryInt(&file, "WorldLevel", 9)
+	fstring(&file, "None")
+	return file.Bytes()
+}
+
 func TestDecodeCurrentGuildRawWithRoles(t *testing.T) {
 	var body bytes.Buffer
 	groupID := writeFixtureGUID(&body, 1)

@@ -57,12 +57,13 @@ func normalizePlayerSaves(index *Index, playersDir string) {
 				if err != nil {
 					inventory.err = fmt.Errorf("%s could not be parsed: %w", filepath.Base(path), err)
 				} else {
+					appendGVASWarnings(index, filepath.Base(path), file)
 					inventory.containerIDs, inventory.err = playerInventoryContainerIDs(file)
 					if inventory.err == nil {
 						inventory.partyID, inventory.palboxID = playerPalContainerIDs(file)
 						dpsPath := strings.TrimSuffix(path, filepath.Ext(path)) + "_dps.sav"
 						if _, statErr := os.Stat(dpsPath); statErr == nil {
-							inventory.auxiliaryPals, inventory.err = readAuxiliaryPals(dpsPath, player.PlayerUID, "dimensional_pal_storage", player.PlayerUID+"_DPS")
+							inventory.auxiliaryPals, inventory.err = readAuxiliaryPals(index, dpsPath, player.PlayerUID, "dimensional_pal_storage", player.PlayerUID+"_DPS")
 						}
 					}
 					if inventory.err != nil {
@@ -108,7 +109,7 @@ func normalizePlayerSaves(index *Index, playersDir string) {
 		if len(index.Players) > 0 {
 			ownerUID = index.Players[0].PlayerUID
 		}
-		pals, parseErr := readAuxiliaryPals(globalPath, ownerUID, "global_pal_storage", "GLOBAL_PAL_STORAGE")
+		pals, parseErr := readAuxiliaryPals(index, globalPath, ownerUID, "global_pal_storage", "GLOBAL_PAL_STORAGE")
 		if parseErr != nil {
 			index.Warnings = append(index.Warnings, "global pal storage warning: "+parseErr.Error())
 		} else {
@@ -117,11 +118,12 @@ func normalizePlayerSaves(index *Index, playersDir string) {
 	}
 }
 
-func readAuxiliaryPals(path, ownerUID, locationType, containerID string) ([]Pal, error) {
+func readAuxiliaryPals(index *Index, path, ownerUID, locationType, containerID string) ([]Pal, error) {
 	file, err := readPlayerSave(path)
 	if err != nil {
 		return nil, err
 	}
+	appendGVASWarnings(index, filepath.Base(path), file)
 	entries := asList(getField(file.Properties, "SaveParameterArray"))
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("%s does not contain SaveParameterArray", filepath.Base(path))

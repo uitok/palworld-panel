@@ -1,13 +1,69 @@
 package indexer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestBuildSkipsUnusedWorldSectionsAndKeepsMapObjects(t *testing.T) {
+	dir := t.TempDir()
+	var level bytes.Buffer
+	writeGoldenWorldHeader(t, &level)
+	writeGoldenStruct(t, &level, "worldSaveData", "PalWorldSaveData", func(world *bytes.Buffer) {
+		// This unused section has a complete envelope and an invalid body.
+		// Build can succeed only if it skips the value before reading its count.
+		writeFString(t, world, "FoliageGridSaveDataMap")
+		writeFString(t, world, "ArrayProperty")
+		writeU64(t, world, 4)
+		writeFString(t, world, "ByteProperty")
+		world.WriteByte(0)
+		writeU32(t, world, 1024)
+
+		var objects bytes.Buffer
+		writeU32(t, &objects, 1)
+		writeGoldenStruct(t, &objects, "MapObjectSaveData", "PalMapObjectSaveData", func(object *bytes.Buffer) {
+			writeFString(t, object, "Extra")
+			writeFString(t, object, "FutureProperty")
+			writeU64(t, object, 1)
+			object.Write([]byte{0, 1}) // optional GUID flag and opaque payload
+			writeGUIDProperty(t, object, "MapObjectInstanceId", goldenID(6, 1))
+			writeGoldenStruct(t, object, "WorldLocation", "Vector", func(location *bytes.Buffer) {
+				for _, coord := range []float64{12, 34, 56} {
+					writeFloat64(t, location, coord)
+				}
+			})
+			writeFString(t, object, "None")
+		})
+		writeFString(t, world, "MapObjectSaveData")
+		writeFString(t, world, "ArrayProperty")
+		writeU64(t, world, uint64(objects.Len()))
+		writeFString(t, world, "StructProperty")
+		world.WriteByte(0)
+		world.Write(objects.Bytes())
+		writeFString(t, world, "None")
+	})
+	writeFString(t, &level, "None")
+	writeGoldenSave(t, filepath.Join(dir, "Level.sav"), level.Bytes(), false)
+
+	index, err := Build(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(index.MapEntities) != 1 || index.MapEntities[0].ID != goldenID(6, 1) ||
+		index.MapEntities[0].Location != (Coordinates{X: 12, Y: 34, Z: 56}) {
+		t.Fatalf("expected retained map object after the skipped section, got %#v", index.MapEntities)
+	}
+	if len(index.Warnings) != 1 || !strings.Contains(index.Warnings[0], "Level.sav: GVAS unsupported_property") ||
+		!strings.Contains(index.Warnings[0], ".MapObjectSaveData.Extra") {
+		t.Fatalf("expected a warning only for the retained unsupported property, got %#v", index.Warnings)
+	}
+}
 
 func TestBuildReturnsParserIncompatibleForPlM(t *testing.T) {
 	dir := t.TempDir()

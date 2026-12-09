@@ -30,10 +30,39 @@ type File struct {
 	Header     Header         `json:"header"`
 	Properties map[string]any `json:"properties"`
 	TrailerLen int            `json:"trailer_len"`
+	Warnings   []Warning      `json:"warnings,omitempty"`
+}
+
+// Warning describes a property that could be skipped at a known byte boundary.
+type Warning struct {
+	Code         string `json:"code"`
+	Path         string `json:"path"`
+	PropertyType string `json:"property_type"`
+	StructType   string `json:"struct_type,omitempty"`
+	Offset       int    `json:"offset"` // start of the tag, relative to the GVAS file
+	Size         uint32 `json:"size"`   // declared payload bytes
+	Message      string `json:"message"`
+}
+
+func (w Warning) String() string {
+	return fmt.Sprintf("GVAS %s at %q (%q, offset %d, size %d): %s",
+		w.Code, w.Path, w.PropertyType, w.Offset, w.Size, w.Message)
+}
+
+type ReadOptions struct {
+	// SkipProperty can discard a tagged property's payload without decoding it.
+	// Paths are dot-prefixed (for example, ".worldSaveData.FoliageGridSaveDataMap").
+	// Intentionally skipped properties are omitted without a warning.
+	SkipProperty func(path string) bool
 }
 
 func Read(data []byte) (*File, error) {
+	return ReadWithOptions(data, ReadOptions{})
+}
+
+func ReadWithOptions(data []byte, opts ReadOptions) (*File, error) {
 	r := NewReader(data)
+	r.state = &readState{options: opts}
 	header, err := readHeader(r)
 	if err != nil {
 		return nil, err
@@ -46,6 +75,7 @@ func Read(data []byte) (*File, error) {
 		Header:     header,
 		Properties: props,
 		TrailerLen: r.Remaining(),
+		Warnings:   r.state.warnings,
 	}, nil
 }
 
@@ -121,8 +151,16 @@ func readHeader(r *Reader) (Header, error) {
 }
 
 type Reader struct {
-	data []byte
-	pos  int
+	data       []byte
+	pos        int
+	baseOffset int
+	depth      int
+	state      *readState
+}
+
+type readState struct {
+	options  ReadOptions
+	warnings []Warning
 }
 
 func NewReader(data []byte) *Reader {
@@ -143,7 +181,7 @@ func (r *Reader) Remaining() int {
 // maxPreallocCount caps how many elements a collection reserves up front.
 // Anything larger grows through append as the elements are really read, so a
 // forged count cannot reserve a large slice before the data proves it.
-const maxPreallocCount = 1 << 20
+const maxPreallocCount = 1 << 12
 
 // checkCount rejects a collection count that cannot fit in the bytes that
 // remain. Every element occupies at least one byte, so a count above the
@@ -157,12 +195,27 @@ func (r *Reader) checkCount(kind string, count uint32) error {
 }
 
 func (r *Reader) Read(n int) ([]byte, error) {
-	if n < 0 || r.pos+n > len(r.data) {
-		return nil, fmt.Errorf("read past end at offset %d size %d remaining %d", r.pos, n, r.Remaining())
+	if n < 0 || n > r.Remaining() {
+		return nil, fmt.Errorf("read past end at offset %d size %d remaining %d", r.baseOffset+r.pos, n, r.Remaining())
 	}
 	b := r.data[r.pos : r.pos+n]
 	r.pos += n
 	return b, nil
+}
+
+// payload advances the parent and returns a zero-copy reader whose reads
+// cannot consume bytes from the next sibling property.
+func (r *Reader) payload(size uint32) (Reader, error) {
+	if uint64(size) > uint64(r.Remaining()) {
+		return Reader{}, fmt.Errorf("payload size %d exceeds the %d bytes remaining", size, r.Remaining())
+	}
+	start := r.pos
+	r.pos += int(size)
+	child := *r
+	child.data = r.data[start:r.pos:r.pos]
+	child.pos = 0
+	child.baseOffset += start
+	return child, nil
 }
 
 func (r *Reader) Skip(n int) error {
@@ -303,6 +356,9 @@ func (r *Reader) OptionalGUID() (any, error) {
 	}
 	if present == 0 {
 		return nil, nil
+	}
+	if present != 1 {
+		return nil, fmt.Errorf("invalid optional property GUID flag: %d", present)
 	}
 	return r.GUID()
 }

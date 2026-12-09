@@ -69,7 +69,7 @@ func BuildContext(ctx context.Context, savePath string) (Index, error) {
 		}
 		return EmptyIndex(worldDir, ParserName), ParserIncompatible("decode Level.sav: %v", err)
 	}
-	parsed, err := gvas.Read(gvasData)
+	parsed, err := gvas.ReadWithOptions(gvasData, gvas.ReadOptions{SkipProperty: skipUnusedWorldProperty})
 	if err != nil {
 		return EmptyIndex(worldDir, ParserName), ParserIncompatible("parse GVAS: %v", err)
 	}
@@ -83,6 +83,22 @@ func BuildContext(ctx context.Context, savePath string) (Index, error) {
 	index.DurationMS = int(time.Since(started).Milliseconds())
 	index.Finalize()
 	return index, nil
+}
+
+// Only these direct worldSaveData children feed Normalize. Keep the complete
+// contents of each retained section, especially MapObjectSaveData.
+func skipUnusedWorldProperty(path string) bool {
+	section, ok := strings.CutPrefix(path, ".worldSaveData.")
+	if !ok || strings.Contains(section, ".") {
+		return false
+	}
+	switch section {
+	case "GroupSaveDataMap", "CharacterSaveParameterMap", "BaseCampSaveData",
+		"ItemContainerSaveData", "CharacterContainerSaveData", "MapObjectSaveData":
+		return false
+	default:
+		return true
+	}
 }
 
 func FindWorldDir(path string) (string, error) {
