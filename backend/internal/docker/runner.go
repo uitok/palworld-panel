@@ -496,6 +496,7 @@ func (r Runner) StartWithArgs(ctx context.Context, serverArgs []string) error {
 		"run", "-d",
 		"--name", r.cfg.DockerContainer,
 		"--restart", "unless-stopped",
+		"--ulimit", "nofile=524288:524288",
 		"--log-opt", "max-size=20m",
 		"--log-opt", "max-file=5",
 		"-e", "WINEDLLOVERRIDES=" + wineDLLOverrides,
@@ -508,6 +509,7 @@ func (r Runner) StartWithArgs(ctx context.Context, serverArgs []string) error {
 		"-p", fmt.Sprintf("127.0.0.1:%d:%d/tcp", r.cfg.EffectiveRCONPort(), r.cfg.EffectiveRCONPort()),
 		"-p", fmt.Sprintf("127.0.0.1:%d:%d/tcp", r.cfg.EffectivePalDefenderRESTPort(), r.cfg.EffectivePalDefenderRESTPort()),
 	}
+	args = append(args, hostTimezoneRunArgs()...)
 	args = append(args, hostUserRunArgs()...)
 	args = append(args, r.cfg.DockerImage, "start")
 	args = append(args, serverArgs...)
@@ -994,6 +996,43 @@ func hostOwnerEnvArgs() []string {
 		"-e", fmt.Sprintf("PALPANEL_HOST_UID=%d", uid),
 		"-e", fmt.Sprintf("PALPANEL_HOST_GID=%d", gid),
 	}
+}
+
+func hostTimezoneRunArgs() []string {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	var args []string
+	if tz := detectHostTimezone(); tz != "" {
+		args = append(args, "-e", "TZ="+tz)
+	}
+	if _, err := os.Stat("/etc/localtime"); err == nil {
+		args = append(args, "-v", "/etc/localtime:/etc/localtime:ro")
+	}
+	if _, err := os.Stat("/etc/timezone"); err == nil {
+		args = append(args, "-v", "/etc/timezone:/etc/timezone:ro")
+	}
+	return args
+}
+
+func detectHostTimezone() string {
+	if tz := strings.TrimSpace(os.Getenv("TZ")); tz != "" {
+		return tz
+	}
+	if raw, err := os.ReadFile("/etc/timezone"); err == nil {
+		if tz := strings.TrimSpace(string(raw)); tz != "" {
+			return tz
+		}
+	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		const marker = "zoneinfo/"
+		if idx := strings.LastIndex(target, marker); idx >= 0 {
+			if tz := strings.TrimSpace(target[idx+len(marker):]); tz != "" {
+				return tz
+			}
+		}
+	}
+	return ""
 }
 
 func hostUserRunArgs() []string {

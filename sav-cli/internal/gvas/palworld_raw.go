@@ -1,6 +1,9 @@
 package gvas
 
-import "fmt"
+import (
+	"encoding/hex"
+	"fmt"
+)
 
 type rawDecoder func([]byte) (any, error)
 
@@ -12,10 +15,7 @@ func (r *Reader) byteArrayRawData(typeName string, size int64, path string, deco
 	rawBytes := bytesFromProperty(value)
 	decoded, err := decoder(rawBytes)
 	if err != nil {
-		value["value"] = map[string]any{
-			"decode_error": err.Error(),
-			"values":       intsFromBytes(rawBytes),
-		}
+		value["value"] = rawDecodeFailure(rawBytes, err)
 	} else {
 		value["value"] = decoded
 	}
@@ -46,11 +46,8 @@ func (r *Reader) groupSaveDataMap(typeName string, size int64, path string) (map
 		decoded, err := decodeGroupRaw(rawBytes, groupType)
 		if err != nil {
 			groupValue["RawData"] = map[string]any{
-				"type": "ArrayProperty",
-				"value": map[string]any{
-					"decode_error": err.Error(),
-					"values":       intsFromBytes(rawBytes),
-				},
+				"type":  "ArrayProperty",
+				"value": rawDecodeFailure(rawBytes, err),
 			}
 			continue
 		}
@@ -695,6 +692,18 @@ func bytesFromProperty(value any) []byte {
 		return out
 	default:
 		return nil
+	}
+}
+
+func rawDecodeFailure(data []byte, err error) map[string]any {
+	preview := data
+	if len(preview) > 32 {
+		preview = preview[:32]
+	}
+	return map[string]any{
+		"decode_error": err.Error(),
+		"byte_len":     len(data),
+		"preview_hex":  hex.EncodeToString(preview),
 	}
 }
 

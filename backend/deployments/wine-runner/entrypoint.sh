@@ -18,7 +18,8 @@ restore_host_ownership() {
   fi
   for path in "$@"; do
     if [[ -e "$path" ]]; then
-      chown -R "$PALPANEL_HOST_UID:$PALPANEL_HOST_GID" "$path" || true
+      find "$path" \( ! -uid "$PALPANEL_HOST_UID" -o ! -gid "$PALPANEL_HOST_GID" \) \
+        -exec chown "$PALPANEL_HOST_UID:$PALPANEL_HOST_GID" {} + 2>/dev/null || true
     fi
   done
 }
@@ -251,16 +252,20 @@ stream_server_logs() {
     rotate_server_log "$log_path" "$keep"
     size=0
   fi
+  exec 4>> "$log_path"
   while IFS= read -r line || [[ -n "$line" ]]; do
     local line_bytes=$((${#line} + 1))
     if ((size > 0 && size + line_bytes > max_bytes)); then
+      exec 4>&-
       rotate_server_log "$log_path" "$keep"
+      exec 4>> "$log_path"
       size=0
     fi
     printf '%s\n' "$line"
-    printf '%s\n' "$line" >> "$log_path"
+    printf '%s\n' "$line" >&4
     size=$((size + line_bytes))
   done
+  exec 4>&-
 }
 
 server_pid=""
@@ -281,6 +286,12 @@ palpanel_wine_dll_overrides() {
   if [[ ";$configured;" != *';d3d9=n,b;'* ]]; then
     configured="${configured:+$configured;}d3d9=n,b"
   fi
+  local win64_dir="/data/server/Pal/Binaries/Win64"
+  for proxy_dll in version xinput1_3; do
+    if [[ -f "$win64_dir/${proxy_dll}.dll" && ";$configured;" != *";${proxy_dll}=n,b;"* ]]; then
+      configured="${configured:+$configured;}${proxy_dll}=n,b"
+    fi
+  done
   printf '%s\n' "$configured"
 }
 
@@ -296,6 +307,24 @@ start_server() {
   export WINEDLLOVERRIDES="$(palpanel_wine_dll_overrides "${WINEDLLOVERRIDES:-}")"
   export HOME="${HOME:-/data/wineprefix}"
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/palpanel-runtime-$(id -u)}"
+  case "${PALPANEL_WINE_SYNC_MODE:-auto}" in
+    auto)
+      export WINEFSYNC="${WINEFSYNC:-1}"
+      export WINEESYNC="${WINEESYNC:-1}"
+      ;;
+    fsync)
+      export WINEFSYNC=1
+      unset WINEESYNC || true
+      ;;
+    esync)
+      export WINEESYNC=1
+      unset WINEFSYNC || true
+      ;;
+    off)
+      unset WINEFSYNC WINEESYNC || true
+      ;;
+  esac
+  export AUDIODRIVER="${AUDIODRIVER:-none}"
   mkdir -p "$XDG_RUNTIME_DIR"
   chmod 700 "$XDG_RUNTIME_DIR" || true
   local fifo_dir
@@ -308,7 +337,7 @@ start_server() {
   stream_server_logs < "$fifo" &
   logger_pid=$!
   exec 3> "$fifo"
-  printf '[palpanel] %s starting PalServer.exe\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&3
+  printf '[palpanel] %s starting PalServer.exe\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" >&3
   trap 'forward_server_signal TERM' TERM
   trap 'forward_server_signal INT' INT
 
@@ -317,7 +346,10 @@ start_server() {
   server_pid=$!
   wait "$server_pid"
   status=$?
-  printf '[palpanel] %s PalServer.exe exited with status %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" >&3
+  if command -v wineserver >/dev/null 2>&1; then
+    timeout 10 wineserver -w >/dev/null 2>&1 || wineserver -k >/dev/null 2>&1 || true
+  fi
+  printf '[palpanel] %s PalServer.exe exited with status %s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$status" >&3
   exec 3>&-
   wait "$logger_pid"
   set -e

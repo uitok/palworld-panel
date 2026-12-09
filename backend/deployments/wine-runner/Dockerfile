@@ -7,7 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     HOME=/root
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && curl --fail --location --show-error --retry 3 \
       --output /tmp/steamcmd_linux.tar.gz \

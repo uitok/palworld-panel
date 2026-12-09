@@ -162,7 +162,7 @@ func CopySnapshot(worldDir string) (string, error) {
 		return "", err
 	}
 	for _, src := range savs {
-		if err := copyFile(src, filepath.Join(snapshot, filepath.Base(src))); err != nil {
+		if err := copyFileStable(src, filepath.Join(snapshot, filepath.Base(src))); err != nil {
 			return "", err
 		}
 	}
@@ -184,7 +184,7 @@ func CopySnapshot(worldDir string) (string, error) {
 			// A player can disconnect or save again while the snapshot is copied.
 			// The player-save normalization stage reports the missing copy without
 			// invalidating the otherwise consistent Level.sav index.
-			_ = copyFile(src, filepath.Join(dest, player.Name()))
+			_ = copyFileStable(src, filepath.Join(dest, player.Name()))
 		}
 	}
 	if _, err := os.Stat(filepath.Join(snapshot, "Level.sav")); err != nil {
@@ -216,6 +216,30 @@ func SnapshotManifest(snapshot string) (Snapshot, error) {
 	}
 	out.Fingerprint = hex.EncodeToString(h.Sum(nil))
 	return out, nil
+}
+
+func copyFileStable(src, dst string) error {
+	backoffs := []time.Duration{150 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond}
+	var lastErr error
+	for attempt := 0; attempt <= len(backoffs); attempt++ {
+		before, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		if err := copyFile(src, dst); err != nil {
+			lastErr = err
+		} else {
+			after, statErr := os.Stat(src)
+			if statErr == nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime()) {
+				return nil
+			}
+			lastErr = fmt.Errorf("source save %s changed while copying", filepath.Base(src))
+		}
+		if attempt < len(backoffs) {
+			time.Sleep(backoffs[attempt])
+		}
+	}
+	return lastErr
 }
 
 func snapshotSaveFiles(directory string) []string {

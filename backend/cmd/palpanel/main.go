@@ -189,8 +189,12 @@ func runWithIO(args []string, input io.Reader, output, errorOutput io.Writer) er
 	configCleanupDone := serverManager.StartConfigDraftCleanup(ctx, 15*time.Minute)
 	monitorDone := monitorManager.Start(ctx)
 	schedulerDone := schedulerManager.Start(ctx)
+	cleanedUp := false
 	defer func() {
 		stop()
+		if cleanedUp {
+			return
+		}
 		workerCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = waitForBackground(workerCtx, monitorDone, schedulerDone, configCleanupDone)
@@ -230,12 +234,14 @@ func runWithIO(args []string, input io.Reader, output, errorOutput io.Writer) er
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
-	if err := waitForBackground(shutdownCtx, monitorDone, schedulerDone); err != nil {
+	stop()
+	if err := waitForBackground(shutdownCtx, monitorDone, schedulerDone, configCleanupDone); err != nil {
 		return err
 	}
 	if err := jobExecutor.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("wait for background jobs: %w", err)
 	}
+	cleanedUp = true
 	if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("run api: %w", err)
 	}
