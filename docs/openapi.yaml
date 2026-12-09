@@ -238,7 +238,7 @@ paths:
     post:
       operationId: refreshCommunityServers
       tags: [server]
-      x-palpanel-permission: read
+      x-palpanel-permission: 'ops:trigger'
       parameters: *communityServerQueryParameters
       responses: {'200': *communityServerResult, '400': *error, '401': *error, '403': *error, '429': *error, '502': *error, '503': *error}
   /health:
@@ -549,7 +549,7 @@ paths:
     post:
       operationId: scanLocalMods
       tags: [content]
-      x-palpanel-permission: read
+      x-palpanel-permission: 'ops:trigger'
       responses: {'200': *localModScan, '401': *error, '403': *error, '500': *error}
   /mods/local/findings/{id}/actions:
     parameters: [*idParameter]
@@ -1124,30 +1124,30 @@ paths:
     get: {operationId: listBreedingHistory, tags: [world], x-palpanel-permission: read, responses: *readResponses}
   /breeding/presets:
     get: {operationId: listBreedingPresets, tags: [world], x-palpanel-permission: read, responses: *readResponses}
-    post: {operationId: saveBreedingPreset, tags: [world], x-palpanel-permission: read, requestBody: *jsonRequest, responses: *writeResponses}
+    post: {operationId: saveBreedingPreset, tags: [world], x-palpanel-permission: 'breeding:write', requestBody: *jsonRequest, responses: *writeResponses}
   /breeding/presets/{id}:
     parameters: [*idParameter]
-    delete: {operationId: deleteBreedingPreset, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    delete: {operationId: deleteBreedingPreset, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/custom-containers:
     get: {operationId: listCustomPalContainers, tags: [world], x-palpanel-permission: read, responses: *readResponses}
-    post: {operationId: saveCustomPalContainer, tags: [world], x-palpanel-permission: read, requestBody: *jsonRequest, responses: *writeResponses}
+    post: {operationId: saveCustomPalContainer, tags: [world], x-palpanel-permission: 'breeding:write', requestBody: *jsonRequest, responses: *writeResponses}
   /breeding/custom-containers/{id}:
     parameters: [*idParameter]
-    delete: {operationId: deleteCustomPalContainer, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    delete: {operationId: deleteCustomPalContainer, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/jobs:
-    post: {operationId: submitBreedingJob, tags: [world], x-palpanel-permission: read, requestBody: *jsonRequest, responses: *writeResponses}
+    post: {operationId: submitBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', requestBody: *jsonRequest, responses: *writeResponses}
   /breeding/jobs/{id}/result:
     parameters: [*idParameter]
     get: {operationId: getBreedingResult, tags: [world], x-palpanel-permission: read, responses: *readResponses}
   /breeding/jobs/{id}/pause:
     parameters: [*idParameter]
-    post: {operationId: pauseBreedingJob, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    post: {operationId: pauseBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/jobs/{id}/resume:
     parameters: [*idParameter]
-    post: {operationId: resumeBreedingJob, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    post: {operationId: resumeBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/jobs/{id}/cancel:
     parameters: [*idParameter]
-    post: {operationId: cancelBreedingJob, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    post: {operationId: cancelBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breed/session/exchange:
     post: {operationId: exchangeBreedSession, tags: [breeding], security: [], x-palpanel-permission: public, requestBody: *jsonRequest, responses: *writeResponses}
   /breed/me:
@@ -1270,7 +1270,10 @@ components:
       type: apiKey
       in: cookie
       name: palpanel_session
-      description: HttpOnly SameSite=Lax session cookie created by registration or login.
+      description: >-
+        HttpOnly SameSite=Lax session cookie created by registration or login.
+        Writes require a same-origin Origin or Referer header, or X-Requested-With
+        set to XMLHttpRequest when both are absent.
     developmentKey:
       type: http
       scheme: bearer

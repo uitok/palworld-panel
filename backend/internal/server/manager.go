@@ -34,7 +34,6 @@ const (
 	kvInstalled   = "installed"
 	kvPID         = "windows_pid"
 	kvProcess     = "windows_process"
-	kvServerDir   = "server_directory_import"
 )
 
 type windowsProcessRecord struct {
@@ -153,7 +152,7 @@ type LogResult struct {
 type RestartNotifier func(ctx context.Context, wait int, message string) error
 
 func NewManager(cfg appconfig.Config, store *db.Store, runner docker.Runner, executors ...*jobs.Executor) Manager {
-	cfg = cfg.WithServerDirectoryState()
+	cfg = cfg.WithRuntimeConfig()
 	executor := jobs.New(store, 4)
 	if len(executors) > 0 && executors[0] != nil {
 		executor = executors[0]

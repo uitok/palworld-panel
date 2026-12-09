@@ -80,10 +80,31 @@ func TestValidateURLRejectsUnsafeShapes(t *testing.T) {
 	}
 }
 
+func TestRuntimeProxyUpdatesAreSharedByExistingServices(t *testing.T) {
+	root := t.TempDir()
+	cfg := (appconfig.Config{RuntimeRoot: root, DataDir: filepath.Join(root, "data")}).WithRuntimeConfig()
+	writer, reader := New(cfg), New(cfg)
+	if got, err := reader.InstallProxyURL(); err != nil || got != "" {
+		t.Fatalf("install proxy before update = %q, %v", got, err)
+	}
+	enabled, proxyURL := true, "http://127.0.0.1:7890"
+	if _, err := writer.Update(ConfigUpdate{InstallEnabled: &enabled, InstallProxyURL: &proxyURL}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reader.InstallProxyURL(); err != nil || got != proxyURL {
+		t.Fatalf("install proxy after update = %q, %v", got, err)
+	}
+	if version := cfg.RuntimeConfig().Version(); version != 1 {
+		t.Errorf("runtime version = %d, want 1", version)
+	}
+}
+
 func TestEnvironmentFallbackIsReplacedByManagedConfiguration(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("PALPANEL_STEAMCMD_PROXY_URL", "http://127.0.0.1:7890")
-	cfg := appconfig.Config{RuntimeRoot: root, DataDir: filepath.Join(root, "data"), CommunityServersProxyURL: "socks5://127.0.0.1:10808"}
+	cfg := appconfig.Config{
+		RuntimeRoot: root, DataDir: filepath.Join(root, "data"),
+		SteamCMDProxyURL: "http://127.0.0.1:7890", CommunityServersProxyURL: "socks5://127.0.0.1:10808",
+	}
 	service := New(cfg)
 	public, err := service.Config()
 	if err != nil || public.Install.Source != "environment" || !public.Install.Enabled || public.Community.Source != "environment" {

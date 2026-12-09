@@ -8,14 +8,17 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
+	"palpanel/internal/appconfig"
+	"palpanel/internal/atomicfile"
 	"palpanel/internal/db"
 )
 
@@ -49,6 +52,8 @@ type webDAVStoredConfig struct {
 	UploadAfterBackup bool   `json:"upload_after_backup"`
 }
 
+var webDAVSetting appconfig.RuntimeSetting[webDAVStoredConfig]
+
 func (m Manager) WebDAVConfig(_ context.Context) (WebDAVConfig, error) {
 	stored, err := m.readWebDAVConfig()
 	if err != nil {
@@ -58,11 +63,14 @@ func (m Manager) WebDAVConfig(_ context.Context) (WebDAVConfig, error) {
 }
 
 func (m Manager) UpdateWebDAVConfig(_ context.Context, update WebDAVConfigUpdate) (WebDAVConfig, error) {
-	stored, err := m.mergedWebDAVConfig(update)
+	stored, err := webDAVSetting.Update(m.cfg.RuntimeConfig(), m.loadWebDAVConfig, func(current webDAVStoredConfig) (webDAVStoredConfig, error) {
+		next, err := applyWebDAVUpdate(current, update)
+		if err != nil {
+			return webDAVStoredConfig{}, err
+		}
+		return next, m.writeWebDAVConfig(next)
+	})
 	if err != nil {
-		return WebDAVConfig{}, err
-	}
-	if err := m.writeWebDAVConfig(stored); err != nil {
 		return WebDAVConfig{}, err
 	}
 	return publicWebDAVConfig(stored), nil
@@ -85,7 +93,7 @@ func (m Manager) TestWebDAV(ctx context.Context, update WebDAVConfigUpdate) erro
 	if err != nil {
 		return fmt.Errorf("WebDAV connection failed: %w", err)
 	}
-	defer response.Body.Close()
+	defer closeWebDAVResponse(response)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return webDAVStatusError("WebDAV connection test", response)
 	}
@@ -134,6 +142,10 @@ func (m Manager) mergedWebDAVConfig(update WebDAVConfigUpdate) (webDAVStoredConf
 	if err != nil {
 		return webDAVStoredConfig{}, err
 	}
+	return applyWebDAVUpdate(stored, update)
+}
+
+func applyWebDAVUpdate(stored webDAVStoredConfig, update WebDAVConfigUpdate) (webDAVStoredConfig, error) {
 	if update.Enabled != nil {
 		stored.Enabled = *update.Enabled
 	}
@@ -155,12 +167,28 @@ func (m Manager) mergedWebDAVConfig(update WebDAVConfigUpdate) (webDAVStoredConf
 	if update.UploadAfterBackup != nil {
 		stored.UploadAfterBackup = *update.UploadAfterBackup
 	}
-	return normalizeWebDAVConfig(stored)
+	stored, err := normalizeWebDAVConfig(stored)
+	if err != nil || stored.BaseURL == "" {
+		return stored, err
+	}
+	target, _ := url.Parse(stored.BaseURL)
+	if isBlockedWebDAVHost(target.Hostname()) {
+		return webDAVStoredConfig{}, errBlockedWebDAVAddress
+	}
+	return stored, nil
 }
 
 func (m Manager) readWebDAVConfig() (webDAVStoredConfig, error) {
+	return webDAVSetting.Load(m.cfg.RuntimeConfig(), m.loadWebDAVConfig)
+}
+
+func (m Manager) loadWebDAVConfig() (webDAVStoredConfig, error) {
 	config := webDAVStoredConfig{RemotePath: "PalPanel"}
-	body, err := os.ReadFile(m.webDAVConfigPath())
+	path := m.webDAVConfigPath()
+	if err := m.cfg.ValidateRuntimePath(path); err != nil {
+		return webDAVStoredConfig{}, err
+	}
+	body, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return config, nil
 	}
@@ -175,7 +203,7 @@ func (m Manager) readWebDAVConfig() (webDAVStoredConfig, error) {
 
 func (m Manager) writeWebDAVConfig(config webDAVStoredConfig) error {
 	configPath := m.webDAVConfigPath()
-	if err := m.cfg.ValidateManagedPath(configPath, false); err != nil {
+	if err := m.cfg.ValidateRuntimePath(configPath); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
@@ -185,27 +213,8 @@ func (m Manager) writeWebDAVConfig(config webDAVStoredConfig) error {
 	if err != nil {
 		return err
 	}
-	temporary := configPath + ".tmp"
-	if err := os.WriteFile(temporary, body, 0o600); err != nil {
-		return fmt.Errorf("write WebDAV config: %w", err)
-	}
-	if err := os.Chmod(temporary, 0o600); err != nil && runtime.GOOS != "windows" {
-		_ = os.Remove(temporary)
-		return fmt.Errorf("secure WebDAV config: %w", err)
-	}
-	if err := os.Rename(temporary, configPath); err != nil {
-		if runtime.GOOS != "windows" {
-			_ = os.Remove(temporary)
-			return fmt.Errorf("replace WebDAV config: %w", err)
-		}
-		if removeErr := os.Remove(configPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			_ = os.Remove(temporary)
-			return fmt.Errorf("replace WebDAV config: %w", err)
-		}
-		if retryErr := os.Rename(temporary, configPath); retryErr != nil {
-			_ = os.Remove(temporary)
-			return fmt.Errorf("replace WebDAV config: %w", retryErr)
-		}
+	if err := atomicfile.WriteFile(configPath, body, 0o600); err != nil {
+		return fmt.Errorf("replace WebDAV config: %w", err)
 	}
 	return nil
 }
@@ -233,7 +242,7 @@ func normalizeWebDAVConfig(config webDAVStoredConfig) (webDAVStoredConfig, error
 		return config, nil
 	}
 	parsed, err := url.Parse(config.BaseURL)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		return webDAVStoredConfig{}, errors.New("WebDAV URL must be an absolute HTTP(S) URL")
 	}
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
@@ -292,7 +301,7 @@ func (m Manager) uploadFileToWebDAV(ctx context.Context, config webDAVStoredConf
 	if err != nil {
 		return fmt.Errorf("WebDAV upload failed: %w", err)
 	}
-	defer response.Body.Close()
+	defer closeWebDAVResponse(response)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return webDAVStatusError("WebDAV upload", response)
 	}
@@ -316,10 +325,10 @@ func (m Manager) ensureWebDAVDirectories(ctx context.Context, config webDAVStore
 		}
 		if response.StatusCode != http.StatusMethodNotAllowed && (response.StatusCode < 200 || response.StatusCode >= 300) {
 			err := webDAVStatusError("create WebDAV directory", response)
-			response.Body.Close()
+			closeWebDAVResponse(response)
 			return err
 		}
-		response.Body.Close()
+		closeWebDAVResponse(response)
 	}
 	return nil
 }
@@ -336,8 +345,21 @@ func (m Manager) newWebDAVRequest(ctx context.Context, config webDAVStoredConfig
 	return request, nil
 }
 
-func (m Manager) webDAVClient() *http.Client {
+var (
+	webDAVHTTPClient        = newWebDAVClient()
+	errBlockedWebDAVAddress = errors.New("WebDAV cannot connect to a metadata or link-local address")
+	ec2IPv6MetadataAddress  = netip.MustParseAddr("fd00:ec2::254")
+)
+
+func (m Manager) webDAVClient() *http.Client { return webDAVHTTPClient }
+
+func newWebDAVClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// A proxy can perform its own DNS resolution and bypass our dial guard.
+	transport.Proxy = nil
+	transport.DialContext = (&net.Dialer{
+		Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, ControlContext: webDAVDialControl,
+	}).DialContext
 	return &http.Client{
 		Timeout:   10 * time.Minute,
 		Transport: transport,
@@ -345,6 +367,35 @@ func (m Manager) webDAVClient() *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
+}
+
+func webDAVDialControl(_ context.Context, _, address string, _ syscall.RawConn) error {
+	// The dialer passes the resolved IP address here immediately before connect.
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	if isBlockedWebDAVHost(host) {
+		return errBlockedWebDAVAddress
+	}
+	return nil
+}
+
+func isBlockedWebDAVHost(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false // A DNS hostname will be checked when its address is dialed.
+	}
+	ip = ip.Unmap().WithZone("")
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip == ec2IPv6MetadataAddress
+}
+
+func closeWebDAVResponse(response *http.Response) {
+	// Consume small, bounded responses so the connection can return to the pool.
+	if response.ContentLength >= 0 && response.ContentLength <= 64<<10 {
+		_, _ = io.Copy(io.Discard, response.Body)
+	}
+	_ = response.Body.Close()
 }
 
 func webDAVURL(baseURL string, segments ...string) (string, error) {

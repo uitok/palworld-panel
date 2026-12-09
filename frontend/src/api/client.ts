@@ -41,6 +41,7 @@ export const apiClient = axios.create({
   timeout: 8000,
   headers: {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
   },
 });
 

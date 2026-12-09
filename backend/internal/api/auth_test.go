@@ -70,6 +70,31 @@ func TestAuthenticationHTTPFlow(t *testing.T) {
 	if blockedWrite.Code != http.StatusForbidden {
 		t.Fatalf("cross-site session write status = %d", blockedWrite.Code)
 	}
+	for _, tt := range []struct {
+		name, origin, referer, requestedWith string
+		status                               int
+	}{
+		{name: "missing origin headers", status: http.StatusForbidden},
+		{name: "invalid explicit header", requestedWith: "anything", status: http.StatusForbidden},
+		{name: "explicit header", requestedWith: "XMLHttpRequest", status: http.StatusOK},
+		{name: "same-origin referer", referer: "http://example.com/panel", status: http.StatusOK},
+		{name: "cross-site referer", referer: "https://other.example/panel", requestedWith: "XMLHttpRequest", status: http.StatusForbidden},
+		{name: "cross-site origin takes precedence", origin: "https://other.example", referer: "http://example.com/panel", requestedWith: "XMLHttpRequest", status: http.StatusForbidden},
+		{name: "opaque origin", origin: "null", requestedWith: "XMLHttpRequest", status: http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/write", nil)
+			req.AddCookie(sessionCookie)
+			req.Header.Set("Origin", tt.origin)
+			req.Header.Set("Referer", tt.referer)
+			req.Header.Set("X-Requested-With", tt.requestedWith)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tt.status {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.status, rec.Body.String())
+			}
+		})
+	}
 
 	createdKey := authRequest(router, http.MethodPost, "/api/auth/api-keys", `{"name":"automation"}`, sessionCookie, "http://example.com")
 	if createdKey.Code != http.StatusCreated {
@@ -91,6 +116,12 @@ func TestAuthenticationHTTPFlow(t *testing.T) {
 	router.ServeHTTP(keyWrite, keyWriteRequest)
 	if keyWrite.Code != http.StatusOK {
 		t.Fatalf("development key write status = %d: %s", keyWrite.Code, keyWrite.Body.String())
+	}
+	keyWriteRequest.Header.Del("Origin")
+	keyWrite = httptest.NewRecorder()
+	router.ServeHTTP(keyWrite, keyWriteRequest)
+	if keyWrite.Code != http.StatusOK {
+		t.Fatalf("development key write without origin = %d: %s", keyWrite.Code, keyWrite.Body.String())
 	}
 
 	revoked := authRequest(router, http.MethodDelete, "/api/auth/api-keys/"+keyEnvelope.Data.ID, "", sessionCookie, "http://example.com")

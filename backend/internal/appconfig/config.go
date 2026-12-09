@@ -9,9 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-
-	"palpanel/internal/debuglog"
 )
 
 const DefaultDockerRunnerBaseImage = "scottyhardy/docker-wine:latest@sha256:477aae36af41923cfb5eefb23923b035f8010caa49eaded952316f937dd8a49b"
@@ -43,13 +40,14 @@ var DefaultDockerRunnerBaseImageMirrorPrefixes = []string{
 	"free.hubfast.cn",
 }
 
+// Config holds startup values and a shared service for runtime changes.
 type Config struct {
 	RuntimeRoot                  string
 	RepositoryRoot               string
 	DevelopmentMode              bool
 	ListenAddr                   string
 	DataDir                      string
-	ServerDir                    string
+	ServerDir                    string // Startup default. Use ServerDirectory for the active path.
 	WinePrefixDir                string
 	ToolsDir                     string
 	SteamCMDDir                  string
@@ -79,6 +77,7 @@ type Config struct {
 	CommunityServersStaleTTL     int
 	CommunityServersRateLimit    int
 	SteamCMDDownloadURL          string
+	SteamCMDProxyURL             string
 	SteamCMDDownloadMaxBytes     int64
 	UE4SSVersion                 string
 	UE4SSDownloadURL             string
@@ -113,66 +112,8 @@ type Config struct {
 	MonitorRetentionDays         int
 	AITranslationTimeoutSeconds  int
 	LogLevel                     string
-	DebugLogger                  *debuglog.Logger
 	RunnerDir                    string
-	serverDirectoryState         *ServerDirectoryState
-}
-
-// ServerDirectoryState is shared by the backend managers so a validated
-// Windows server import can take effect immediately without restarting the
-// panel. Config values are copied into several managers, while this state is
-// intentionally shared between those copies.
-type ServerDirectoryState struct {
-	mu       sync.RWMutex
-	path     string
-	imported bool
-}
-
-func newServerDirectoryState(path string, imported bool) *ServerDirectoryState {
-	return &ServerDirectoryState{path: filepath.Clean(path), imported: imported}
-}
-
-// WithServerDirectoryState ensures copied Config values share a mutable server
-// directory. appconfig.Load already returns an initialized state; this helper
-// also keeps focused unit-test configurations usable.
-func (c Config) WithServerDirectoryState() Config {
-	if c.serverDirectoryState == nil {
-		c.serverDirectoryState = newServerDirectoryState(c.ServerDir, false)
-	}
-	return c
-}
-
-func (c Config) ServerDirectory() string {
-	if c.serverDirectoryState == nil {
-		return filepath.Clean(c.ServerDir)
-	}
-	c.serverDirectoryState.mu.RLock()
-	defer c.serverDirectoryState.mu.RUnlock()
-	return c.serverDirectoryState.path
-}
-
-func (c Config) ServerDirectoryImported() bool {
-	if c.serverDirectoryState == nil {
-		return false
-	}
-	c.serverDirectoryState.mu.RLock()
-	defer c.serverDirectoryState.mu.RUnlock()
-	return c.serverDirectoryState.imported
-}
-
-func (c Config) BindImportedServerDirectory(path string) error {
-	if c.serverDirectoryState == nil {
-		return fmt.Errorf("server directory state is not initialized")
-	}
-	path = filepath.Clean(strings.TrimSpace(path))
-	if path == "" || path == "." {
-		return fmt.Errorf("server directory is empty")
-	}
-	c.serverDirectoryState.mu.Lock()
-	c.serverDirectoryState.path = path
-	c.serverDirectoryState.imported = true
-	c.serverDirectoryState.mu.Unlock()
-	return nil
+	runtime                      *RuntimeConfigService
 }
 
 func Load() (Config, error) {
@@ -321,6 +262,7 @@ func Load() (Config, error) {
 		CommunityServersStaleTTL:     envInt("PALPANEL_COMMUNITY_SERVERS_STALE_TTL_SECONDS", DefaultCommunityServersStaleTTLSeconds),
 		CommunityServersRateLimit:    envInt("PALPANEL_COMMUNITY_SERVERS_RATE_LIMIT", DefaultCommunityServersRateLimit),
 		SteamCMDDownloadURL:          strings.TrimSpace(env("PALPANEL_STEAMCMD_DOWNLOAD_URL", DefaultSteamCMDDownloadURL)),
+		SteamCMDProxyURL:             strings.TrimSpace(os.Getenv("PALPANEL_STEAMCMD_PROXY_URL")),
 		SteamCMDDownloadMaxBytes:     int64(envInt("PALPANEL_STEAMCMD_DOWNLOAD_MAX_MB", DefaultSteamCMDDownloadMaxMB)) * 1024 * 1024,
 		UE4SSVersion:                 strings.TrimSpace(env("PALPANEL_UE4SS_VERSION", DefaultUE4SSVersion)),
 		UE4SSDownloadURL:             strings.TrimSpace(env("PALPANEL_UE4SS_DOWNLOAD_URL", DefaultUE4SSDownloadURL)),
@@ -357,7 +299,7 @@ func Load() (Config, error) {
 		LogLevel:                     strings.ToLower(env("PALPANEL_LOG_LEVEL", "info")),
 		RunnerDir:                    runnerDir,
 	}
-	cfg.serverDirectoryState = newServerDirectoryState(serverDir, false)
+	cfg = cfg.WithRuntimeConfig()
 	if err := validateListenAddress(cfg.ListenAddr); err != nil {
 		return Config{}, err
 	}

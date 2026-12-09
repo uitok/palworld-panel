@@ -179,8 +179,8 @@ func TestNewContractRoutes(t *testing.T) {
 	authorizeTestRequest(req)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"findings":[]`) {
-		t.Fatalf("viewer local Mod scan expected 200, got %d: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "permission_denied") {
+		t.Fatalf("viewer local Mod scan expected 403, got %d: %s", rec.Code, rec.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/mods/local/findings/localmod_test/actions", strings.NewReader(`{"action":"ignore","revision":"old"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -298,9 +298,10 @@ func TestOpenAPIAuthenticationAndModImportSchemas(t *testing.T) {
 	}
 	var spec struct {
 		Paths map[string]struct {
-			Get  operation `yaml:"get"`
-			Post operation `yaml:"post"`
-			Put  operation `yaml:"put"`
+			Get    operation `yaml:"get"`
+			Post   operation `yaml:"post"`
+			Put    operation `yaml:"put"`
+			Delete operation `yaml:"delete"`
 		} `yaml:"paths"`
 		Components struct {
 			SecuritySchemes map[string]struct {
@@ -476,8 +477,27 @@ func TestOpenAPIAuthenticationAndModImportSchemas(t *testing.T) {
 			t.Errorf("AITranslationConfigUpdate.%s must be writeOnly", property)
 		}
 	}
-	if permission := spec.Paths["/mods/local/scan"].Post.Permission; permission != "read" {
-		t.Errorf("POST /mods/local/scan permission = %q, want read", permission)
+	for _, tt := range []struct {
+		method, path, want string
+	}{
+		{"POST", "/community-servers/refresh", "ops:trigger"},
+		{"POST", "/mods/local/scan", "ops:trigger"},
+		{"POST", "/breeding/presets", "breeding:write"},
+		{"DELETE", "/breeding/presets/{id}", "breeding:write"},
+		{"POST", "/breeding/custom-containers", "breeding:write"},
+		{"DELETE", "/breeding/custom-containers/{id}", "breeding:write"},
+		{"POST", "/breeding/jobs", "breeding:write"},
+		{"POST", "/breeding/jobs/{id}/pause", "breeding:write"},
+		{"POST", "/breeding/jobs/{id}/resume", "breeding:write"},
+		{"POST", "/breeding/jobs/{id}/cancel", "breeding:write"},
+		{"GET", "/breeding/presets", "read"},
+		{"GET", "/breeding/custom-containers", "read"},
+	} {
+		path := spec.Paths[tt.path]
+		op := map[string]operation{"POST": path.Post, "DELETE": path.Delete, "GET": path.Get}[tt.method]
+		if op.Permission != tt.want {
+			t.Errorf("%s %s permission = %q, want %q", tt.method, tt.path, op.Permission, tt.want)
+		}
 	}
 	if _, ok := spec.Paths["/mods/local/scan"].Post.Responses["200"]; !ok {
 		t.Error("POST /mods/local/scan does not document its 200 response")

@@ -50,10 +50,12 @@ describe('api client response handling', () => {
     localStorage.setItem('palpanel_backend_url', 'http://198.51.100.48:64217');
     localStorage.setItem('palsphere_backend_url', 'http://127.0.0.1:65002');
     let baseUrl = '';
+    let requestedWith: unknown;
 
-    await apiClient.get('/health', {
+    await apiClient.post('/auth/logout', undefined, {
       adapter: async (config) => {
         baseUrl = String(config.baseURL);
+        requestedWith = config.headers.get('X-Requested-With');
         return {
           data: { ok: true, data: { status: 'ok' } },
           status: 200,
@@ -66,6 +68,7 @@ describe('api client response handling', () => {
 
     expect(currentApiBaseUrl()).toBe('/api');
     expect(baseUrl).toBe('/api');
+    expect(requestedWith).toBe('XMLHttpRequest');
   });
 
   it('publishes an authentication event for HTTP 401 responses', async () => {

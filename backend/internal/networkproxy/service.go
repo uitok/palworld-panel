@@ -12,12 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/net/proxy"
 
 	"palpanel/internal/appconfig"
+	"palpanel/internal/atomicfile"
 )
 
 const (
@@ -97,15 +97,14 @@ type resolvedConfig struct {
 
 type Service struct {
 	cfg appconfig.Config
-	mu  sync.Mutex
 }
 
-func New(cfg appconfig.Config) *Service { return &Service{cfg: cfg} }
+var proxySetting appconfig.RuntimeSetting[resolvedConfig]
+
+func New(cfg appconfig.Config) *Service { return &Service{cfg: cfg.WithRuntimeConfig()} }
 
 func (s *Service) Config() (PublicConfig, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	config, err := s.readLocked()
+	config, err := s.readConfig()
 	if err != nil {
 		return PublicConfig{}, err
 	}
@@ -113,19 +112,29 @@ func (s *Service) Config() (PublicConfig, error) {
 }
 
 func (s *Service) Update(update ConfigUpdate) (PublicConfig, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	current, err := s.readLocked()
+	resolved, err := proxySetting.Update(s.cfg.RuntimeConfig(), s.readPersisted, func(current resolvedConfig) (resolvedConfig, error) {
+		next, err := applyUpdate(current.persistedConfig, update)
+		if err != nil {
+			return resolvedConfig{}, err
+		}
+		if err := s.writePersisted(next); err != nil {
+			return resolvedConfig{}, err
+		}
+		return resolvedConfig{persistedConfig: next, InstallSource: "managed", CommunitySource: "managed"}, nil
+	})
 	if err != nil {
 		return PublicConfig{}, err
 	}
-	next := current.persistedConfig
-	next.Version = configVersion
+	return publicConfig(resolved), nil
+}
+
+func applyUpdate(next persistedConfig, update ConfigUpdate) (persistedConfig, error) {
+	var err error
 	if update.ClearInstallProxy && update.InstallProxyURL != nil && strings.TrimSpace(*update.InstallProxyURL) != "" {
-		return PublicConfig{}, validation("install_proxy_url and clear_install_proxy cannot be used together")
+		return persistedConfig{}, validation("install_proxy_url and clear_install_proxy cannot be used together")
 	}
 	if update.ClearCommunityProxy && update.CommunityProxyURL != nil && strings.TrimSpace(*update.CommunityProxyURL) != "" {
-		return PublicConfig{}, validation("community_proxy_url and clear_community_proxy cannot be used together")
+		return persistedConfig{}, validation("community_proxy_url and clear_community_proxy cannot be used together")
 	}
 	if update.InstallEnabled != nil {
 		next.Install.Enabled = *update.InstallEnabled
@@ -139,7 +148,7 @@ func (s *Service) Update(update ConfigUpdate) (PublicConfig, error) {
 	} else if update.InstallProxyURL != nil && strings.TrimSpace(*update.InstallProxyURL) != "" {
 		next.Install.URL, err = ValidateURL(*update.InstallProxyURL)
 		if err != nil {
-			return PublicConfig{}, err
+			return persistedConfig{}, err
 		}
 	}
 	if update.ClearCommunityProxy {
@@ -148,25 +157,20 @@ func (s *Service) Update(update ConfigUpdate) (PublicConfig, error) {
 	} else if update.CommunityProxyURL != nil && strings.TrimSpace(*update.CommunityProxyURL) != "" {
 		next.Community.URL, err = ValidateURL(*update.CommunityProxyURL)
 		if err != nil {
-			return PublicConfig{}, err
+			return persistedConfig{}, err
 		}
 	}
 	if next.Install.Enabled && strings.TrimSpace(next.Install.URL) == "" {
-		return PublicConfig{}, validation("install proxy cannot be enabled before a proxy URL is configured")
+		return persistedConfig{}, validation("install proxy cannot be enabled before a proxy URL is configured")
 	}
 	if next.Community.Enabled && strings.TrimSpace(next.Community.URL) == "" {
-		return PublicConfig{}, validation("community proxy cannot be enabled before a proxy URL is configured")
+		return persistedConfig{}, validation("community proxy cannot be enabled before a proxy URL is configured")
 	}
-	if err := s.writeLocked(next); err != nil {
-		return PublicConfig{}, err
-	}
-	return publicConfig(resolvedConfig{persistedConfig: next, InstallSource: "managed", CommunitySource: "managed"}), nil
+	return next, nil
 }
 
 func (s *Service) InstallProxyURL() (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	config, err := s.readLocked()
+	config, err := s.readConfig()
 	if err != nil || !config.Install.Enabled {
 		return "", err
 	}
@@ -174,9 +178,7 @@ func (s *Service) InstallProxyURL() (string, error) {
 }
 
 func (s *Service) CommunityProxyURL() (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	config, err := s.readLocked()
+	config, err := s.readConfig()
 	if err != nil || !config.Community.Enabled {
 		return "", err
 	}
@@ -253,14 +255,18 @@ func (s *Service) Test(ctx context.Context, scope string) (TestResult, error) {
 	return result, nil
 }
 
-func (s *Service) readLocked() (resolvedConfig, error) {
+func (s *Service) readConfig() (resolvedConfig, error) {
+	return proxySetting.Load(s.cfg.RuntimeConfig(), s.readPersisted)
+}
+
+func (s *Service) readPersisted() (resolvedConfig, error) {
 	path := s.cfg.NetworkProxyConfigPath()
-	if err := s.cfg.ValidateManagedPath(path, false); err != nil {
+	if err := s.cfg.ValidateRuntimePath(path); err != nil {
 		return resolvedConfig{}, errors.New("network proxy configuration path is outside the managed runtime")
 	}
 	file, err := os.Open(path)
 	if os.IsNotExist(err) {
-		installURL := strings.TrimSpace(os.Getenv("PALPANEL_STEAMCMD_PROXY_URL"))
+		installURL := strings.TrimSpace(s.cfg.SteamCMDProxyURL)
 		communityURL := strings.TrimSpace(s.cfg.CommunityServersProxyURL)
 		if installURL != "" {
 			if installURL, err = ValidateURL(installURL); err != nil {
@@ -307,9 +313,9 @@ func (s *Service) readLocked() (resolvedConfig, error) {
 	return resolvedConfig{persistedConfig: config, InstallSource: "managed", CommunitySource: "managed"}, nil
 }
 
-func (s *Service) writeLocked(config persistedConfig) error {
+func (s *Service) writePersisted(config persistedConfig) error {
 	path := s.cfg.NetworkProxyConfigPath()
-	if err := s.cfg.ValidateManagedPath(path, false); err != nil {
+	if err := s.cfg.ValidateRuntimePath(path); err != nil {
 		return errors.New("network proxy configuration path is outside the managed runtime")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -319,28 +325,7 @@ func (s *Service) writeLocked(config persistedConfig) error {
 	if err != nil {
 		return errors.New("cannot encode network proxy configuration")
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".network-proxy-*.tmp")
-	if err != nil {
-		return errors.New("cannot create network proxy configuration")
-	}
-	temporaryPath := temporary.Name()
-	defer os.Remove(temporaryPath)
-	if err := temporary.Chmod(0o600); err != nil {
-		_ = temporary.Close()
-		return errors.New("cannot secure network proxy configuration")
-	}
-	if _, err := temporary.Write(body); err != nil {
-		_ = temporary.Close()
-		return errors.New("cannot write network proxy configuration")
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return errors.New("cannot sync network proxy configuration")
-	}
-	if err := temporary.Close(); err != nil {
-		return errors.New("cannot close network proxy configuration")
-	}
-	if err := replaceFileAtomic(temporaryPath, path); err != nil {
+	if err := atomicfile.WriteFile(path, body, 0o600); err != nil {
 		return errors.New("cannot activate network proxy configuration")
 	}
 	return nil

@@ -249,8 +249,8 @@ func (m Manager) fillRCONHealth(ctx context.Context, sample *db.MonitorSample, r
 }
 
 func (m Manager) debugf(format string, args ...any) {
-	if m.cfg.DebugLogger != nil {
-		m.cfg.DebugLogger.Printf(format, args...)
+	if logger := m.cfg.DebugLogger(); logger != nil {
+		logger.Printf(format, args...)
 	}
 }
 

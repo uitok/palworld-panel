@@ -1394,10 +1394,28 @@ func (s *Store) DeleteMod(ctx context.Context, id string) error {
 	return nil
 }
 
+const upsertKV = `INSERT INTO kv (key,value,updated_at) VALUES (?,?,?)
+	ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`
+
 func (s *Store) SetKV(ctx context.Context, key, value string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO kv (key,value,updated_at) VALUES (?,?,?)
-		ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, key, value, now())
+	_, err := s.db.ExecContext(ctx, upsertKV, key, value, now())
 	return err
+}
+
+// SetKVs persists related settings together so readers cannot see a partial update.
+func (s *Store) SetKVs(ctx context.Context, values map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	timestamp := now()
+	for key, value := range values {
+		if _, err := tx.ExecContext(ctx, upsertKV, key, value, timestamp); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) GetKV(ctx context.Context, key string) (string, bool, error) {

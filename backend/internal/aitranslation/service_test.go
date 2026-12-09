@@ -1,6 +1,7 @@
 package aitranslation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -16,6 +17,50 @@ import (
 	"palpanel/internal/appconfig"
 	"palpanel/internal/db"
 )
+
+func TestFailedRuntimeUpdateRollsBackPrivateFiles(t *testing.T) {
+	service, _, cleanup := newTestService(t)
+	defer cleanup()
+	baseURL, model, key, timeout := "https://provider.example/v1", "model-one", "key-one", 20
+	if _, err := service.UpdateConfig(t.Context(), ConfigUpdate{
+		BaseURL: &baseURL, Model: &model, APIKey: &key, TimeoutSeconds: &timeout,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{service.cfg.AITranslationKeyPath(), service.httpConfigPath()}
+	originals := make([][]byte, len(files))
+	for i, path := range files {
+		var err error
+		originals[i], err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Close the database to fail the final commit after the private writes.
+	if err := service.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	newModel, newKey, newTimeout := "model-two", "key-two", 30
+	if _, err := service.UpdateConfig(t.Context(), ConfigUpdate{
+		Model: &newModel, APIKey: &newKey, TimeoutSeconds: &newTimeout,
+	}); err == nil {
+		t.Fatal("update unexpectedly succeeded with the database closed")
+	}
+	for i, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(data, originals[i]) {
+			t.Errorf("private file %s was not restored: %v", filepath.Base(path), err)
+		}
+	}
+	copied := New(service.cfg, service.store)
+	got, err := copied.Config(t.Context())
+	if err != nil || got.Model != model || got.TimeoutSeconds != timeout || !got.APIKeyPresent {
+		t.Errorf("runtime config after failed update = %+v, %v", got, err)
+	}
+	if version := service.cfg.RuntimeConfig().Version(); version != 1 {
+		t.Errorf("runtime version = %d, want 1", version)
+	}
+}
 
 func TestConfigSecretIsAtomicPrivateAndNotExposed(t *testing.T) {
 	service, cfg, cleanup := newTestService(t)

@@ -156,8 +156,8 @@ func PerformanceMiddleware(cfg appconfig.Config) gin.HandlerFunc {
 		c.Next()
 		elapsed := time.Since(start)
 		timingWriter.setTimingHeader()
-		if cfg.DebugLogger != nil && cfg.DebugLogger.Enabled() && strings.HasPrefix(c.Request.URL.Path, "/api/") {
-			cfg.DebugLogger.Printf(
+		if logger := cfg.DebugLogger(); logger.Enabled() && strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			logger.Printf(
 				"http method=%s path=%s status=%d duration_ms=%s remote=%s",
 				c.Request.Method,
 				c.Request.URL.Path,

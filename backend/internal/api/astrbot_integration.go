@@ -51,11 +51,13 @@ func (s Server) exchangeBreedSession(c *gin.Context) {
 		fail(c, http.StatusUnauthorized, "ticket_invalid", "the AstrBot ticket is invalid or expired")
 		return
 	}
+	subject := "qq:" + identity.QQID
+	c.Set(principalKey, Principal{Name: subject, Role: "breed-session"})
 	token := randomToken(32)
 	hash := sha256.Sum256([]byte(token))
 	expires := time.Now().UTC().Add(12 * time.Hour)
 	if err := s.store.CreateBreedSession(c.Request.Context(), db.BreedSession{
-		ID: id.New("breed_session"), Subject: "qq:" + identity.QQID, TokenHash: hex.EncodeToString(hash[:]),
+		ID: id.New("breed_session"), Subject: subject, TokenHash: hex.EncodeToString(hash[:]),
 		PlayerUID: identity.PlayerUID, ExpiresAt: expires.Format(time.RFC3339Nano),
 	}); err != nil {
 		fail(c, http.StatusInternalServerError, "breed_session_failed", err.Error())
@@ -64,7 +66,7 @@ func (s Server) exchangeBreedSession(c *gin.Context) {
 	secureCookie := requestIsHTTPS(c.Request, s.cfg.TrustedProxies)
 	http.SetCookie(c.Writer, &http.Cookie{Name: breedSessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secureCookie, Expires: expires})
 	balance := identity.Balance
-	ok(c, breedPrincipal{Subject: "qq:" + identity.QQID, QQID: identity.QQID, PlayerUID: identity.PlayerUID, Nickname: identity.Nickname, Balance: &balance})
+	ok(c, breedPrincipal{Subject: subject, QQID: identity.QQID, PlayerUID: identity.PlayerUID, Nickname: identity.Nickname, Balance: &balance})
 }
 
 func (s Server) breedSessionAuth() gin.HandlerFunc {
@@ -84,6 +86,7 @@ func (s Server) breedSessionAuth() gin.HandlerFunc {
 		}
 		qqID := strings.TrimPrefix(session.Subject, "qq:")
 		c.Set(breedPrincipalKey, breedPrincipal{Subject: session.Subject, QQID: qqID, PlayerUID: session.PlayerUID})
+		c.Set(principalKey, Principal{Name: session.Subject, Role: "breed-session"})
 		c.Next()
 	}
 }
@@ -244,6 +247,7 @@ func (s Server) astrBotSignatureAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		c.Set(principalKey, Principal{Name: s.cfg.AstrBotPanelID, Role: "astrbot"})
 		c.Next()
 	}
 }

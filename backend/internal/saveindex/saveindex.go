@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"palpanel/internal/appconfig"
+	"palpanel/internal/atomicfile"
 )
 
 var ErrDisabled = errors.New("save indexer is disabled")
@@ -813,28 +814,7 @@ func (m *Manager) saveCache(fingerprint string, index Index, status Status) erro
 	defer m.cacheMu.Unlock()
 
 	path := m.cachePath()
-	temporary, err := os.CreateTemp(m.cfg.SaveIndexCacheDir, ".index-cache-*.tmp")
-	if err != nil {
-		return err
-	}
-	temporaryPath := temporary.Name()
-	defer os.Remove(temporaryPath)
-	if err := temporary.Chmod(0o644); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if _, err := temporary.Write(b); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(temporaryPath, path); err != nil {
+	if err := atomicfile.WriteFile(path, b, 0o644); err != nil {
 		return err
 	}
 	st, err := os.Stat(path)

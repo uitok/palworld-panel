@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"palpanel/internal/db"
 )
 
 func TestRelativeRuntimeRootUsesRepositoryInsteadOfWorkingDirectory(t *testing.T) {
@@ -79,9 +81,14 @@ func TestValidateManagedPathAllowsOnlyBoundExternalServerTree(t *testing.T) {
 		RuntimeRoot: runtimeRoot,
 		DataDir:     filepath.Join(runtimeRoot, "data"),
 		ServerDir:   filepath.Join(runtimeRoot, "palworld"),
-	}).WithServerDirectoryState()
-	if err := cfg.BindImportedServerDirectory(externalServer); err != nil {
-		t.Fatalf("BindImportedServerDirectory returned error: %v", err)
+	}).WithRuntimeConfig()
+	store, err := db.Open(filepath.Join(base, "runtime.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := cfg.RuntimeConfig().SetImportedServerDirectory(t.Context(), store, externalServer); err != nil {
+		t.Fatal(err)
 	}
 	if err := cfg.ValidateManagedPath(filepath.Join(externalServer, "Pal", "Saved"), false); err != nil {
 		t.Fatalf("bound server path was rejected: %v", err)
