@@ -304,7 +304,8 @@ start_server() {
   fi
   # PalDefender's game-local d3d9 loader and UE4SS's dwmapi proxy must win
   # over Wine's builtins while retaining any unrelated caller overrides.
-  export WINEDLLOVERRIDES="$(palpanel_wine_dll_overrides "${WINEDLLOVERRIDES:-}")"
+  WINEDLLOVERRIDES="$(palpanel_wine_dll_overrides "${WINEDLLOVERRIDES:-}")"
+  export WINEDLLOVERRIDES
   export HOME="${HOME:-/data/wineprefix}"
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/palpanel-runtime-$(id -u)}"
   case "${PALPANEL_WINE_SYNC_MODE:-auto}" in
@@ -360,6 +361,7 @@ start_server() {
 }
 
 if [[ "${PALPANEL_ENTRYPOINT_SOURCE_ONLY:-0}" == "1" ]]; then
+  # shellcheck disable=SC2317
   return 0 2>/dev/null || exit 0
 fi
 

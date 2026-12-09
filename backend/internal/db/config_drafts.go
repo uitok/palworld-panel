@@ -110,7 +110,7 @@ func (s *Store) ExpireConfigDrafts(ctx context.Context, createdBefore string) ([
 	}
 	defer tx.Rollback()
 	expired, err := queryConfigDrafts(ctx, tx, `SELECT id,base_sha256,draft_path,status,applied_job_id,created_at,updated_at,modified_fields_json
-		FROM config_drafts WHERE status IN ('draft','failed') AND created_at<? ORDER BY created_at,id`, createdBefore)
+		FROM config_drafts WHERE status IN ('draft','failed') AND created_at<=? ORDER BY created_at,id`, createdBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (s *Store) ExpireConfigDrafts(ctx context.Context, createdBefore string) ([
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE config_drafts SET status='expired',updated_at=?
-		WHERE status IN ('draft','failed') AND created_at<?`, now(), createdBefore); err != nil {
+		WHERE status IN ('draft','failed') AND created_at<=?`, now(), createdBefore); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
