@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufReader, Cursor, Read, Write};
+use std::io::{BufReader, BufWriter, Cursor, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,8 +11,8 @@ use uesave::games::palworld::{palworld_types, Palworld};
 use uesave::{Save, SaveReader};
 
 use crate::{
-    rewrite_typed_tree, visitor::scan_opaque_bytes, FieldCategory, MappingSet, OpaqueCandidate,
-    RewriteReport,
+    visitor::{scan_opaque_bytes, visit_typed_tree, CountByUid},
+    FieldCategory, MappingSet, OpaqueCandidate, RewriteReport,
 };
 
 static STAGE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -156,20 +156,21 @@ pub fn remap_world(
     let mut before_source_counts = CountByUid::new();
     let mut before_target_counts = CountByUid::new();
     let mut semantic_before = BTreeMap::new();
+    let reversed = mapping.reversed();
 
     let mut level_save = parse_save(&level)?;
     semantic_before.insert(
         "Level.sav".to_owned(),
         semantic_fingerprint(&level_save, mapping)?,
     );
-    collect_target_baseline(
-        &level_save,
+    let level_report = inspect_save(
+        &mut level_save,
         mapping,
+        &reversed,
         "Level.sav",
         &mut before_target_counts,
+        true,
     )?;
-    let level_report = rewrite_typed_tree(&mut level_save.root.properties, mapping, "Level.sav");
-    reject_opaque_candidates(&level_report)?;
     for (source, _) in mapping.pairs() {
         let count = level_report
             .rewritten_by_source
@@ -190,6 +191,9 @@ pub fn remap_world(
         &mut before_source_counts,
     );
     write_save_new(&level_save, &stage.path().join("Level.sav"))?;
+    // The staged parse must validate the bytes we actually wrote. Only keep the
+    // small fingerprints and reference counts while parsing the next save.
+    drop(level_save);
     rewritten_files.push("Level.sav".to_owned());
 
     let players_stage = stage.path().join("Players");
@@ -202,6 +206,7 @@ pub fn remap_world(
             target,
             false,
             mapping,
+            &reversed,
             &mut rewritten_files,
             &mut rewritten_fields,
             &mut before_source_counts,
@@ -217,6 +222,7 @@ pub fn remap_world(
                 target,
                 true,
                 mapping,
+                &reversed,
                 &mut rewritten_files,
                 &mut rewritten_fields,
                 &mut before_source_counts,
@@ -230,6 +236,7 @@ pub fn remap_world(
         &input,
         &manifest,
         mapping,
+        &reversed,
         &mut before_target_counts,
         &mut semantic_before,
     )?;
@@ -248,27 +255,28 @@ pub fn remap_world(
     let mut semantic_after = BTreeMap::new();
     for relative in sav_files(&stage_manifest) {
         let path = stage.path().join(&relative);
-        let save = parse_save(&path)?;
-        reject_opaque_candidates(&scan_opaque_bytes(
-            &save.extra,
+        let staged_hash = stage_manifest[&relative]
+            .sha256
+            .as_deref()
+            .expect("save file manifest entries contain hashes");
+        let mut save = parse_staged_save(&path, staged_hash)?;
+        let source_report = inspect_save(
+            &mut save,
             mapping,
+            &reversed,
             &relative,
-            "<gvas-extra>",
-        ))?;
-        let mut source_probe = save.root.properties.clone();
-        let source_report = rewrite_typed_tree(&mut source_probe, mapping, &relative);
-        reject_opaque_candidates(&source_report)?;
+            &mut after_target_counts,
+            false,
+        )?;
         if !source_report.rewritten_fields.is_empty() {
             return Err(RemapError::Gate(format!(
                 "source UID typed reference remains in {relative}"
             )));
         }
-        let mut target_probe = save.root.properties.clone();
-        let target_report = rewrite_typed_tree(&mut target_probe, &mapping.reversed(), &relative);
-        merge_counts(&mut after_target_counts, &target_report.rewritten_by_source);
         opaque_candidates.extend(source_report.opaque_candidates);
-        semantic_after.insert(relative.clone(), semantic_fingerprint(&save, mapping)?);
-        verify_normalized_roundtrip(&save, mapping, &relative)?;
+        let fingerprint = semantic_fingerprint(&save, mapping)?;
+        verify_normalized_roundtrip(save, mapping, &relative, &fingerprint, staged_hash)?;
+        semantic_after.insert(relative, fingerprint);
     }
 
     verify_reference_transfer(
@@ -309,8 +317,6 @@ pub fn remap_world(
     })
 }
 
-type CountByUid = BTreeMap<String, BTreeMap<FieldCategory, u64>>;
-
 fn rewrite_player_file(
     input_players: &Path,
     stage_players: &Path,
@@ -318,6 +324,7 @@ fn rewrite_player_file(
     target: &uesave::FGuid,
     dps: bool,
     mapping: &MappingSet,
+    reversed: &MappingSet,
     rewritten_files: &mut Vec<String>,
     rewritten_fields: &mut BTreeMap<FieldCategory, u64>,
     before_source_counts: &mut CountByUid,
@@ -338,9 +345,14 @@ fn rewrite_player_file(
     let relative_target = format!("Players/{target_name}");
     let mut save = parse_save(&input_players.join(&source_name))?;
     semantic_before.insert(relative_target.clone(), semantic_fingerprint(&save, mapping)?);
-    collect_target_baseline(&save, mapping, &relative_source, before_target_counts)?;
-    let report = rewrite_typed_tree(&mut save.root.properties, mapping, &relative_source);
-    reject_opaque_candidates(&report)?;
+    let report = inspect_save(
+        &mut save,
+        mapping,
+        reversed,
+        &relative_source,
+        before_target_counts,
+        true,
+    )?;
     if report
         .rewritten_by_source
         .get(&source.to_string())
@@ -365,31 +377,37 @@ fn rewrite_player_file(
     Ok(())
 }
 
-fn collect_target_baseline(
-    save: &Save<Palworld>,
+fn inspect_save(
+    save: &mut Save<Palworld>,
     mapping: &MappingSet,
+    reversed: &MappingSet,
     file: &str,
     counts: &mut CountByUid,
-) -> Result<(), RemapError> {
+    rewrite: bool,
+) -> Result<RewriteReport, RemapError> {
     reject_opaque_candidates(&scan_opaque_bytes(
         &save.extra,
         mapping,
         file,
         "<gvas-extra>",
     ))?;
-    let mut opaque_probe = save.root.properties.clone();
-    let opaque_report = rewrite_typed_tree(&mut opaque_probe, mapping, file);
-    reject_opaque_candidates(&opaque_report)?;
-    let mut probe = save.root.properties.clone();
-    let report = rewrite_typed_tree(&mut probe, &mapping.reversed(), file);
-    merge_counts(counts, &report.rewritten_by_source);
-    Ok(())
+    let (report, target_counts) = visit_typed_tree(
+        &mut save.root.properties,
+        mapping,
+        Some(reversed),
+        file,
+        rewrite,
+    );
+    reject_opaque_candidates(&report)?;
+    merge_counts(counts, &target_counts);
+    Ok(report)
 }
 
 fn collect_unrelated_baseline(
     input: &Path,
     manifest: &Manifest,
     mapping: &MappingSet,
+    reversed: &MappingSet,
     target_counts: &mut CountByUid,
     semantic: &mut BTreeMap<String, String>,
 ) -> Result<(), RemapError> {
@@ -397,12 +415,12 @@ fn collect_unrelated_baseline(
         if relative == "Level.sav" || mapped_source_relative(&relative, mapping) {
             continue;
         }
-        let save = parse_save(
+        let mut save = parse_save(
             &relative
                 .split('/')
                 .fold(input.to_path_buf(), |path, segment| path.join(segment)),
         )?;
-        collect_target_baseline(&save, mapping, &relative, target_counts)?;
+        inspect_save(&mut save, mapping, reversed, &relative, target_counts, false)?;
         semantic.insert(relative, semantic_fingerprint(&save, mapping)?);
     }
     Ok(())
@@ -554,19 +572,118 @@ fn semantic_fingerprint(
     save: &Save<Palworld>,
     mapping: &MappingSet,
 ) -> Result<String, RemapError> {
-    let mut json = serde_json::to_string(&save.root).map_err(|error| {
+    let replacements = mapping
+        .pairs()
+        .enumerate()
+        .flat_map(|(index, (source, target))| {
+            let placeholder = format!("<mapped-player-{index:04}>").into_bytes();
+            [
+                GuidReplacement::new(source.to_string(), placeholder.clone()),
+                GuidReplacement::new(target.to_string(), placeholder),
+            ]
+        })
+        .collect();
+    let mut json = BufWriter::with_capacity(
+        FINGERPRINT_CHUNK_SIZE,
+        NormalizedJson {
+            replacements,
+            ..NormalizedJson::default()
+        },
+    );
+    serde_json::to_writer(&mut json, &save.root).map_err(|error| {
         RemapError::Gate(format!("semantic serialization failed: {error}"))
     })?;
-    for (index, (source, target)) in mapping.pairs().enumerate() {
-        let placeholder = format!("<mapped-player-{index:04}>");
-        json = json.replace(&source.to_string(), &placeholder);
-        json = json.replace(&target.to_string(), &placeholder);
+    let mut json = json.into_inner().map_err(|error| {
+        RemapError::Gate(format!("semantic serialization failed: {error}"))
+    })?;
+    json.hash_chunk(&[], true);
+    json.hasher.update([0]);
+    json.hasher.update(&save.extra);
+    Ok(format!("{:x}", json.hasher.finalize()))
+}
+
+const FINGERPRINT_CHUNK_SIZE: usize = 8192;
+
+#[derive(Default)]
+struct NormalizedJson {
+    hasher: Sha256,
+    replacements: Vec<GuidReplacement>,
+    chunk: Vec<u8>,
+    scratch: Vec<u8>,
+}
+
+impl NormalizedJson {
+    fn hash_chunk(&mut self, bytes: &[u8], eof: bool) {
+        self.chunk.clear();
+        self.chunk.extend_from_slice(bytes);
+        // One streaming stage per UID preserves the order of the old sequence
+        // of String::replace calls, even for overlapping GUIDs in arbitrary text.
+        for replacement in &mut self.replacements {
+            self.scratch.clear();
+            self.scratch.extend_from_slice(&replacement.tail);
+            self.scratch.extend_from_slice(&self.chunk);
+            self.chunk.clear();
+            replacement.apply(&self.scratch, &mut self.chunk, eof);
+        }
+        self.hasher.update(&self.chunk);
     }
-    let mut hasher = Sha256::new();
-    hasher.update(json.as_bytes());
-    hasher.update([0]);
-    hasher.update(&save.extra);
-    Ok(format!("{:x}", hasher.finalize()))
+}
+
+impl Write for NormalizedJson {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for chunk in bytes.chunks(FINGERPRINT_CHUNK_SIZE) {
+            self.hash_chunk(chunk, false);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct GuidReplacement {
+    needle: Vec<u8>,
+    placeholder: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+impl GuidReplacement {
+    fn new(uid: String, placeholder: Vec<u8>) -> Self {
+        Self {
+            needle: uid.into_bytes(),
+            placeholder,
+            tail: Vec::new(),
+        }
+    }
+
+    fn apply(&mut self, input: &[u8], output: &mut Vec<u8>, eof: bool) {
+        // Leave only positions whose GUID might continue into the next chunk.
+        let complete = input.len().saturating_sub(self.needle.len() - 1);
+        let mut search = 0;
+        let mut copied = 0;
+        while search < complete {
+            let Some(offset) = input[search..complete]
+                .iter()
+                .position(|&byte| byte == self.needle[0])
+            else {
+                break;
+            };
+            let start = search + offset;
+            if input[start..].starts_with(&self.needle) {
+                output.extend_from_slice(&input[copied..start]);
+                output.extend_from_slice(&self.placeholder);
+                copied = start + self.needle.len();
+                search = copied;
+            } else {
+                search = start + 1;
+            }
+        }
+        let end = if eof { input.len() } else { complete.max(copied) };
+        output.extend_from_slice(&input[copied..end]);
+        self.tail.clear();
+        self.tail.extend_from_slice(&input[end..]);
+    }
 }
 
 fn verify_semantic_fingerprints(
@@ -582,23 +699,37 @@ fn verify_semantic_fingerprints(
 }
 
 fn verify_normalized_roundtrip(
-    save: &Save<Palworld>,
+    save: Save<Palworld>,
     mapping: &MappingSet,
     relative: &str,
+    expected: &str,
+    staged_hash: &str,
 ) -> Result<(), RemapError> {
-    let expected = semantic_fingerprint(save, mapping)?;
+    let mut canonical = Sha256::new();
+    save.write_compressed(&mut canonical)
+        .map_err(|error| RemapError::Gate(format!("first write failed for {relative}: {error}")))?;
+    if format!("{:x}", canonical.finalize()) == staged_hash {
+        // The staged bytes have already been parsed and validated. Identical
+        // bytes on the next write establish a fixed point for both round trips.
+        return Ok(());
+    }
+
+    // An existing unrelated save can use a noncanonical container or encoding.
+    // Keep the original two semantic checks when the byte hashes differ, with
+    // only one parsed tree resident at a time.
     let mut first = Vec::new();
     save.write_compressed(&mut first)
         .map_err(|error| RemapError::Gate(format!("first write failed for {relative}: {error}")))?;
+    drop(save);
     let reparsed = parse_save_reader(Cursor::new(first), relative)?;
     let mut second = Vec::new();
     reparsed.write_compressed(&mut second).map_err(|error| {
         RemapError::Gate(format!("second write failed for {relative}: {error}"))
     })?;
+    let first_matches = semantic_fingerprint(&reparsed, mapping).map(|hash| hash == expected);
+    drop(reparsed);
     let second_parse = parse_save_reader(Cursor::new(second), relative)?;
-    if semantic_fingerprint(&reparsed, mapping)? != expected
-        || semantic_fingerprint(&second_parse, mapping)? != expected
-    {
+    if !first_matches? || semantic_fingerprint(&second_parse, mapping)? != expected {
         return Err(RemapError::Gate(format!(
             "normalized round-trip changed semantics for {relative}"
         )));
@@ -606,14 +737,14 @@ fn verify_normalized_roundtrip(
     Ok(())
 }
 
-fn parse_save_reader<R: Read>(reader: R, relative: &str) -> Result<Save<Palworld>, RemapError> {
+fn parse_save_reader<R: Read>(reader: R, path: impl AsRef<Path>) -> Result<Save<Palworld>, RemapError> {
     SaveReader::new()
         .types(palworld_types())
         .game::<Palworld>()
         .error_to_raw(false)
         .read(reader)
         .map_err(|error| RemapError::Parse {
-            path: PathBuf::from(relative),
+            path: path.as_ref().to_path_buf(),
             message: error.to_string(),
         })
 }
@@ -632,9 +763,6 @@ fn write_save_new(save: &Save<Palworld>, destination: &Path) -> Result<(), Remap
 }
 
 fn write_save_create_new(save: &Save<Palworld>, path: &Path) -> Result<(), RemapError> {
-    let mut bytes = Vec::new();
-    save.write_compressed(&mut bytes)
-        .map_err(|error| RemapError::Gate(format!("save write failed for {}: {error}", path.display())))?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -643,10 +771,14 @@ fn write_save_create_new(save: &Save<Palworld>, path: &Path) -> Result<(), Remap
             path: path.to_path_buf(),
             source,
         })?;
-    file.write_all(&bytes).map_err(|source| RemapError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
+    save.write_compressed(&mut file)
+        .map_err(|error| match error {
+            uesave::Error::Io(source) => RemapError::Io {
+                path: path.to_path_buf(),
+                source,
+            },
+            error => RemapError::Gate(format!("save write failed for {}: {error}", path.display())),
+        })?;
     file.sync_all().map_err(|source| RemapError::Io {
         path: path.to_path_buf(),
         source,
@@ -825,20 +957,52 @@ impl Drop for StageGuard {
     }
 }
 
-fn parse_save(path: &Path) -> Result<Save<Palworld>, RemapError> {
+fn open_save(path: &Path) -> Result<BufReader<File>, RemapError> {
     let file = File::open(path).map_err(|source| RemapError::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    SaveReader::new()
-        .types(palworld_types())
-        .game::<Palworld>()
-        .error_to_raw(false)
-        .read(BufReader::new(file))
-        .map_err(|error| RemapError::Parse {
-            path: path.to_path_buf(),
-            message: error.to_string(),
-        })
+    Ok(BufReader::new(file))
+}
+
+fn parse_save(path: &Path) -> Result<Save<Palworld>, RemapError> {
+    parse_save_reader(open_save(path)?, path)
+}
+
+fn parse_staged_save(path: &Path, staged_hash: &str) -> Result<Save<Palworld>, RemapError> {
+    // Tie the normalized fixed-point test to the exact bytes the parser consumed.
+    let mut reader = HashingReader {
+        inner: open_save(path)?,
+        hash: Sha256::new(),
+    };
+    let save = parse_save_reader(&mut reader, path)?;
+    if format!("{:x}", reader.hash.finalize()) != staged_hash {
+        return Err(RemapError::Gate(format!(
+            "staged save changed while validating {}",
+            path.display()
+        )));
+    }
+    Ok(save)
+}
+
+struct HashingReader<R> {
+    inner: R,
+    hash: Sha256,
+}
+
+impl<R: Read> Read for HashingReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        self.hash.update(&buffer[..read]);
+        Ok(read)
+    }
+
+    fn read_to_end(&mut self, buffer: &mut Vec<u8>) -> std::io::Result<usize> {
+        let start = buffer.len();
+        let read = self.inner.read_to_end(buffer)?;
+        self.hash.update(&buffer[start..]);
+        Ok(read)
+    }
 }
 
 fn validate_mapping_files(players: &Path, mapping: &MappingSet) -> Result<(), RemapError> {
