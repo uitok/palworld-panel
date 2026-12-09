@@ -1,0 +1,20 @@
+[Unit]
+Description=PalPanel release updater
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PALPANEL_INSTALL_ROOT=/opt/palpanel
+Environment=PALPANEL_ETC_DIR=/etc/palpanel
+ExecStart=/opt/palpanel/palpanelctl self-update
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/opt/palpanel

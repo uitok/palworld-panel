@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+import sqlite3
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -15,7 +17,7 @@ from astrbot.api.star import Context, Star
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
-from .security import MissingSharedSecret, body_bytes, signed_headers, verify_headers
+from .security import SIGNATURE_MAX_AGE_SECONDS, MissingSharedSecret, body_bytes, signed_headers, verify_headers
 from .storage import CatalogConflict, CHALLENGE_TTL_SECONDS, PalPanelStore
 from .operations import (
     admin_allowed,
@@ -31,6 +33,7 @@ from .operations import (
 )
 
 HTTP_TIMEOUT = ClientTimeout(total=20, connect=5)
+RECONCILE_INTERVAL_SECONDS = 60
 NOT_CONFIGURED_TEXT = "PalPanel 插件尚未配置共享密钥（shared_secret），请联系管理员后再试。"
 GROUP_ONLY_TEXT = "该命令只能在配置的 QQ 群中使用。"
 
@@ -43,7 +46,7 @@ class Main(Star):
         self.store = PalPanelStore(data_dir / "palpanel.sqlite3")
         self.http: ClientSession | None = None
         self.runner: web.AppRunner | None = None
-        self.nonces: dict[str, float] = {}
+        self._reconciliation_task: asyncio.Task[None] | None = None
         self.cooldowns = CooldownGuard(
             query_seconds=max(0, float(self.config.get("query_cooldown_seconds", 5))),
             control_seconds=max(0, float(self.config.get("control_cooldown_seconds", 15))),
@@ -68,9 +71,23 @@ class Main(Star):
         self.runner = web.AppRunner(app)
         await self.runner.setup()
         await web.TCPSite(self.runner, str(self.config.get("listen_host", "127.0.0.1")), int(self.config.get("listen_port", 8092))).start()
+        self._reconciliation_task = asyncio.create_task(self._reconcile_periodically())
         logger.info("PalPanel plugin API listening on %s:%s", self.config.get("listen_host", "127.0.0.1"), self.config.get("listen_port", 8092))
 
+    async def _reconcile_periodically(self) -> None:
+        while True:
+            await asyncio.sleep(RECONCILE_INTERVAL_SECONDS)
+            try:
+                await self.store.cleanup_expired()
+            except sqlite3.Error:
+                logger.exception("PalPanel plugin could not reconcile expired state")
+
     async def terminate(self):
+        if self._reconciliation_task is not None:
+            self._reconciliation_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._reconciliation_task
+            self._reconciliation_task = None
         if self.runner:
             await self.runner.cleanup()
         if self.http:
@@ -459,11 +476,9 @@ class Main(Star):
             raise web.HTTPUnauthorized(text="invalid signature")
         if request.headers.get("X-PalPanel-Id", "") != expected_panel:
             raise web.HTTPUnauthorized(text="invalid signature")
-        if nonce in self.nonces:
+        expires_at = int(request.headers["X-PalPanel-Timestamp"]) + SIGNATURE_MAX_AGE_SECONDS
+        if not await self.store.claim_nonce(nonce, expires_at):
             raise web.HTTPUnauthorized(text="invalid signature")
-        self.nonces[nonce] = asyncio.get_running_loop().time()
-        cutoff = asyncio.get_running_loop().time() - 120
-        self.nonces = {key: value for key, value in self.nonces.items() if value >= cutoff}
         return await handler(request)
 
     async def _json(self, request: web.Request) -> dict:

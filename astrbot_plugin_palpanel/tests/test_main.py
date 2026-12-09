@@ -1,9 +1,10 @@
-import tempfile
+import asyncio
 import unittest
-from pathlib import Path
+from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
-from astrbot_plugin_palpanel.tests import astrbot_stub
+from astrbot_plugin_palpanel.security import signed_headers
+from astrbot_plugin_palpanel.tests import astrbot_stub, temporary_database
 
 astrbot_stub.install()
 
@@ -47,16 +48,11 @@ class FakeContext:
         return True
 
 
-def make_plugin(config: dict, cleanup=None) -> tuple[plugin_main.Main, FakeContext, Path]:
-    temp = tempfile.TemporaryDirectory()
-    if cleanup is not None:
-        cleanup(temp.cleanup)
+def make_plugin(test: unittest.TestCase, config: dict) -> tuple[plugin_main.Main, FakeContext]:
     context = FakeContext()
     plugin = plugin_main.Main(context, config)
-    plugin.store = plugin_main.PalPanelStore(Path(temp.name) / "palpanel.sqlite3")
-    plugin.config = config
-    plugin._test_tempdir = temp
-    return plugin, context, Path(temp.name)
+    plugin.store = plugin_main.PalPanelStore(temporary_database(test))
+    return plugin, context
 
 
 async def collect(agen):
@@ -65,7 +61,7 @@ async def collect(agen):
 
 class CommandAuthorizationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.plugin, self.context, _ = make_plugin({"allowed_group_id": "20002", "shared_secret": "s" * 32})
+        self.plugin, self.context = make_plugin(self, {"allowed_group_id": "20002", "shared_secret": "s" * 32})
         await self.plugin.store.initialize()
         await self.plugin.store.sync_catalog([{"player_uid": "uid-1", "nickname": "玩家甲", "online": True}], "save-a")
         await self.plugin.store.admin_binding("test", "10001", "uid-1", "玩家甲")
@@ -97,7 +93,7 @@ class CommandAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 
 class BreedingLinkPrivacyTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.plugin, self.context, _ = make_plugin({
+        self.plugin, self.context = make_plugin(self, {
             "allowed_group_id": "20002", "shared_secret": "s" * 32,
             "panel_url": "http://127.0.0.1:8080", "panel_public_url": "https://panel.example",
             "ticket_ttl_seconds": 300,
@@ -159,7 +155,7 @@ class BreedingLinkPrivacyTests(unittest.IsolatedAsyncioTestCase):
 
 class EmptySecretTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.plugin, self.context, _ = make_plugin({
+        self.plugin, self.context = make_plugin(self, {
             "allowed_group_id": "20002", "shared_secret": "", "panel_url": "http://127.0.0.1:8080",
         })
         await self.plugin.store.initialize()
@@ -197,11 +193,94 @@ class EmptySecretTests(unittest.IsolatedAsyncioTestCase):
             await self.plugin._auth_middleware(Request(), lambda _r: None)
 
 
+class SignedRequest(dict):
+    method = "POST"
+    path = "/v1/test"
+    body = b"{}"
+
+    def __init__(self, headers):
+        super().__init__()
+        self.headers = headers
+
+    async def read(self):
+        return self.body
+
+
+class NoncePersistenceTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.secret = "s" * 32
+        self.plugin, self.context = make_plugin(self, {"shared_secret": self.secret})
+        await self.plugin.store.initialize()
+
+    def request_headers(self, panel_id="palpanel"):
+        return signed_headers(self.secret, panel_id, SignedRequest.method, SignedRequest.path, SignedRequest.body)
+
+    async def test_signed_request_is_rejected_after_restarting_plugin(self):
+        now = 1_800_000_000
+        with patch("astrbot_plugin_palpanel.security.time.time", return_value=now + 60):
+            headers = self.request_headers()
+        handle = AsyncMock(return_value="accepted")
+        with patch("astrbot_plugin_palpanel.security.time.time", return_value=now):
+            self.assertEqual(await self.plugin._auth_middleware(SignedRequest(headers), handle), "accepted")
+
+        restarted = plugin_main.Main(self.context, self.plugin.config)
+        restarted.store = plugin_main.PalPanelStore(self.plugin.store.path)
+        with patch("astrbot_plugin_palpanel.security.time.time", return_value=now + 120):
+            await restarted.store.initialize()
+            with self.assertRaises(plugin_main.web.HTTPUnauthorized):
+                await restarted._auth_middleware(SignedRequest(headers), handle)
+        handle.assert_awaited_once()
+
+    async def test_only_authenticated_requests_claim_the_nonce(self):
+        headers = self.request_headers(panel_id="other-panel")
+        handle = AsyncMock()
+        with self.assertRaises(plugin_main.web.HTTPUnauthorized):
+            await self.plugin._auth_middleware(SignedRequest(headers), handle)
+        headers["X-PalPanel-Id"] = "palpanel"
+        with self.assertRaises(plugin_main.web.HTTPUnauthorized):
+            await self.plugin._auth_middleware(SignedRequest({**headers, "X-PalPanel-Signature": "invalid"}), handle)
+        handle.assert_not_awaited()
+        await self.plugin._auth_middleware(SignedRequest(headers), handle)
+        handle.assert_awaited_once()
+
+
+class ReconciliationLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_idle_plugin_reconciles_then_cancels_on_termination(self):
+        plugin, _ = make_plugin(self, {"shared_secret": "s" * 32})
+        self.addAsyncCleanup(plugin.terminate)
+        refunded = asyncio.Event()
+        cleanup = plugin.store.cleanup_expired
+
+        async def acknowledge_refund():
+            result = await cleanup()
+            if result["refunded_reservations"]:
+                refunded.set()
+            return result
+
+        with (
+            patch.object(plugin_main, "RECONCILE_INTERVAL_SECONDS", 0.01, create=True),
+            patch.object(plugin_main.web, "TCPSite") as site,
+            patch.object(plugin.store, "cleanup_expired", side_effect=acknowledge_refund),
+            patch("astrbot_plugin_palpanel.storage.time.time", return_value=1_800_000_000) as clock,
+        ):
+            site.return_value.start = AsyncMock()
+            await plugin.loaded()
+            await plugin.store.adjust_points("test", "10001", 10, "seed")
+            await plugin.store.reserve("10001", "idle", 4, ttl=10)
+            clock.return_value += 11
+
+            await asyncio.wait_for(refunded.wait(), timeout=2)
+            self.assertEqual(await plugin.store.balance("10001"), 10)
+            task = plugin._reconciliation_task
+            await plugin.terminate()
+            self.assertTrue(task.done())
+
+
 class ReservedByCatalogTests(unittest.IsolatedAsyncioTestCase):
     async def test_binding_conflict_message_names_player(self):
         from astrbot_plugin_palpanel.storage import CatalogConflict
 
-        self.plugin, _, _ = make_plugin({"shared_secret": "s" * 32})
+        self.plugin, _ = make_plugin(self, {"shared_secret": "s" * 32})
         await self.plugin.store.initialize()
         await self.plugin.store.sync_catalog(
             [{"player_uid": "uid-1", "nickname": "玩家甲", "online": True}], "save-a"

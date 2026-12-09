@@ -28,7 +28,54 @@ export PALPANEL_SERVICE_USER
 export PALPANEL_SKIP_SYSTEMD=1
 export PALPANEL_SKIP_HEALTH_CHECK=1
 
+mkdir -p "$tmp/download-bin"
+export PALPANEL_FAKE_RELEASE_DIR="$tmp/release"
+export PALPANEL_FAKE_CURL_LOG="$tmp/curl.log"
+PALPANEL_REAL_CURL="$(command -v curl)"
+export PALPANEL_REAL_CURL
+cat >"$tmp/download-bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+original=("$@")
+url=""
+output=""
+authorized=no
+follow=no
+while (( $# )); do
+  case "$1" in
+    -H|--header)
+      [[ "${2,,}" != authorization:* ]] || authorized=yes
+      shift 2
+      ;;
+    -o|--output) output="$2"; shift 2 ;;
+    --url) url="$2"; shift 2 ;;
+    --location|-L) follow=yes; shift ;;
+    *://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+printf '%s %s %s\n' "$authorized" "$follow" "$url" >>"$PALPANEL_FAKE_CURL_LOG"
+case "$url" in
+  file://*) exec "$PALPANEL_REAL_CURL" "${original[@]}" ;;
+  https://github.com/*)
+    [[ "$follow" == no && "$authorized" == yes ]] || exit 1
+    printf 'https://release-assets.example/%s' "${url##*/}"
+    ;;
+  https://release-assets.example/*)
+    [[ "$authorized" == no ]] || exit 1
+    cp -- "$PALPANEL_FAKE_RELEASE_DIR/${url##*/}" "$output"
+    ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$tmp/download-bin/curl"
+
+PATH="$tmp/download-bin:$PATH" GITHUB_TOKEN=fixture-only \
 "$root_dir/install.sh" --version "$version" --listen 127.0.0.1:18080 --no-docker >"$tmp/install.out"
+if grep -q '^yes ' "$PALPANEL_FAKE_CURL_LOG"; then
+  printf 'installer passed an Authorization header to a custom release base\n' >&2
+  exit 1
+fi
 grep -qx 'PALPANEL_LISTEN_ADDR=127.0.0.1:18080' "$PALPANEL_ETC_DIR/palpanel.env"
 [[ -x "$PALPANEL_INSTALL_ROOT/current/bin/palpanel" ]]
 [[ -x "$PALPANEL_INSTALL_ROOT/current/bin/sav-cli" ]]
@@ -36,7 +83,11 @@ grep -qx 'PALPANEL_LISTEN_ADDR=127.0.0.1:18080' "$PALPANEL_ETC_DIR/palpanel.env"
 grep -q '^Panel URL: http://127.0.0.1:18080/$' "$tmp/install.out"
 grep -q '^Open the panel URL to register the first administrator\.$' "$tmp/install.out"
 
-"$root_dir/install.sh" --version "$version" --no-docker >"$tmp/upgrade.out"
+PATH="$tmp/download-bin:$PATH" GITHUB_TOKEN=fixture-only PALPANEL_RELEASE_BASE_URL='' PALPANEL_REPO=uitok/palworld-panel \
+  "$root_dir/install.sh" --version "$version" >"$tmp/upgrade.out" 2>"$tmp/upgrade.err"
+grep -Fq 'rerun with --docker' "$tmp/upgrade.err"
+grep -Fxq "yes no https://github.com/uitok/palworld-panel/releases/download/$version/$archive_name" "$PALPANEL_FAKE_CURL_LOG"
+grep -Fxq "no yes https://release-assets.example/$archive_name" "$PALPANEL_FAKE_CURL_LOG"
 grep -qx 'PALPANEL_LISTEN_ADDR=127.0.0.1:18080' "$PALPANEL_ETC_DIR/palpanel.env"
 grep -q '^Panel URL: http://127.0.0.1:18080/$' "$tmp/upgrade.out"
 
@@ -50,8 +101,8 @@ grep -q 'checksum verification failed' "$tmp/bad.err"
 
 "$PALPANEL_INSTALL_ROOT/current/palpanelctl" uninstall --purge >/dev/null
 
-mkdir -p "$tmp/fake-bin" "$tmp/legacy-data"
-printf 'legacy-data\n' >"$tmp/legacy-data/preserve.marker"
+mkdir -p "$tmp/fake-bin" "$tmp/legacy data%west"
+printf 'legacy-data\n' >"$tmp/legacy data%west/preserve.marker"
 cat >"$tmp/legacy.env" <<'EOF'
 PALPANEL_DATA_DIR=/app/data
 PALPANEL_LISTEN_ADDR=127.0.0.1:18081
@@ -85,24 +136,61 @@ case "$command_name" in
   *) exit 1 ;;
 esac
 EOF
-chmod +x "$tmp/fake-bin/docker"
+cat >"$tmp/fake-bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == restart ]]; then
+  escaped_path="${PALPANEL_FAKE_DOCKER_DATA//%/%%}"
+  grep -Fxq "ReadWritePaths=\"$escaped_path\"" \
+    "$PALPANEL_SYSTEMD_DIR/palpanel.service.d/20-legacy-data.conf"
+  if [[ "$PALPANEL_FAKE_DOCKER_DATA" == /tmp/* || "$PALPANEL_FAKE_DOCKER_DATA" == /var/tmp/* ]]; then
+    grep -Fxq "BindPaths=\"$escaped_path\"" "$PALPANEL_SYSTEMD_DIR/palpanel.service.d/20-legacy-data.conf"
+    grep -Fxq "BindReadOnlyPaths=\"$escaped_path\"" "$PALPANEL_SYSTEMD_DIR/palpanel-sav-cli.service.d/20-legacy-data.conf"
+  fi
+  [[ "${PALPANEL_FAKE_FAIL_RESTART:-0}" != 1 ]] || exit 5
+fi
+printf '%s\n' "$*" >>"${PALPANEL_FAKE_SYSTEMCTL_LOG:?}"
+EOF
+chmod +x "$tmp/fake-bin/docker" "$tmp/fake-bin/systemctl"
 export PATH="$tmp/fake-bin:$PATH"
 export PALPANEL_FAKE_DOCKER_ENV="$tmp/legacy.env"
-export PALPANEL_FAKE_DOCKER_DATA="$tmp/legacy-data"
+export PALPANEL_FAKE_DOCKER_DATA="$tmp/legacy data%west"
 export PALPANEL_FAKE_DOCKER_LOG="$tmp/docker.log"
+export PALPANEL_FAKE_SYSTEMCTL_LOG="$tmp/systemctl.log"
+export PALPANEL_SKIP_SYSTEMD=0
 export PALPANEL_INSTALL_ROOT="$tmp/migrate/opt/palpanel"
 export PALPANEL_ETC_DIR="$tmp/migrate/etc/palpanel"
 export PALPANEL_SYSTEM_DATA_DIR="$tmp/migrate/unused-default"
 export PALPANEL_SYSTEMD_DIR="$tmp/migrate/systemd"
 "$root_dir/install.sh" --version "$version" --migrate-container legacy-palpanel --no-docker >"$tmp/migrate.out"
-grep -qx "PALPANEL_DATA_DIR=$tmp/legacy-data" "$PALPANEL_ETC_DIR/palpanel.env"
-grep -qx "PALPANEL_SERVER_DIR=$tmp/legacy-data/server" "$PALPANEL_ETC_DIR/palpanel.env"
+grep -Fxq "PALPANEL_DATA_DIR=$tmp/legacy data%west" "$PALPANEL_ETC_DIR/palpanel.env"
+grep -Fxq "PALPANEL_SERVER_DIR=$tmp/legacy data%west/server" "$PALPANEL_ETC_DIR/palpanel.env"
 grep -qx 'PALWORLD_ADMIN_PASSWORD=legacy-secret' "$PALPANEL_ETC_DIR/palpanel.env"
 grep -qx 'stop legacy-palpanel' "$tmp/docker.log"
+grep -Fxq 'restart palpanel-sav-cli.service palpanel-palcalc.service palpanel.service' "$tmp/systemctl.log"
 if grep -q '^start ' "$tmp/docker.log"; then
   printf 'successful migration restarted the legacy container\n' >&2
   exit 1
 fi
-[[ -f "$tmp/legacy-data/preserve.marker" ]]
+if grep -q '^Docker access: enabled' "$tmp/migrate.out"; then
+  printf 'migration enabled Docker access despite --no-docker\n' >&2
+  exit 1
+fi
+grep -Fxq 'legacy-data' "$tmp/legacy data%west/preserve.marker"
 grep -q '^Legacy container: legacy-palpanel is stopped and retained for rollback\.$' "$tmp/migrate.out"
+
+data_dropin="$PALPANEL_SYSTEMD_DIR/palpanel.service.d/20-legacy-data.conf"
+sav_dropin="$PALPANEL_SYSTEMD_DIR/palpanel-sav-cli.service.d/20-legacy-data.conf"
+printf '[Service]\nReadWritePaths=/srv/operator-data\n' >"$data_dropin"
+cp "$data_dropin" "$tmp/operator-dropin.conf"
+rm -f "$sav_dropin"
+if PALPANEL_FAKE_FAIL_RESTART=1 "$root_dir/install.sh" --version "$version" --migrate-container legacy-palpanel --no-docker \
+  >"$tmp/migrate-failed.out" 2>"$tmp/migrate-failed.err"; then
+  printf 'migration succeeded even though systemctl restart failed\n' >&2
+  exit 1
+fi
+cmp "$tmp/operator-dropin.conf" "$data_dropin"
+[[ ! -e "$sav_dropin" ]]
+grep -qx 'start legacy-palpanel' "$tmp/docker.log"
+grep -Fxq 'legacy-data' "$tmp/legacy data%west/preserve.marker"
 printf 'GitHub bootstrap installer verification passed\n'

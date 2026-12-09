@@ -27,6 +27,10 @@ logs remain inside the extracted package directory. `palpanelctl start` starts
 and health-checks `sav-cli` and `palcalc-bridge` before the backend; stopping
 or restarting the panel manages all three processes together.
 
+Run `./palpanelctl self-update` from the original package directory to update
+an initialized portable installation. The controller keeps configuration and
+data there and starts the selected release with the portable supervisor.
+
 Player Save Migration in the Save Center uses the bundled
 `bin/palworld-uid-remap` executable. The guided workflow calculates Steam and
 NoSteam PlayerUID values, blocks existing target UIDs, creates a verified full
@@ -55,14 +59,34 @@ in `/etc/palpanel`, and state is stored in `/var/lib/palpanel`. Reinstalling a
 new version preserves both locations, including game saves, logs, and the Wine
 prefix.
 
-To upgrade an existing Linux installation, download and verify the archive,
-extract it, then run the installer from the package directory:
+Run the root-owned controller to update a systemd installation.
+
+```bash
+sudo palpanelctl self-update
+sudo palpanelctl self-update --version v1.4.0
+sudo palpanelctl self-update --rollback
+```
+
+The updater verifies the archive against the published SHA-256 manifest. It
+stages the release under `/opt/palpanel/releases/<tag>`, switches `current`,
+and restarts the three panel services. A failed health check restores the
+previous release. The updater leaves configuration, database, and game mounts
+in place. Updates that include a database migration still require a separate
+database backup for data rollback.
+
+`--mirror https://mirror.example/palpanel` reads assets from the mirror's
+`<tag>/` directory. Use a mirror you trust to serve both the archive and its
+manifest. On a fresh installation, administrators can also run
+`sudo systemctl start palpanel-updater.service` to install the latest release.
+
+For a manual upgrade, download and verify the archive, extract it, then run
+the installer from the package directory:
 
 ```bash
 sha256sum -c checksums.txt
 sudo ./palpanelctl install --docker --listen 0.0.0.0:63101
 sudo /opt/palpanel/current/palpanelctl status
-curl --fail http://127.0.0.1:63101/api/health
+curl --noproxy '*' --fail http://127.0.0.1:63101/api/health
 ```
 
 In Docker/Wine mode the installer does not recursively change ownership of the
@@ -76,12 +100,13 @@ containerized PalPanel when its data directory is mounted on the host:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/uitok/palworld-panel/main/install.sh | \
-  sudo bash -s -- --migrate-container palpanel
+  sudo bash -s -- --migrate-container palpanel --docker
 ```
 
 The named legacy container is stopped only after its configuration and data
 mount are validated. It is retained for rollback, and an installation or
-health-check failure automatically starts it again.
+health-check failure automatically starts it again. Supply `--docker` when
+the migrated panel needs Docker socket access.
 
 Default uninstall preserves configuration and data:
 

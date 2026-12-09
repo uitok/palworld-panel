@@ -87,6 +87,12 @@ class PalPanelStore:
                   id TEXT PRIMARY KEY, qq_id TEXT NOT NULL, amount INTEGER NOT NULL, reference_id TEXT NOT NULL UNIQUE,
                   status TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS credit_reservations_expiry ON credit_reservations(expires_at)
+                  WHERE status='reserved';
+                CREATE TABLE IF NOT EXISTS request_nonces (
+                  nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS request_nonces_expiry ON request_nonces(expires_at);
                 CREATE TABLE IF NOT EXISTS login_tickets (
                   token_hash TEXT PRIMARY KEY, qq_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
                   used_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
@@ -133,44 +139,66 @@ class PalPanelStore:
             return migrated
 
     async def cleanup_expired(self) -> dict[str, int]:
-        """Drop expired tickets, challenges and settled reservations.
-
-        Expired reservations are first refunded through the same path used by
-        ``release_expired_reservations`` so balances stay correct.
-        """
-        refunded = await self.release_expired_reservations()
-        now = int(time.time())
+        """Refund expired holds and prune temporary authentication state."""
         async with _connect(self.path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            refunded = await self._refund_expired_reservations(db, now)
             tickets = await db.execute("DELETE FROM login_tickets WHERE expires_at<? OR used_at>0", (now,))
             challenges = await db.execute(
                 "DELETE FROM binding_challenges WHERE (status='pending' AND expires_at<?) OR status IN ('used','expired')",
                 (now,),
             )
-            reservations = await db.execute(
-                "DELETE FROM credit_reservations WHERE status IN ('committed','released','expired') AND expires_at<?",
-                (now - 86400,),
-            )
+            nonces = await self._delete_expired_nonces(db, now)
             await db.commit()
             return {
                 "refunded_reservations": refunded,
                 "tickets": tickets.rowcount if tickets.rowcount is not None else 0,
                 "challenges": challenges.rowcount if challenges.rowcount is not None else 0,
-                "reservations": reservations.rowcount if reservations.rowcount is not None else 0,
+                "nonces": nonces,
             }
 
     async def release_expired_reservations(self) -> int:
-        now = int(time.time())
+        """Reconcile reservations explicitly, without touching authentication state."""
         async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            rows = await db.execute_fetchall(
-                "SELECT id,qq_id,amount FROM credit_reservations WHERE status='reserved' AND expires_at<?",
-                (now,),
-            )
-            for reservation_id, qq_id, amount in rows:
-                await db.execute("UPDATE accounts SET balance=balance+?,updated_at=? WHERE qq_id=?", (int(amount), now, qq_id))
-                await db.execute("UPDATE credit_reservations SET status='expired',updated_at=? WHERE id=?", (now, reservation_id))
+            refunded = await self._refund_expired_reservations(db, int(time.time()))
             await db.commit()
-            return len(rows)
+            return refunded
+
+    @staticmethod
+    async def _refund_expired_reservations(db: aiosqlite.Connection, now: int) -> int:
+        """Refund and close expired holds under the caller's write transaction."""
+        rows = await db.execute_fetchall(
+            "SELECT id,qq_id,amount FROM credit_reservations WHERE status='reserved' AND expires_at<=?",
+            (now,),
+        )
+        for reservation_id, qq_id, amount in rows:
+            await db.execute("UPDATE accounts SET balance=balance+?,updated_at=? WHERE qq_id=?", (amount, now, qq_id))
+            await db.execute("UPDATE credit_reservations SET status='expired',updated_at=? WHERE id=?", (now, reservation_id))
+        return len(rows)
+
+    @staticmethod
+    async def _delete_expired_nonces(db: aiosqlite.Connection, now: int) -> int:
+        # A signature is still valid at its expiry second.
+        cursor = await db.execute("DELETE FROM request_nonces WHERE expires_at<?", (now,))
+        return cursor.rowcount
+
+    async def claim_nonce(self, nonce: str, expires_at: int) -> bool:
+        """Persist one use of an authenticated request through its signature window."""
+        async with _connect(self.path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            if expires_at < now:
+                await db.rollback()
+                return False
+            await self._delete_expired_nonces(db, now)
+            cursor = await db.execute(
+                "INSERT INTO request_nonces(nonce,expires_at) VALUES(?,?) ON CONFLICT(nonce) DO NOTHING",
+                (nonce, expires_at),
+            )
+            await db.commit()
+            return cursor.rowcount == 1
 
     async def sync_catalog(self, players: list[dict], fingerprint: str) -> dict:
         """Replace the player catalog and derive binding statuses from it.
@@ -314,17 +342,17 @@ class PalPanelStore:
         if amount < 0:
             # A negative amount would credit the account instead of reserving.
             raise ValueError("reservation amount must not be negative")
-        await self.release_expired_reservations()
-        now = int(time.time())
         reservation_id = secrets.token_hex(12)
         async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            await self._refund_expired_reservations(db, now)
             existing = await _fetchone(db, "SELECT id,qq_id,status FROM credit_reservations WHERE reference_id=?", (reference_id,))
             if existing:
                 existing_id, existing_qq, existing_status = str(existing[0]), str(existing[1]), str(existing[2])
                 balance_row = await _fetchone(db, "SELECT balance FROM accounts WHERE qq_id=?", (qq_id,))
                 balance = int(balance_row[0]) if balance_row else 0
-                await db.rollback()
+                await db.commit()
                 # Idempotent replay is only valid for the same account and only
                 # while the reservation is still open. Any other reuse of the
                 # reference id is rejected instead of handing out someone
@@ -335,7 +363,7 @@ class PalPanelStore:
             row = await _fetchone(db, "SELECT balance FROM accounts WHERE qq_id=?", (qq_id,))
             balance = int(row[0]) if row else 0
             if balance < amount:
-                await db.rollback()
+                await db.commit()
                 return False, "", balance
             await db.execute("UPDATE accounts SET balance=balance-?,updated_at=? WHERE qq_id=?", (amount, now, qq_id))
             await db.execute("INSERT INTO credit_reservations VALUES(?,?,?,?,?,?,?,?)", (reservation_id, qq_id, amount, reference_id, "reserved", now + ttl, now, now))
@@ -392,12 +420,13 @@ class PalPanelStore:
             return [dict(row) for row in rows]
 
     async def settle(self, reservation_id: str, commit: bool) -> bool:
-        now = int(time.time())
         async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            await self._refund_expired_reservations(db, now)
             row = await _fetchone(db, "SELECT qq_id,amount,reference_id,status FROM credit_reservations WHERE id=?", (reservation_id,))
             if not row or row[3] != "reserved":
-                await db.rollback()
+                await db.commit()
                 return False
             status = "committed" if commit else "released"
             if commit:
