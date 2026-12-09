@@ -30,6 +30,7 @@ palcalc_port="$((50002 + RANDOM % 10000))"
 export PALPANEL_LISTEN_ADDR="127.0.0.1:$panel_port"
 export PALPANEL_SAVE_INDEXER_PORT="$sav_port"
 export PALPANEL_PALCALC_PORT="$palcalc_port"
+export PALPANEL_INTERNAL_TOKEN="smoke-internal-token"
 
 "$package_dir/bin/palpanel" --version | grep -F "$version"
 "$package_dir/bin/sav-cli" --version | grep -F "$version"
@@ -42,12 +43,15 @@ grep -Eq '^PALWORLD_ADMIN_PASSWORD=[A-Za-z0-9_-]{40,}$' "$package_dir/config/pal
 curl --fail --silent "http://127.0.0.1:$panel_port/api/health" | grep -F "\"version\":\"$version\""
 curl --fail --silent "http://127.0.0.1:$sav_port/health" | grep -F "\"build_version\":\"$version\""
 curl --fail --silent "http://127.0.0.1:$palcalc_port/health" | grep -F '"upstream_version":"v1.17.6"'
+unauth_palcalc="$(curl --silent --output /dev/null --write-out '%{http_code}' --header 'Content-Type: application/json' --data '{}' "http://127.0.0.1:$palcalc_port/v1/jobs")"
+[[ "$unauth_palcalc" == "401" ]]
 curl --fail --silent --header 'Content-Type: application/json' \
+  --header "X-PalPanel-Internal-Token: $PALPANEL_INTERNAL_TOKEN" \
   --data '{"request_id":"smoke-palcalc","save_fingerprint":"smoke","owned_pals":[{"instance_id":"smoke-anubis","pal_id":"Anubis","nickname":"Smoke Anubis","level":50,"owner_player_id":"smoke","gender":"male","passives":[],"rank":1,"iv_hp":0,"iv_attack":0,"iv_defense":0,"container_id":"smoke-box","slot_index":0,"location_type":"palbox"}],"target":{"pal_id":"Anubis","gender":"wildcard","required_passives":[],"optional_passives":[],"iv_hp":0,"iv_attack":0,"iv_defense":0},"settings":{"max_breeding_steps":1,"max_solver_iterations":1,"max_wild_pals":0,"max_input_irrelevant_passives":0,"max_bred_irrelevant_passives":0,"max_threads":1,"max_gold_cost":0,"use_gender_reversers":false},"game_settings":{"breeding_time_seconds":1,"massive_egg_incubation_minutes":1,"multiple_breeding_farms":true,"multiple_incubators":true},"result_limit":1}' \
   "http://127.0.0.1:$palcalc_port/v1/jobs" | grep -F '"id":"smoke-palcalc"'
 palcalc_completed=0
 for _ in $(seq 1 30); do
-  palcalc_job="$(curl --fail --silent "http://127.0.0.1:$palcalc_port/v1/jobs/smoke-palcalc")"
+  palcalc_job="$(curl --fail --silent --header "X-PalPanel-Internal-Token: $PALPANEL_INTERNAL_TOKEN" "http://127.0.0.1:$palcalc_port/v1/jobs/smoke-palcalc")"
   if grep -Fq '"status":"completed"' <<<"$palcalc_job"; then
     palcalc_completed=1
     break
@@ -59,7 +63,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 [[ "$palcalc_completed" == "1" ]] || { printf 'PalCalc smoke solve timed out\n' >&2; exit 1; }
-curl --fail --silent "http://127.0.0.1:$palcalc_port/v1/jobs/smoke-palcalc/result" | grep -F '"pal_id":"Anubis"'
+curl --fail --silent --header "X-PalPanel-Internal-Token: $PALPANEL_INTERNAL_TOKEN" "http://127.0.0.1:$palcalc_port/v1/jobs/smoke-palcalc/result" | grep -F '"pal_id":"Anubis"'
 unauthorized="$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$panel_port/api/auth/me")"
 [[ "$unauthorized" == "401" ]]
 curl --fail --silent --cookie-jar "$tmp/cookies.txt" \
