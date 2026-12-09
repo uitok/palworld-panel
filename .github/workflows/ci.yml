@@ -47,7 +47,9 @@ jobs:
           (cd sav-cli && CGO_ENABLED=1 go test -p=1 ./...)
           (cd tools/palworld-uid-remap && cargo test --locked)
           dotnet test palcalc-bridge.tests -c Release
-          python3 -m unittest discover -s astrbot_plugin_palpanel/tests -v
+          python3 -m venv "$RUNNER_TEMP/astrbot-venv"
+          "$RUNNER_TEMP/astrbot-venv/bin/pip" install --quiet -r astrbot_plugin_palpanel/requirements.txt
+          "$RUNNER_TEMP/astrbot-venv/bin/python" -m unittest discover -s astrbot_plugin_palpanel/tests -v
           (cd backend && go test -p=1 -race ./...)
           scripts/check-go-coverage.sh
       - name: Frontend checks

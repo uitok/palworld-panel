@@ -307,6 +307,8 @@ paths:
   /auth/api-keys/{id}:
     parameters: [*idParameter]
     delete: {operationId: revokeDevelopmentKey, tags: [auth], x-palpanel-permission: 'security:write', responses: *writeResponses}
+  /events:
+    get: {operationId: streamAdminEvents, tags: [system], x-palpanel-permission: read, responses: *readResponses}
   /jobs:
     get: {operationId: listJobs, tags: [system], x-palpanel-permission: read, responses: *readResponses}
   /jobs/{id}:
@@ -809,8 +811,12 @@ paths:
     get: {operationId: listPalDefenderReleases, tags: [security], x-palpanel-permission: read, responses: *readResponses}
   /security/paldefender/status:
     get: {operationId: getPalDefenderStatus, tags: [security], x-palpanel-permission: read, responses: *readResponses}
+  /security/paldefender/capabilities:
+    get: {operationId: getPalDefenderCapabilities, tags: [security], x-palpanel-permission: read, responses: *readResponses}
   /security/paldefender/install:
     post: {operationId: installPalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
+  /security/paldefender/install-archive:
+    post: {operationId: installPalDefenderArchive, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/update:
     post: {operationId: updatePalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/rollback:
@@ -1146,6 +1152,8 @@ paths:
     post: {operationId: exchangeBreedSession, tags: [breeding], security: [], x-palpanel-permission: public, requestBody: *jsonRequest, responses: *writeResponses}
   /breed/me:
     get: {operationId: getBreedSessionPrincipal, tags: [breeding], security: [], x-palpanel-permission: breed-session, responses: *readResponses}
+  /breed/events:
+    get: {operationId: streamBreedSessionEvents, tags: [breeding], security: [], x-palpanel-permission: breed-session, responses: *readResponses}
   /breed/catalog:
     get: {operationId: getBreedSessionCatalog, tags: [breeding], security: [], x-palpanel-permission: breed-session, responses: *readResponses}
   /breed/history:

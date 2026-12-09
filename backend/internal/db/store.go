@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -13,7 +14,8 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	readDB *sql.DB
 }
 
 type Job struct {
@@ -251,18 +253,58 @@ func Open(path string) (*Store, error) {
 		_ = d.Close()
 		return nil, err
 	}
-	s := &Store{db: d}
+	s := &Store{db: d, readDB: d}
 	if err := s.Migrate(context.Background()); err != nil {
 		_ = d.Close()
 		return nil, err
 	}
+	if !isMemorySQLitePath(path) {
+		readPool, err := openReadPool(path)
+		if err != nil {
+			_ = d.Close()
+			return nil, err
+		}
+		s.readDB = readPool
+	}
 	return s, nil
+}
+
+func isMemorySQLitePath(path string) bool {
+	lower := strings.ToLower(strings.TrimSpace(path))
+	return lower == ":memory:" || strings.Contains(lower, "mode=memory")
+}
+
+func openReadPool(path string) (*sql.DB, error) {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	dsn := path + sep + "_pragma=busy_timeout(5000)&_pragma=query_only(1)"
+	rd, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite read pool: %w", err)
+	}
+	rd.SetMaxOpenConns(4)
+	if runtime.GOOS == "windows" {
+		rd.SetMaxIdleConns(0)
+	} else {
+		rd.SetMaxIdleConns(4)
+	}
+	return rd, nil
+}
+
+func (s *Store) reader() *sql.DB {
+	if s != nil && s.readDB != nil {
+		return s.readDB
+	}
+	return s.db
 }
 
 func configureSQLite(d *sql.DB) error {
 	for _, stmt := range []string{
 		`PRAGMA busy_timeout = 5000`,
 		`PRAGMA journal_mode = WAL`,
+		`PRAGMA synchronous = NORMAL`,
 		`PRAGMA foreign_keys = ON`,
 	} {
 		if _, err := d.Exec(stmt); err != nil {
@@ -273,16 +315,28 @@ func configureSQLite(d *sql.DB) error {
 }
 
 func (s *Store) Close() error {
-	return s.db.Close()
+	var firstErr error
+	if s.readDB != nil && s.readDB != s.db {
+		if err := s.readDB.Close(); err != nil {
+			firstErr = err
+		}
+	}
+	if s.db != nil {
+		_, _ = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+		if err := s.db.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func (s *Store) Ping(ctx context.Context) error {
-	return s.db.PingContext(ctx)
+	return s.reader().PingContext(ctx)
 }
 
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	var version int
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version)
+	err := s.reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version)
 	return version, err
 }
 
@@ -717,7 +771,7 @@ func (s *Store) ListAuditLogs(ctx context.Context, limit int) ([]AuditLog, error
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,actor,role,action,target,status,message,ip,created_at FROM audit_logs ORDER BY created_at DESC LIMIT ?`, limit)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,actor,role,action,target,status,message,ip,created_at FROM audit_logs ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -734,7 +788,7 @@ func (s *Store) ListAuditLogs(ctx context.Context, limit int) ([]AuditLog, error
 }
 
 func (s *Store) ListPlayerAccess(ctx context.Context, listType string) ([]PlayerAccessEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT steam_id,nickname,reason,created_at,updated_at FROM player_access WHERE list_type=? ORDER BY updated_at DESC`, listType)
+	rows, err := s.reader().QueryContext(ctx, `SELECT steam_id,nickname,reason,created_at,updated_at FROM player_access WHERE list_type=? ORDER BY updated_at DESC`, listType)
 	if err != nil {
 		return nil, err
 	}
@@ -844,7 +898,7 @@ func (s *Store) ListMonitorSamples(ctx context.Context, limit int) ([]MonitorSam
 	if limit <= 0 || limit > 1000 {
 		limit = 120
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,created_at,cpu_available,cpu_percent,memory_available,memory_usage_bytes,memory_limit_bytes,
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,created_at,cpu_available,cpu_percent,memory_available,memory_usage_bytes,memory_limit_bytes,
 		disk_available,disk_free_bytes,disk_total_bytes,current_players,max_players,rest_healthy,rcon_healthy,
 		game_port_healthy,query_port_healthy,unavailable_reason,
 		host_memory_available,host_memory_total_bytes,host_memory_available_bytes,host_swap_total_bytes,host_swap_free_bytes,
@@ -924,7 +978,7 @@ func (s *Store) UpsertMonitorAlertState(ctx context.Context, state MonitorAlertS
 func (s *Store) GetMonitorAlertState(ctx context.Context, code string) (MonitorAlertState, bool, error) {
 	var state MonitorAlertState
 	var open int
-	err := s.db.QueryRowContext(ctx, `SELECT code,unhealthy_count,healthy_count,open,alert_id,updated_at FROM monitor_alert_states WHERE code=?`, code).
+	err := s.reader().QueryRowContext(ctx, `SELECT code,unhealthy_count,healthy_count,open,alert_id,updated_at FROM monitor_alert_states WHERE code=?`, code).
 		Scan(&state.Code, &state.UnhealthyCount, &state.HealthyCount, &open, &state.AlertID, &state.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MonitorAlertState{}, false, nil
@@ -1053,7 +1107,7 @@ func (s *Store) UpsertSchedule(ctx context.Context, item Schedule) error {
 }
 
 func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
 		FROM schedules ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -1074,7 +1128,7 @@ func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
 }
 
 func (s *Store) GetSchedule(ctx context.Context, id string) (Schedule, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
+	row := s.reader().QueryRowContext(ctx, `SELECT id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
 		FROM schedules WHERE id=?`, id)
 	var item Schedule
 	var enabled int
@@ -1149,7 +1203,7 @@ func (s *Store) ListAlerts(ctx context.Context, limit int) ([]Alert, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,severity,title,message,source,status,created_at,ack_at FROM alerts ORDER BY created_at DESC LIMIT ?`, limit)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,severity,title,message,source,status,created_at,ack_at FROM alerts ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1220,7 +1274,7 @@ func (s *Store) FailIncompleteJobs(ctx context.Context, errorCode, message strin
 }
 
 func (s *Store) GetJob(ctx context.Context, id string) (Job, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id,type,status,progress,message,error,error_code,created_at,updated_at FROM jobs WHERE id=?`, id)
+	row := s.reader().QueryRowContext(ctx, `SELECT id,type,status,progress,message,error,error_code,created_at,updated_at FROM jobs WHERE id=?`, id)
 	var j Job
 	err := row.Scan(&j.ID, &j.Type, &j.Status, &j.Progress, &j.Message, &j.Error, &j.ErrorCode, &j.CreatedAt, &j.UpdatedAt)
 	return j, err
@@ -1230,7 +1284,7 @@ func (s *Store) ListJobs(ctx context.Context, limit int) ([]Job, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,type,status,progress,message,error,error_code,created_at,updated_at FROM jobs ORDER BY created_at DESC LIMIT ?`, limit)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,type,status,progress,message,error,error_code,created_at,updated_at FROM jobs ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1270,7 +1324,7 @@ func (s *Store) UpsertMod(ctx context.Context, m Mod) error {
 }
 
 func (s *Store) ListMods(ctx context.Context) ([]Mod, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods ORDER BY created_at DESC`)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -1296,7 +1350,7 @@ func (s *Store) ListMods(ctx context.Context) ([]Mod, error) {
 }
 
 func (s *Store) GetMod(ctx context.Context, id string) (Mod, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods WHERE id=?`, id)
+	row := s.reader().QueryRowContext(ctx, `SELECT id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods WHERE id=?`, id)
 	var m Mod
 	var enabled int
 	var tagsJSON string
@@ -1347,7 +1401,7 @@ func (s *Store) SetKV(ctx context.Context, key, value string) error {
 }
 
 func (s *Store) GetKV(ctx context.Context, key string) (string, bool, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, key)
+	row := s.reader().QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, key)
 	var v string
 	err := row.Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1365,7 +1419,7 @@ func (s *Store) DeleteKV(ctx context.Context, key string) error {
 }
 
 func (s *Store) GetAITranslation(ctx context.Context, workshopID, sourceSHA256, targetLanguage, provider, model string) (AITranslation, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT workshop_id,source_sha256,target_language,provider,model,translation,created_at
+	row := s.reader().QueryRowContext(ctx, `SELECT workshop_id,source_sha256,target_language,provider,model,translation,created_at
 		FROM ai_translations WHERE workshop_id=? AND source_sha256=? AND target_language=? AND provider=? AND model=?`,
 		workshopID, sourceSHA256, targetLanguage, provider, model)
 	var item AITranslation
@@ -1388,7 +1442,7 @@ func (s *Store) UpsertAITranslation(ctx context.Context, item AITranslation) err
 
 func (s *Store) UserCount(ctx context.Context) (int, error) {
 	var count int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count)
+	err := s.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count)
 	return count, err
 }
 
@@ -1420,7 +1474,7 @@ func (s *Store) CreateInitialUser(ctx context.Context, user User) error {
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (User, error) {
 	var user User
 	var disabled int
-	err := s.db.QueryRowContext(ctx, `SELECT id,username,password_hash,role,disabled,created_at,updated_at FROM users WHERE username=?`, username).
+	err := s.reader().QueryRowContext(ctx, `SELECT id,username,password_hash,role,disabled,created_at,updated_at FROM users WHERE username=?`, username).
 		Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &disabled, &user.CreatedAt, &user.UpdatedAt)
 	user.Disabled = disabled == 1
 	return user, err
@@ -1429,7 +1483,7 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (User, e
 func (s *Store) FirstUser(ctx context.Context) (User, error) {
 	var user User
 	var disabled int
-	err := s.db.QueryRowContext(ctx, `SELECT id,username,password_hash,role,disabled,created_at,updated_at FROM users ORDER BY created_at LIMIT 1`).
+	err := s.reader().QueryRowContext(ctx, `SELECT id,username,password_hash,role,disabled,created_at,updated_at FROM users ORDER BY created_at LIMIT 1`).
 		Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &disabled, &user.CreatedAt, &user.UpdatedAt)
 	user.Disabled = disabled == 1
 	return user, err
@@ -1451,7 +1505,7 @@ func (s *Store) GetUserBySessionHash(ctx context.Context, tokenHash string, at t
 	var user User
 	var session Session
 	var disabled int
-	err := s.db.QueryRowContext(ctx, `SELECT u.id,u.username,u.password_hash,u.role,u.disabled,u.created_at,u.updated_at,
+	err := s.reader().QueryRowContext(ctx, `SELECT u.id,u.username,u.password_hash,u.role,u.disabled,u.created_at,u.updated_at,
 		s.id,s.user_id,s.token_hash,s.expires_at,s.last_seen_at,s.created_at
 		FROM sessions s JOIN users u ON u.id=s.user_id
 		WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0`, tokenHash, at.UTC().Format(time.RFC3339Nano)).
@@ -1486,7 +1540,7 @@ func (s *Store) CreateAPIKey(ctx context.Context, key APIKey) error {
 }
 
 func (s *Store) ListAPIKeys(ctx context.Context, userID string) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,prefix,last_used_at,revoked_at,created_at FROM api_keys WHERE user_id=? ORDER BY created_at DESC`, userID)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,user_id,name,prefix,last_used_at,revoked_at,created_at FROM api_keys WHERE user_id=? ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1506,7 +1560,7 @@ func (s *Store) GetUserByAPIKeyHash(ctx context.Context, tokenHash string) (User
 	var user User
 	var key APIKey
 	var disabled int
-	err := s.db.QueryRowContext(ctx, `SELECT u.id,u.username,u.password_hash,u.role,u.disabled,u.created_at,u.updated_at,
+	err := s.reader().QueryRowContext(ctx, `SELECT u.id,u.username,u.password_hash,u.role,u.disabled,u.created_at,u.updated_at,
 		k.id,k.user_id,k.name,k.prefix,k.token_hash,k.last_used_at,k.revoked_at,k.created_at
 		FROM api_keys k JOIN users u ON u.id=k.user_id
 		WHERE k.token_hash=? AND k.revoked_at='' AND u.disabled=0`, tokenHash).
@@ -1582,7 +1636,7 @@ func (s *Store) UpsertSaveSource(ctx context.Context, source SaveSource) error {
 }
 
 func (s *Store) ListSaveSources(ctx context.Context) ([]SaveSource, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources ORDER BY active DESC,created_at`)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources ORDER BY active DESC,created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -1606,7 +1660,7 @@ func (s *Store) GetSaveSource(ctx context.Context, id string) (SaveSource, error
 	var item SaveSource
 	var active int
 	var warningsJSON string
-	err := s.db.QueryRowContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE id=?`, id).
+	err := s.reader().QueryRowContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE id=?`, id).
 		Scan(&item.ID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt)
 	item.Active = active == 1
 	item.Warnings = decodeTags(warningsJSON)
@@ -1617,7 +1671,7 @@ func (s *Store) ActiveSaveSource(ctx context.Context) (SaveSource, error) {
 	var item SaveSource
 	var active int
 	var warningsJSON string
-	err := s.db.QueryRowContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE active=1 LIMIT 1`).
+	err := s.reader().QueryRowContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE active=1 LIMIT 1`).
 		Scan(&item.ID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt)
 	item.Active = active == 1
 	item.Warnings = decodeTags(warningsJSON)
@@ -1677,6 +1731,8 @@ func (s *Store) DeleteSaveSource(ctx context.Context, id string) error {
 	return nil
 }
 
+const defaultMaxBreedingResultsPerSubject = 100
+
 func (s *Store) CreateBreedingResult(ctx context.Context, item BreedingResult) error {
 	stamp := now()
 	if item.CreatedAt == "" {
@@ -1685,7 +1741,25 @@ func (s *Store) CreateBreedingResult(ctx context.Context, item BreedingResult) e
 	item.UpdatedAt = stamp
 	_, err := s.db.ExecContext(ctx, `INSERT INTO breeding_results(id,job_id,subject,source_id,fingerprint,request_json,result_json,status,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?)`, item.ID, item.JobID, item.Subject, item.SourceID, item.Fingerprint, item.RequestJSON, item.ResultJSON, item.Status, item.CreatedAt, item.UpdatedAt)
-	return err
+	if err != nil {
+		return err
+	}
+	_, _ = s.PruneBreedingResults(ctx, item.Subject, defaultMaxBreedingResultsPerSubject)
+	return nil
+}
+
+func (s *Store) PruneBreedingResults(ctx context.Context, subject string, maxKeep int) (int64, error) {
+	if maxKeep <= 0 {
+		return 0, nil
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM breeding_results
+		WHERE subject=? AND id NOT IN (
+			SELECT id FROM breeding_results WHERE subject=? ORDER BY created_at DESC, id DESC LIMIT ?
+		)`, subject, subject, maxKeep)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (s *Store) CompleteBreedingResult(ctx context.Context, jobID, status, resultJSON string) error {
@@ -1695,7 +1769,7 @@ func (s *Store) CompleteBreedingResult(ctx context.Context, jobID, status, resul
 
 func (s *Store) GetBreedingResultByJob(ctx context.Context, jobID string) (BreedingResult, error) {
 	var item BreedingResult
-	err := s.db.QueryRowContext(ctx, `SELECT id,job_id,subject,source_id,fingerprint,request_json,result_json,status,created_at,updated_at FROM breeding_results WHERE job_id=?`, jobID).
+	err := s.reader().QueryRowContext(ctx, `SELECT id,job_id,subject,source_id,fingerprint,request_json,result_json,status,created_at,updated_at FROM breeding_results WHERE job_id=?`, jobID).
 		Scan(&item.ID, &item.JobID, &item.Subject, &item.SourceID, &item.Fingerprint, &item.RequestJSON, &item.ResultJSON, &item.Status, &item.CreatedAt, &item.UpdatedAt)
 	return item, err
 }
@@ -1704,7 +1778,7 @@ func (s *Store) ListBreedingResults(ctx context.Context, subject string, limit i
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,job_id,subject,source_id,fingerprint,request_json,result_json,status,created_at,updated_at FROM breeding_results WHERE subject=? ORDER BY created_at DESC LIMIT ?`, subject, limit)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,job_id,subject,source_id,fingerprint,request_json,result_json,status,created_at,updated_at FROM breeding_results WHERE subject=? ORDER BY created_at DESC LIMIT ?`, subject, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1722,7 +1796,7 @@ func (s *Store) ListBreedingResults(ctx context.Context, subject string, limit i
 
 func (s *Store) FindCachedBreedingResult(ctx context.Context, sourceID, fingerprint, requestJSON string) (BreedingResult, error) {
 	var item BreedingResult
-	err := s.db.QueryRowContext(ctx, `SELECT id,job_id,subject,source_id,fingerprint,request_json,result_json,status,created_at,updated_at
+	err := s.reader().QueryRowContext(ctx, `SELECT id,job_id,subject,source_id,fingerprint,request_json,result_json,status,created_at,updated_at
 		FROM breeding_results WHERE source_id=? AND fingerprint=? AND request_json=? AND status='completed' AND result_json!=''
 		ORDER BY updated_at DESC LIMIT 1`, sourceID, fingerprint, requestJSON).
 		Scan(&item.ID, &item.JobID, &item.Subject, &item.SourceID, &item.Fingerprint, &item.RequestJSON, &item.ResultJSON, &item.Status, &item.CreatedAt, &item.UpdatedAt)
@@ -1730,7 +1804,7 @@ func (s *Store) FindCachedBreedingResult(ctx context.Context, sourceID, fingerpr
 }
 
 func (s *Store) ListBreedingPresets(ctx context.Context, subject string) ([]BreedingPreset, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,subject,name,config_json,created_at,updated_at FROM breeding_presets WHERE subject=? ORDER BY name`, subject)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,subject,name,config_json,created_at,updated_at FROM breeding_presets WHERE subject=? ORDER BY name`, subject)
 	if err != nil {
 		return nil, err
 	}
@@ -1777,7 +1851,7 @@ func (s *Store) DeleteBreedingPreset(ctx context.Context, subject, id string) er
 }
 
 func (s *Store) ListCustomPalContainers(ctx context.Context, subject string) ([]CustomPalContainer, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,subject,name,pals_json,created_at,updated_at FROM custom_pal_containers WHERE subject=? ORDER BY name`, subject)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,subject,name,pals_json,created_at,updated_at FROM custom_pal_containers WHERE subject=? ORDER BY name`, subject)
 	if err != nil {
 		return nil, err
 	}
@@ -1795,7 +1869,7 @@ func (s *Store) ListCustomPalContainers(ctx context.Context, subject string) ([]
 
 func (s *Store) GetCustomPalContainer(ctx context.Context, subject, id string) (CustomPalContainer, error) {
 	var item CustomPalContainer
-	err := s.db.QueryRowContext(ctx, `SELECT id,subject,name,pals_json,created_at,updated_at FROM custom_pal_containers WHERE subject=? AND id=?`, subject, id).
+	err := s.reader().QueryRowContext(ctx, `SELECT id,subject,name,pals_json,created_at,updated_at FROM custom_pal_containers WHERE subject=? AND id=?`, subject, id).
 		Scan(&item.ID, &item.Subject, &item.Name, &item.PalsJSON, &item.CreatedAt, &item.UpdatedAt)
 	return item, err
 }
@@ -1841,7 +1915,7 @@ func (s *Store) CreateBreedSession(ctx context.Context, item BreedSession) error
 
 func (s *Store) GetBreedSession(ctx context.Context, tokenHash string, at time.Time) (BreedSession, error) {
 	var item BreedSession
-	err := s.db.QueryRowContext(ctx, `SELECT id,subject,token_hash,player_uid,expires_at,created_at FROM breed_sessions WHERE token_hash=? AND expires_at>?`, tokenHash, at.UTC().Format(time.RFC3339Nano)).
+	err := s.reader().QueryRowContext(ctx, `SELECT id,subject,token_hash,player_uid,expires_at,created_at FROM breed_sessions WHERE token_hash=? AND expires_at>?`, tokenHash, at.UTC().Format(time.RFC3339Nano)).
 		Scan(&item.ID, &item.Subject, &item.TokenHash, &item.PlayerUID, &item.ExpiresAt, &item.CreatedAt)
 	return item, err
 }

@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using PalCalc.Model;
 using PalCalc.Solver;
@@ -20,6 +22,24 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("PALCALC_BRIDGE_URLS") ?? "http://127.0.0.1:8091");
 
 var app = builder.Build();
+var internalToken = (Environment.GetEnvironmentVariable("PALPANEL_INTERNAL_TOKEN") ?? "").Trim();
+if (!string.IsNullOrEmpty(internalToken))
+{
+    app.Use(async (context, next) =>
+    {
+        if (!string.Equals(context.Request.Path.Value, "/health", StringComparison.OrdinalIgnoreCase))
+        {
+            var provided = context.Request.Headers["X-PalPanel-Internal-Token"].FirstOrDefault();
+            if (!InternalTokenAuth.IsAuthorized(internalToken, provided))
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(new { code = "unauthorized", message = "missing or invalid internal token" });
+                return;
+            }
+        }
+        await next();
+    });
+}
 var jobs = new JobBook(
     finishedRetention: TimeSpan.FromMinutes(Math.Clamp(IntEnv("PALCALC_BRIDGE_JOB_RETENTION_MINUTES", 30), 1, 24 * 60)),
     clock: () => DateTimeOffset.UtcNow
@@ -654,4 +674,19 @@ public sealed class TreeNodeDto
     public string? LocationType { get; set; }
     public List<string>? Operations { get; set; }
     public List<TreeNodeDto>? Children { get; set; }
+}
+
+public static class InternalTokenAuth
+{
+    public static bool IsAuthorized(string? expectedToken, string? providedToken)
+    {
+        var expected = (expectedToken ?? "").Trim();
+        if (string.IsNullOrEmpty(expected)) return true;
+        var provided = (providedToken ?? "").Trim();
+        if (string.IsNullOrEmpty(provided)) return false;
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var providedBytes = Encoding.UTF8.GetBytes(provided);
+        return expectedBytes.Length == providedBytes.Length
+            && CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+    }
 }

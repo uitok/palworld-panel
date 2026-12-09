@@ -28,6 +28,9 @@ func (w *gzipResponseWriter) shouldBypass(code int) bool {
 	if w.Header().Get("Content-Encoding") != "" {
 		return true
 	}
+	if strings.HasPrefix(strings.ToLower(w.Header().Get("Content-Type")), "text/event-stream") {
+		return true
+	}
 	return false
 }
 
@@ -128,6 +131,8 @@ func GzipMiddleware() gin.HandlerFunc {
 		if !acceptsGzip(c.GetHeader("Accept-Encoding")) ||
 			c.Request.Method == http.MethodHead ||
 			c.Request.Method == http.MethodOptions ||
+			c.Request.URL.Path == "/api/events" ||
+			c.Request.URL.Path == "/api/breed/events" ||
 			(strings.HasPrefix(c.Request.URL.Path, "/api/backups/") && strings.HasSuffix(c.Request.URL.Path, "/download")) {
 			c.Next()
 			return

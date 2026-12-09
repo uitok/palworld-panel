@@ -283,4 +283,14 @@ public class JobBookTests
         Assert.False(book.TryGetValue("old", out _));
         Assert.Equal(1, book.Count);
     }
+
+    [Fact]
+    public void InternalTokenAuthValidatesConstantTimeMatch()
+    {
+        Assert.True(InternalTokenAuth.IsAuthorized("", null));
+        Assert.False(InternalTokenAuth.IsAuthorized("secret-token", null));
+        Assert.False(InternalTokenAuth.IsAuthorized("secret-token", "wrong-token"));
+        Assert.True(InternalTokenAuth.IsAuthorized("secret-token", "secret-token"));
+        Assert.True(InternalTokenAuth.IsAuthorized("secret-token", "  secret-token  "));
+    }
 }

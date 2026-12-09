@@ -219,8 +219,14 @@ supervise() {
   trap 'exit 0' INT TERM HUP
   trap supervisor_cleanup EXIT
 
+  local internal_token="${PALPANEL_INTERNAL_TOKEN:-}"
+  if [[ -z "$internal_token" ]]; then
+    internal_token="$(od -An -tx1 -N32 /dev/urandom 2>/dev/null | tr -d ' \n')"
+  fi
+
   rotate_log "$log_dir/sav-cli.log"
-  "$sav_bin" serve --host 127.0.0.1 --port "$sidecar_port" >>"$log_dir/sav-cli.log" 2>&1 &
+  PALPANEL_INTERNAL_TOKEN="$internal_token" \
+    "$sav_bin" serve --host 127.0.0.1 --port "$sidecar_port" >>"$log_dir/sav-cli.log" 2>&1 &
   printf '%s\n' "$!" >"$runtime_dir/sav-cli.pid"
   if ! wait_for_health "$sav_health_url" "$runtime_dir/sav-cli.pid"; then
     printf 'sav-cli failed its health check\n' >&2
@@ -228,7 +234,7 @@ supervise() {
   fi
 
   rotate_log "$log_dir/palcalc-bridge.log"
-  DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 PALCALC_BRIDGE_URLS="http://127.0.0.1:$palcalc_port" PALCALC_BRIDGE_CONCURRENCY=1 \
+  DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 PALCALC_BRIDGE_URLS="http://127.0.0.1:$palcalc_port" PALCALC_BRIDGE_CONCURRENCY=1 PALPANEL_INTERNAL_TOKEN="$internal_token" \
     "$palcalc_bin" >>"$log_dir/palcalc-bridge.log" 2>&1 &
   printf '%s\n' "$!" >"$runtime_dir/palcalc-bridge.pid"
   if ! wait_for_health "$palcalc_health_url" "$runtime_dir/palcalc-bridge.pid" 90; then
@@ -243,6 +249,7 @@ supervise() {
   PALPANEL_SAVE_INDEXER_ENABLED=true \
   PALPANEL_SAVE_INDEXER_URL="http://127.0.0.1:$sidecar_port" \
   PALPANEL_PALCALC_URL="http://127.0.0.1:$palcalc_port" \
+  PALPANEL_INTERNAL_TOKEN="$internal_token" \
     "$backend_bin" --config "$portable_config" >>"$log_dir/palpanel.log" 2>&1 &
   printf '%s\n' "$!" >"$runtime_dir/backend.pid"
   if ! wait_for_health "$panel_health_url" "$runtime_dir/backend.pid"; then

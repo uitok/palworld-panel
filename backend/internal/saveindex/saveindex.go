@@ -632,6 +632,9 @@ func (m *Manager) callIndexer(ctx context.Context, worldDir string) (Index, erro
 		return Index{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if token := strings.TrimSpace(m.cfg.InternalToken); token != "" {
+		req.Header.Set("X-PalPanel-Internal-Token", token)
+	}
 	resp, err := m.client.Do(req)
 	if err != nil {
 		return Index{}, classifyIndexerRequestError(err)
@@ -707,6 +710,9 @@ func (m *Manager) probeOodleAvailability(ctx context.Context) *bool {
 		m.oodleAt = time.Now()
 		m.oodle = nil
 		return nil
+	}
+	if token := strings.TrimSpace(m.cfg.InternalToken); token != "" {
+		req.Header.Set("X-PalPanel-Internal-Token", token)
 	}
 	resp, err := m.client.Do(req)
 	if err != nil {

@@ -2,6 +2,7 @@ package sidecar
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -36,9 +37,15 @@ var (
 	maxConcurrency = envMaxConcurrency()
 )
 
+const (
+	internalTokenHeader = "X-PalPanel-Internal-Token"
+	internalTokenEnv    = "PALPANEL_INTERNAL_TOKEN"
+)
+
 type Server struct {
-	mux       *http.ServeMux
-	semaphore chan struct{}
+	mux           *http.ServeMux
+	semaphore     chan struct{}
+	internalToken string
 }
 
 type indexRequest struct {
@@ -85,9 +92,14 @@ func clampInt(value, low, high int) int {
 }
 
 func New() *Server {
+	return NewWithToken(os.Getenv(internalTokenEnv))
+}
+
+func NewWithToken(token string) *Server {
 	s := &Server{
-		mux:       http.NewServeMux(),
-		semaphore: make(chan struct{}, maxConcurrency),
+		mux:           http.NewServeMux(),
+		semaphore:     make(chan struct{}, maxConcurrency),
+		internalToken: strings.TrimSpace(token),
 	}
 	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc("/index", s.index)
@@ -95,6 +107,13 @@ func New() *Server {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.internalToken != "" && r.URL.Path != "/health" {
+		provided := strings.TrimSpace(r.Header.Get(internalTokenHeader))
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(s.internalToken)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, envelope{OK: false, Error: &errorPayload{Code: "unauthorized", Message: "missing or invalid internal token"}})
+			return
+		}
+	}
 	s.mux.ServeHTTP(w, r)
 }
 

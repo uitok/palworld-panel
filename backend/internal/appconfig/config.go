@@ -105,6 +105,7 @@ type Config struct {
 	SaveSourcesDir               string
 	PalCalcBridgeURL             string
 	PalCalcTimeoutSeconds        int
+	InternalToken                string
 	AstrBotPluginURL             string
 	AstrBotPanelID               string
 	AstrBotSharedSecret          string
@@ -346,6 +347,7 @@ func Load() (Config, error) {
 		SaveSourcesDir:               filepath.Join(dataDir, "save-sources"),
 		PalCalcBridgeURL:             strings.TrimRight(env("PALPANEL_PALCALC_URL", "http://127.0.0.1:8091"), "/"),
 		PalCalcTimeoutSeconds:        envInt("PALPANEL_PALCALC_TIMEOUT_SECONDS", 300),
+		InternalToken:                strings.TrimSpace(os.Getenv("PALPANEL_INTERNAL_TOKEN")),
 		AstrBotPluginURL:             strings.TrimRight(env("PALPANEL_ASTRBOT_PLUGIN_URL", "http://127.0.0.1:8092"), "/"),
 		AstrBotPanelID:               env("PALPANEL_ASTRBOT_PANEL_ID", "palpanel"),
 		AstrBotSharedSecret:          strings.TrimSpace(os.Getenv("PALPANEL_ASTRBOT_SHARED_SECRET")),

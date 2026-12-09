@@ -28,6 +28,7 @@ import (
 	"palpanel/internal/buildinfo"
 	"palpanel/internal/communityservers"
 	"palpanel/internal/db"
+	"palpanel/internal/events"
 	"palpanel/internal/id"
 	"palpanel/internal/mods"
 	"palpanel/internal/monitor"
@@ -63,6 +64,7 @@ type Server struct {
 	cache           *ttlCache
 	gmIdempotency   *gmIdempotencyStore
 	saveImports     *saveImportInspectionStore
+	events          *events.Bus
 	webUI           fs.FS
 }
 
@@ -97,7 +99,7 @@ func NewRouter(cfg appconfig.Config, store *db.Store, serverManager server.Manag
 			communityAPI = NewCommunityServersHandler(service)
 		}
 	}
-	s := Server{cfg: cfg, store: store, server: serverManager, mods: modsManager, defender: defenderManager, palrest: restClient, monitor: monitorManager, scheduler: schedulerManager, saveIndex: saveManager, serverSaveIndex: serverSaveManager, breeding: breeding.New(cfg, store, saveManager), community: communityService, communityAPI: communityAPI, astrbot: astrbotclient.New(cfg), ai: aitranslation.New(cfg, store), networkProxy: networkProxyService, auth: panelauth.New(store), authLimiter: newAuthRateLimiter(), cache: newTTLCache(), gmIdempotency: newGMIdempotencyStore(), saveImports: newSaveImportInspectionStore(defaultSaveImportInspectionTTL), webUI: webFiles}
+	s := Server{cfg: cfg, store: store, server: serverManager, mods: modsManager, defender: defenderManager, palrest: restClient, monitor: monitorManager, scheduler: schedulerManager, saveIndex: saveManager, serverSaveIndex: serverSaveManager, breeding: breeding.New(cfg, store, saveManager), community: communityService, communityAPI: communityAPI, astrbot: astrbotclient.New(cfg), ai: aitranslation.New(cfg, store), networkProxy: networkProxyService, auth: panelauth.New(store), authLimiter: newAuthRateLimiter(), cache: newTTLCache(), gmIdempotency: newGMIdempotencyStore(), saveImports: newSaveImportInspectionStore(defaultSaveImportInspectionTTL), events: events.NewBus(), webUI: webFiles}
 	r := gin.New()
 	trustedProxies := cfg.TrustedProxies
 	if len(trustedProxies) == 0 {
@@ -1174,6 +1176,15 @@ func (s Server) palDefenderStatus(c *gin.Context) {
 	ok(c, status)
 }
 
+func (s Server) palDefenderCapabilities(c *gin.Context) {
+	report, err := s.defender.Capabilities(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "paldefender_capabilities_failed", err.Error())
+		return
+	}
+	ok(c, report)
+}
+
 func (s Server) palDefenderInstall(c *gin.Context) {
 	j, err := s.defender.Install(c.Request.Context())
 	if err != nil {
@@ -1181,6 +1192,33 @@ func (s Server) palDefenderInstall(c *gin.Context) {
 		return
 	}
 	accepted(c, j)
+}
+
+func (s Server) palDefenderInstallArchive(c *gin.Context) {
+	const maxUploadBytes = 64 << 20
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadBytes+1024*1024)
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		fail(c, http.StatusBadRequest, "archive_required", "multipart file field 'file' is required")
+		return
+	}
+	file, err := fileHeader.Open()
+	if err != nil {
+		fail(c, http.StatusBadRequest, "archive_open_failed", err.Error())
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
+	if err != nil {
+		fail(c, http.StatusBadRequest, "archive_read_failed", err.Error())
+		return
+	}
+	status, err := s.defender.InstallArchive(c.Request.Context(), fileHeader.Filename, data)
+	if err != nil {
+		fail(c, http.StatusBadRequest, "paldefender_install_archive_failed", err.Error())
+		return
+	}
+	ok(c, status)
 }
 
 func (s Server) palDefenderUpdate(c *gin.Context) {

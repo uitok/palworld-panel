@@ -231,10 +231,8 @@ if (-not $SkipTests) {
   Invoke-External "npm.cmd" @("run", "build") (Join-Path $RootDir "frontend")
 }
 
-New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "backend\deployments") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "config") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "licenses") | Out-Null
-Copy-Item -Recurse -Force (Join-Path $RootDir "backend\deployments\wine-runner") (Join-Path $PackageDir "backend\deployments\wine-runner")
 Copy-Item -Force (Join-Path $RootDir "scripts\palpanel.env.example") (Join-Path $PackageDir "config\palpanel.env.example")
 Copy-Item -Force (Join-Path $RootDir "scripts\package-README-windows.md") (Join-Path $PackageDir "README.md")
 New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "maintenance") | Out-Null

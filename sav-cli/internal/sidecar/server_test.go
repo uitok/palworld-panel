@@ -68,3 +68,39 @@ func TestFirstNonEmpty(t *testing.T) {
 		t.Fatalf("firstNonEmpty = %q", got)
 	}
 }
+
+func TestInternalTokenAuth(t *testing.T) {
+	server := NewWithToken("secret-token-123")
+
+	// /health remains accessible without token for probes
+	healthRec := httptest.NewRecorder()
+	server.ServeHTTP(healthRec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if healthRec.Code != http.StatusOK {
+		t.Fatalf("GET /health status = %d, want 200", healthRec.Code)
+	}
+
+	// /index without token is rejected with 401
+	noTokenRec := httptest.NewRecorder()
+	server.ServeHTTP(noTokenRec, httptest.NewRequest(http.MethodPost, "/index", strings.NewReader(`{}`)))
+	if noTokenRec.Code != http.StatusUnauthorized || !strings.Contains(noTokenRec.Body.String(), "unauthorized") {
+		t.Fatalf("POST /index without token = %d: %s", noTokenRec.Code, noTokenRec.Body.String())
+	}
+
+	// /index with wrong token is rejected with 401
+	wrongRec := httptest.NewRecorder()
+	wrongReq := httptest.NewRequest(http.MethodPost, "/index", strings.NewReader(`{}`))
+	wrongReq.Header.Set(internalTokenHeader, "wrong-token")
+	server.ServeHTTP(wrongRec, wrongReq)
+	if wrongRec.Code != http.StatusUnauthorized {
+		t.Fatalf("POST /index wrong token = %d, want 401", wrongRec.Code)
+	}
+
+	// /index with valid token passes auth middleware and hits request validation
+	validRec := httptest.NewRecorder()
+	validReq := httptest.NewRequest(http.MethodPost, "/index", strings.NewReader(`{}`))
+	validReq.Header.Set(internalTokenHeader, "secret-token-123")
+	server.ServeHTTP(validRec, validReq)
+	if validRec.Code != http.StatusBadRequest || !strings.Contains(validRec.Body.String(), "save_path_required") {
+		t.Fatalf("POST /index valid token = %d: %s", validRec.Code, validRec.Body.String())
+	}
+}

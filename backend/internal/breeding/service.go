@@ -364,6 +364,9 @@ func (s *Service) request(ctx context.Context, method, path string, payload any)
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if token := strings.TrimSpace(s.cfg.InternalToken); token != "" {
+		req.Header.Set("X-PalPanel-Internal-Token", token)
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		s.recordStatus(err)
