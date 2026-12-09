@@ -3,7 +3,9 @@
 package atomicfile
 
 import (
+	"errors"
 	"os"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -17,8 +19,17 @@ func replace(source, target string) error {
 	if err != nil {
 		return err
 	}
-	if err := windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
-		return &os.LinkError{Op: "rename", Old: source, New: target, Err: err}
+	const flags = windows.MOVEFILE_REPLACE_EXISTING | windows.MOVEFILE_WRITE_THROUGH
+	var lastErr error
+	for attempt := range 12 {
+		lastErr = windows.MoveFileEx(from, to, flags)
+		if lastErr == nil {
+			return nil
+		}
+		if !errors.Is(lastErr, windows.ERROR_ACCESS_DENIED) && !errors.Is(lastErr, windows.ERROR_SHARING_VIOLATION) {
+			break
+		}
+		time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
 	}
-	return nil
+	return &os.LinkError{Op: "rename", Old: source, New: target, Err: lastErr}
 }

@@ -87,6 +87,10 @@ func TestBuildGoldenWorlds(t *testing.T) {
 			index.DurationMS = 0
 			index.Snapshot.Fingerprint = "fixture-fingerprint"
 			for i := range index.Snapshot.Files {
+				if index.Snapshot.Files[i].Size <= 0 {
+					t.Fatalf("expected positive file size for %s", index.Snapshot.Files[i].Path)
+				}
+				index.Snapshot.Files[i].Size = 0
 				index.Snapshot.Files[i].MTime = 0
 			}
 			got, err := json.MarshalIndent(index, "", "  ")

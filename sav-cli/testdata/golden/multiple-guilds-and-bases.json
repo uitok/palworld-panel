@@ -191,17 +191,17 @@
     "files": [
       {
         "path": "Level.sav",
-        "size": 3773,
+        "size": 0,
         "mtime": 0
       },
       {
         "path": "Players/30000000000000000000000000000001.sav",
-        "size": 1049,
+        "size": 0,
         "mtime": 0
       },
       {
         "path": "Players/30000000000000000000000000000002.sav",
-        "size": 1049,
+        "size": 0,
         "mtime": 0
       }
     ]
