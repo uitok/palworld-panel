@@ -5,29 +5,41 @@ import (
 	"fmt"
 )
 
-type rawDecoder func([]byte) (any, error)
-
-func (r *Reader) byteArrayRawData(typeName string, size int64, path string, decoder rawDecoder) (map[string]any, error) {
-	value, err := r.Property(typeName, size, path, true)
+func (r *Reader) decodeByteArrayRawData(path string) (any, error) {
+	count, err := r.U32()
 	if err != nil {
 		return nil, err
 	}
-	rawBytes := bytesFromProperty(value)
-	decoded, err := decoder(rawBytes)
-	if err != nil {
-		value["value"] = rawDecodeFailure(rawBytes, err)
-	} else {
-		value["value"] = decoded
+	if uint64(count) != uint64(r.Remaining()) {
+		return nil, fmt.Errorf("raw byte array count %d does not match the %d payload bytes remaining", count, r.Remaining())
 	}
-	value["custom_type"] = path
-	return value, nil
+	start := r.pos
+	rawBytes, err := r.Read(int(count))
+	if err != nil {
+		return nil, err
+	}
+
+	var decoded map[string]any
+	switch path {
+	case ".worldSaveData.CharacterSaveParameterMap.Value.RawData":
+		child := *r
+		child.data = rawBytes
+		child.pos = 0
+		child.baseOffset += start
+		decoded, err = decodeCharacterRawValue(&child, path)
+	case ".worldSaveData.BaseCampSaveData.Value.RawData":
+		decoded, err = DecodeBaseCampRaw(rawBytes)
+	default:
+		return nil, fmt.Errorf("no raw byte array decoder at %s", path)
+	}
+	if err != nil {
+		return rawDecodeFailure(rawBytes, err), nil
+	}
+	return decoded, nil
 }
 
-func (r *Reader) groupSaveDataMap(typeName string, size int64, path string) (map[string]any, error) {
-	value, err := r.Property(typeName, size, path, true)
-	if err != nil {
-		return nil, err
-	}
+func decodeGroupSaveDataMap(value map[string]any, path string) {
+	value["custom_type"] = path
 	entries, _ := value["value"].([]any)
 	for _, entryAny := range entries {
 		entry, ok := entryAny.(map[string]any)
@@ -58,17 +70,14 @@ func (r *Reader) groupSaveDataMap(typeName string, size int64, path string) (map
 			groupValue["RawData"] = map[string]any{"value": decoded, "custom_type": path}
 		}
 	}
-	value["custom_type"] = path
-	return value, nil
-}
-
-func decodeCharacterRaw(data []byte) (any, error) {
-	return DecodeCharacterRaw(data)
 }
 
 func DecodeCharacterRaw(data []byte) (map[string]any, error) {
-	reader := NewReader(data)
-	props, err := reader.PropertiesUntilEnd("")
+	return decodeCharacterRawValue(NewReader(data), "")
+}
+
+func decodeCharacterRawValue(reader *Reader, path string) (map[string]any, error) {
+	props, err := reader.PropertiesUntilEnd(path)
 	if err != nil {
 		return nil, err
 	}
@@ -97,10 +106,6 @@ func DecodeCharacterRaw(data []byte) (map[string]any, error) {
 		out["trailing_unparsed_data"] = intsFromBytes(mustReadRest(reader))
 	}
 	return out, nil
-}
-
-func decodeBaseCampRaw(data []byte) (any, error) {
-	return DecodeBaseCampRaw(data)
 }
 
 func DecodeBaseCampRaw(data []byte) (map[string]any, error) {

@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "source_path": "FixtureWorld",
+  "generated_at": "2000-01-01T00:00:00Z",
+  "duration_ms": 0,
+  "parser": "palpanel-sav-cli-go",
+  "warnings": [
+    "player save warning: 30000000000000000000000000000002.sav could not be parsed: decode save: file is too small for a Palworld .sav header"
+  ],
+  "players": [
+    {
+      "player_uid": "30000000-0000-0000-0000-000000000001",
+      "steam_id": "",
+      "nickname": "Fixture Ash",
+      "level": 3,
+      "guild_id": "10000000-0000-0000-0000-000000000001",
+      "guild_name": "Fixture Harbor",
+      "is_online": false,
+      "last_online_time": "",
+      "location": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "player_uid": "30000000-0000-0000-0000-000000000002",
+      "steam_id": "",
+      "nickname": "Fixture Birch",
+      "level": 7,
+      "guild_id": "10000000-0000-0000-0000-000000000001",
+      "guild_name": "Fixture Harbor",
+      "is_online": false,
+      "last_online_time": "",
+      "location": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "player_uid": "30000000-0000-0000-0000-000000000003",
+      "steam_id": "",
+      "nickname": "Fixture Cedar",
+      "level": 11,
+      "guild_id": "10000000-0000-0000-0000-000000000001",
+      "guild_name": "Fixture Harbor",
+      "is_online": false,
+      "last_online_time": "",
+      "location": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
+    }
+  ],
+  "guilds": [
+    {
+      "id": "10000000-0000-0000-0000-000000000001",
+      "name": "Fixture Harbor",
+      "owner_player_uid": "30000000-0000-0000-0000-000000000001",
+      "members": [
+        {
+          "player_uid": "30000000-0000-0000-0000-000000000001",
+          "nickname": "Fixture Ash",
+          "last_online_time": "1700000001"
+        },
+        {
+          "player_uid": "30000000-0000-0000-0000-000000000002",
+          "nickname": "Fixture Birch",
+          "last_online_time": "1700000002"
+        },
+        {
+          "player_uid": "30000000-0000-0000-0000-000000000003",
+          "nickname": "Fixture Cedar",
+          "last_online_time": "1700000003"
+        }
+      ],
+      "base_ids": [
+        "20000000-0000-0000-0000-000000000001"
+      ],
+      "online_member_count": 0
+    }
+  ],
+  "bases": [
+    {
+      "id": "20000000-0000-0000-0000-000000000001",
+      "name": "Fixture Dock",
+      "guild_id": "10000000-0000-0000-0000-000000000001",
+      "guild_name": "Fixture Harbor",
+      "location": {
+        "x": 75,
+        "y": -50,
+        "z": 4
+      },
+      "structures_count": 0,
+      "workers": [],
+      "containers": [],
+      "status": "Safe"
+    }
+  ],
+  "pals": [],
+  "containers": [
+    {
+      "container_id": "50000000-0000-0000-0000-000000000001",
+      "owner_type": "player",
+      "owner_id": "30000000-0000-0000-0000-000000000001",
+      "slots": []
+    },
+    {
+      "container_id": "50000000-0000-0000-0000-000000000002",
+      "owner_type": "guild",
+      "owner_id": "10000000-0000-0000-0000-000000000001",
+      "slots": []
+    },
+    {
+      "container_id": "50000000-0000-0000-0000-000000000003",
+      "owner_type": "player",
+      "owner_id": "30000000-0000-0000-0000-000000000003",
+      "slots": []
+    }
+  ],
+  "map_entities": [
+    {
+      "type": "player",
+      "id": "30000000-0000-0000-0000-000000000001",
+      "label": "Fixture Ash",
+      "location": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "type": "player",
+      "id": "30000000-0000-0000-0000-000000000002",
+      "label": "Fixture Birch",
+      "location": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "type": "player",
+      "id": "30000000-0000-0000-0000-000000000003",
+      "label": "Fixture Cedar",
+      "location": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "type": "base",
+      "id": "20000000-0000-0000-0000-000000000001",
+      "label": "Fixture Dock",
+      "location": {
+        "x": 75,
+        "y": -50,
+        "z": 4
+      }
+    }
+  ],
+  "snapshot": {
+    "fingerprint": "fixture-fingerprint",
+    "files": [
+      {
+        "path": "Level.sav",
+        "size": 3756,
+        "mtime": 0
+      },
+      {
+        "path": "Players/30000000000000000000000000000001.sav",
+        "size": 1049,
+        "mtime": 0
+      },
+      {
+        "path": "Players/30000000000000000000000000000002.sav",
+        "size": 9,
+        "mtime": 0
+      },
+      {
+        "path": "Players/30000000000000000000000000000003.sav",
+        "size": 1049,
+        "mtime": 0
+      }
+    ]
+  },
+  "counts": {
+    "players": 3,
+    "guilds": 1,
+    "bases": 1,
+    "pals": 0,
+    "containers": 3,
+    "map_entities": 4
+  }
+}

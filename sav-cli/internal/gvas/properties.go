@@ -1,6 +1,9 @@
 package gvas
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 var typeHints = map[string]string{
 	".worldSaveData.CharacterContainerSaveData.Key":                                                                    "StructProperty",
@@ -45,276 +48,208 @@ var typeHints = map[string]string{
 	".worldSaveData.InvaderDeclarationSaveData.ValidatedStartPointIds.StructProperty":                                  "Guid",
 }
 
+// Legacy GVAS tags (used by the supported Palworld saves) put the size and
+// array index before type-specific metadata. The size covers only the value.
+type legacyTag struct {
+	typeName   string
+	size       uint32
+	structType string
+	structID   string
+	innerType  string // array/set element type or map key type
+	valueType  string // map value type
+	enumType   string
+	boolValue  bool
+	id         any
+}
+
+func (r *Reader) readLegacyTag() (legacyTag, error) {
+	var tag legacyTag
+	var err error
+	if tag.typeName, err = r.FString(); err != nil {
+		return tag, err
+	}
+	if tag.size, err = r.U32(); err != nil {
+		return tag, err
+	}
+	if err := r.Skip(4); err != nil { // static array index
+		return tag, err
+	}
+	switch tag.typeName {
+	case "StructProperty":
+		if tag.structType, err = r.FString(); err == nil {
+			tag.structID, err = r.GUID()
+		}
+	case "BoolProperty":
+		tag.boolValue, err = r.Bool()
+	case "ByteProperty", "EnumProperty":
+		tag.enumType, err = r.FString()
+	case "ArrayProperty", "SetProperty":
+		tag.innerType, err = r.FString()
+	case "MapProperty":
+		if tag.innerType, err = r.FString(); err == nil {
+			tag.valueType, err = r.FString()
+		}
+	}
+	if err != nil {
+		return tag, err
+	}
+	// Types without specialized legacy metadata use the common GUID field,
+	// including unimplemented types like TextProperty and DelegateProperty.
+	tag.id, err = r.OptionalGUID()
+	return tag, err
+}
+
+const maxPropertyDepth = 64
+
 func (r *Reader) PropertiesUntilEnd(path string) (map[string]any, error) {
+	if r.depth >= maxPropertyDepth {
+		return nil, fmt.Errorf("property nesting exceeds %d levels", maxPropertyDepth)
+	}
+	r.depth++
+	defer func() { r.depth-- }()
+	if r.state == nil {
+		r.state = &readState{}
+	}
+
 	props := map[string]any{}
 	for {
 		if r.EOF() {
 			return nil, fmt.Errorf("unexpected EOF while reading properties at %s", path)
 		}
+		offset := r.baseOffset + r.pos
 		name, err := r.FString()
 		if err != nil {
 			return nil, err
 		}
 		if name == "None" {
-			break
+			return props, nil
 		}
-		typeName, err := r.FString()
+		propertyPath := path + "." + name
+		tag, err := r.readLegacyTag()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s tag: %w", propertyPath, err)
 		}
-		size, err := r.U64()
+		payload, err := r.payload(tag.size)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s (%s): %w", propertyPath, tag.typeName, err)
 		}
-		prop, err := r.Property(typeName, int64(size), path+"."+name, false)
+		if skip := r.state.options.SkipProperty; skip != nil && skip(propertyPath) {
+			continue
+		}
+
+		warningStart := len(r.state.warnings)
+		prop, err := payload.decodeProperty(tag, propertyPath)
 		if err != nil {
-			return nil, fmt.Errorf("%s (%s): %w", path+"."+name, typeName, err)
+			var unsupported *unsupportedProperty
+			if !errors.As(err, &unsupported) {
+				return nil, fmt.Errorf("%s (%s): %w", propertyPath, tag.typeName, err)
+			}
+			// A discarded container may already have produced child warnings.
+			// Retain the one warning that explains why the container is absent.
+			clear(r.state.warnings[warningStart:])
+			r.state.warnings = r.state.warnings[:warningStart]
+			code := "unsupported_property"
+			if unsupported.structType != "" {
+				code = "unsupported_struct"
+			}
+			r.state.warnings = append(r.state.warnings, Warning{
+				Code: code, Path: propertyPath, PropertyType: tag.typeName,
+				StructType: unsupported.structType, Offset: offset, Size: tag.size,
+				Message: unsupported.Error(),
+			})
+			continue
+		}
+		if !payload.EOF() {
+			return nil, fmt.Errorf("%s (%s): %d payload bytes unread", propertyPath, tag.typeName, payload.Remaining())
 		}
 		props[name] = prop
 	}
-	return props, nil
 }
 
-func (r *Reader) Property(typeName string, size int64, path string, nestedCustom bool) (map[string]any, error) {
-	if !nestedCustom {
-		if path == ".worldSaveData.GroupSaveDataMap" {
-			return r.groupSaveDataMap(typeName, size, path)
-		}
-		if path == ".worldSaveData.CharacterSaveParameterMap.Value.RawData" {
-			return r.byteArrayRawData(typeName, size, path, decodeCharacterRaw)
-		}
-		if path == ".worldSaveData.BaseCampSaveData.Value.RawData" {
-			return r.byteArrayRawData(typeName, size, path, decodeBaseCampRaw)
-		}
-	}
+type unsupportedProperty struct {
+	structType string
+	detail     string
+}
 
-	var value map[string]any
-	switch typeName {
+func (e *unsupportedProperty) Error() string { return e.detail }
+
+func (r *Reader) decodeProperty(tag legacyTag, path string) (map[string]any, error) {
+	prop := map[string]any{"type": tag.typeName, "id": tag.id}
+	var value any
+	var err error
+	switch tag.typeName {
 	case "StructProperty":
-		v, err := r.Struct(path)
-		if err != nil {
-			return nil, err
-		}
-		value = v
-	case "IntProperty":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.I32()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": int(v)}
+		prop["struct_type"] = tag.structType
+		prop["struct_id"] = tag.structID
+		value, err = r.structValue(tag.structType, path, true)
+	case "IntProperty", "FixedPoint64Property":
+		var n int32
+		n, err = r.I32()
+		value = int(n)
 	case "Int8Property":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.Byte()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": int(int8(v))}
+		var n byte
+		n, err = r.Byte()
+		value = int(int8(n))
 	case "UInt16Property":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.U16()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": int(v)}
+		var n uint16
+		n, err = r.U16()
+		value = int(n)
 	case "UInt32Property":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.U32()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": uint(v)}
+		var n uint32
+		n, err = r.U32()
+		value = uint(n)
 	case "UInt64Property":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.U64()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": v}
+		value, err = r.U64()
 	case "Int64Property":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.I64()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": v}
-	case "FixedPoint64Property":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.I32()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": int(v)}
+		value, err = r.I64()
 	case "FloatProperty":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.Float()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": v}
+		value, err = r.Float()
 	case "DoubleProperty":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.Double()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": v}
-	case "StrProperty", "NameProperty", "ObjectProperty", "SoftObjectProperty":
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.FString()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": v}
-	case "EnumProperty":
-		enumType, err := r.FString()
-		if err != nil {
-			return nil, err
-		}
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		enumValue, err := r.FString()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": map[string]any{"type": enumType, "value": enumValue}}
+		value, err = r.Double()
+	case "StrProperty", "NameProperty", "ObjectProperty":
+		value, err = r.FString()
 	case "BoolProperty":
-		v, err := r.Bool()
-		if err != nil {
-			return nil, err
-		}
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": v}
-	case "ByteProperty":
-		enumType, err := r.FString()
-		if err != nil {
-			return nil, err
-		}
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
+		value = tag.boolValue
+	case "ByteProperty", "EnumProperty":
 		var enumValue any
-		if enumType == "None" {
+		if tag.typeName == "ByteProperty" && tag.enumType == "None" {
 			enumValue, err = r.Byte()
 		} else {
 			enumValue, err = r.FString()
 		}
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"id": id, "value": map[string]any{"type": enumType, "value": enumValue}}
+		value = map[string]any{"type": tag.enumType, "value": enumValue}
 	case "ArrayProperty":
-		arrayType, err := r.FString()
-		if err != nil {
-			return nil, err
+		prop["array_type"] = tag.innerType
+		if tag.innerType == "ByteProperty" && (path == ".worldSaveData.CharacterSaveParameterMap.Value.RawData" ||
+			path == ".worldSaveData.BaseCampSaveData.Value.RawData") {
+			value, err = r.decodeByteArrayRawData(path)
+			prop["custom_type"] = path
+		} else {
+			value, err = r.arrayProperty(tag.innerType, path)
 		}
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		v, err := r.ArrayProperty(arrayType, size-4, path)
-		if err != nil {
-			return nil, err
-		}
-		value = map[string]any{"array_type": arrayType, "id": id, "value": v}
 	case "MapProperty":
-		v, err := r.MapProperty(path)
+		prop, err = r.mapProperty(tag, path)
 		if err != nil {
 			return nil, err
 		}
-		value = v
+		if path == ".worldSaveData.GroupSaveDataMap" {
+			decodeGroupSaveDataMap(prop, path)
+		}
+		return prop, nil
 	case "SetProperty":
-		elemType, err := r.FString()
-		if err != nil {
-			return nil, err
-		}
-		id, err := r.OptionalGUID()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := r.U32(); err != nil {
-			return nil, err
-		}
-		count, err := r.U32()
-		if err != nil {
-			return nil, err
-		}
-		if err := r.checkCount("set", count); err != nil {
-			return nil, err
-		}
-		values := make([]any, 0, min(count, maxPreallocCount))
-		for range count {
-			v, err := r.PropValue(elemType, "", path+".Value")
-			if err != nil {
-				return nil, err
-			}
-			values = append(values, v)
-		}
-		value = map[string]any{"element_type": elemType, "id": id, "value": values}
+		prop["element_type"] = tag.innerType
+		value, err = r.setProperty(tag.innerType, path)
 	default:
-		return nil, fmt.Errorf("unknown property type %q", typeName)
+		return nil, &unsupportedProperty{detail: fmt.Sprintf("unsupported property type %q", tag.typeName)}
 	}
-	value["type"] = typeName
-	return value, nil
+	if err != nil {
+		return nil, err
+	}
+	prop["value"] = value
+	return prop, nil
 }
 
-func (r *Reader) Struct(path string) (map[string]any, error) {
-	structType, err := r.FString()
-	if err != nil {
-		return nil, err
-	}
-	structID, err := r.GUID()
-	if err != nil {
-		return nil, err
-	}
-	id, err := r.OptionalGUID()
-	if err != nil {
-		return nil, err
-	}
-	v, err := r.StructValue(structType, path)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"struct_type": structType, "struct_id": structID, "id": id, "value": v}, nil
-}
-
-func (r *Reader) StructValue(structType string, path string) (any, error) {
+func (r *Reader) structValue(structType string, path string, bounded bool) (any, error) {
 	switch structType {
 	case "Vector":
 		return r.Vector()
@@ -345,7 +280,21 @@ func (r *Reader) StructValue(structType string, path string) (any, error) {
 		}
 		return map[string]any{"r": red, "g": green, "b": blue, "a": alpha}, nil
 	default:
-		return r.PropertiesUntilEnd(path)
+		// Many game-defined structs are ordinary tagged property lists. A
+		// new native struct need not follow that layout. Try the tagged form
+		// only within the containing property's slice.
+		value, err := r.PropertiesUntilEnd(path)
+		if err == nil && bounded && !r.EOF() {
+			err = fmt.Errorf("%d bytes after the struct terminator", r.Remaining())
+		}
+		if err != nil && structType != "" && structType != "StructProperty" &&
+			path != ".worldSaveData" && path != ".SaveData" {
+			return nil, &unsupportedProperty{
+				structType: structType,
+				detail:     fmt.Sprintf("cannot decode struct %q as tagged properties: %v", structType, err),
+			}
+		}
+		return value, err
 	}
 }
 
@@ -401,7 +350,7 @@ func (r *Reader) Transform() (map[string]any, error) {
 	return map[string]any{"rotation": rotation, "translation": translation, "scale3d": scale}, nil
 }
 
-func (r *Reader) ArrayProperty(arrayType string, size int64, path string) (map[string]any, error) {
+func (r *Reader) arrayProperty(arrayType, path string) (map[string]any, error) {
 	count, err := r.U32()
 	if err != nil {
 		return nil, err
@@ -409,58 +358,64 @@ func (r *Reader) ArrayProperty(arrayType string, size int64, path string) (map[s
 	if count > 10_000_000 {
 		return nil, fmt.Errorf("array count is unreasonable: %d", count)
 	}
-	if err := r.checkCount("array", count); err != nil {
-		return nil, err
-	}
 	if arrayType == "StructProperty" {
 		propName, err := r.FString()
 		if err != nil {
 			return nil, err
 		}
-		propType, err := r.FString()
+		tag, err := r.readLegacyTag()
 		if err != nil {
 			return nil, err
 		}
-		if _, err := r.U64(); err != nil {
-			return nil, err
+		if tag.typeName != "StructProperty" {
+			return nil, fmt.Errorf("expected inner StructProperty tag, got %q", tag.typeName)
 		}
-		typeName, err := r.FString()
+		elements, err := r.payload(tag.size)
 		if err != nil {
 			return nil, err
 		}
-		id, err := r.GUID()
-		if err != nil {
-			return nil, err
-		}
-		if err := r.Skip(1); err != nil {
+		if err := elements.checkCount("struct array", count); err != nil {
 			return nil, err
 		}
 		values := make([]any, 0, min(count, maxPreallocCount))
+		elementPath := path + "." + propName
 		for range count {
-			v, err := r.StructValue(typeName, path+"."+propName)
+			v, err := elements.structValue(tag.structType, elementPath, false)
 			if err != nil {
 				return nil, err
 			}
 			values = append(values, v)
 		}
-		return map[string]any{"prop_name": propName, "prop_type": propType, "type_name": typeName, "id": id, "values": values}, nil
+		if !elements.EOF() {
+			return nil, fmt.Errorf("struct array: %d element bytes unread", elements.Remaining())
+		}
+		return map[string]any{
+			"prop_name": propName, "prop_type": tag.typeName, "type_name": tag.structType,
+			"id": tag.structID, "values": values,
+		}, nil
 	}
-	values, err := r.ArrayValue(arrayType, count, size, path)
+	values, err := r.arrayValue(arrayType, count)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"values": values}, nil
 }
 
-func (r *Reader) ArrayValue(arrayType string, count uint32, size int64, path string) ([]any, error) {
-	if arrayType == "ByteProperty" && size == int64(count) {
-		values := make([]any, 0, min(count, maxPreallocCount))
-		for range count {
-			b, err := r.Byte()
-			if err != nil {
-				return nil, err
-			}
-			values = append(values, int(b))
+func (r *Reader) arrayValue(arrayType string, count uint32) ([]any, error) {
+	if err := r.checkCount("array", count); err != nil {
+		return nil, err
+	}
+	if arrayType == "ByteProperty" {
+		if uint64(count) != uint64(r.Remaining()) {
+			return nil, fmt.Errorf("byte array count %d does not match the %d payload bytes remaining", count, r.Remaining())
+		}
+		data, err := r.Read(int(count))
+		if err != nil {
+			return nil, err
+		}
+		values := make([]any, count)
+		for i, b := range data {
+			values[i] = int(b)
 		}
 		return values, nil
 	}
@@ -488,7 +443,7 @@ func (r *Reader) ArrayValue(arrayType string, count uint32, size int64, path str
 		case "BoolProperty":
 			v, err = r.Bool()
 		default:
-			return nil, fmt.Errorf("unknown array type %q at %s", arrayType, path)
+			return nil, &unsupportedProperty{detail: fmt.Sprintf("unknown array element type %q", arrayType)}
 		}
 		if err != nil {
 			return nil, err
@@ -498,19 +453,31 @@ func (r *Reader) ArrayValue(arrayType string, count uint32, size int64, path str
 	return values, nil
 }
 
-func (r *Reader) MapProperty(path string) (map[string]any, error) {
-	keyType, err := r.FString()
+func (r *Reader) setProperty(elemType, path string) ([]any, error) {
+	if _, err := r.U32(); err != nil {
+		return nil, err
+	}
+	count, err := r.U32()
 	if err != nil {
 		return nil, err
 	}
-	valueType, err := r.FString()
-	if err != nil {
+	if err := r.checkCount("set", count); err != nil {
 		return nil, err
 	}
-	id, err := r.OptionalGUID()
-	if err != nil {
-		return nil, err
+	values := make([]any, 0, min(count, maxPreallocCount))
+	valuePath := path + ".Value"
+	for range count {
+		value, err := r.propValue(elemType, "", valuePath)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, value)
 	}
+	return values, nil
+}
+
+func (r *Reader) mapProperty(tag legacyTag, path string) (map[string]any, error) {
+	keyType, valueType := tag.innerType, tag.valueType
 	if _, err := r.U32(); err != nil {
 		return nil, err
 	}
@@ -526,19 +493,20 @@ func (r *Reader) MapProperty(path string) (map[string]any, error) {
 	}
 	keyStructType := ""
 	valueStructType := ""
+	keyPath, valuePath := path+".Key", path+".Value"
 	if keyType == "StructProperty" {
-		keyStructType = hintOr(path+".Key", "Guid")
+		keyStructType = hintOr(keyPath, "Guid")
 	}
 	if valueType == "StructProperty" {
-		valueStructType = hintOr(path+".Value", "StructProperty")
+		valueStructType = hintOr(valuePath, "StructProperty")
 	}
 	values := make([]any, 0, min(count, maxPreallocCount))
 	for range count {
-		key, err := r.PropValue(keyType, keyStructType, path+".Key")
+		key, err := r.propValue(keyType, keyStructType, keyPath)
 		if err != nil {
 			return nil, err
 		}
-		value, err := r.PropValue(valueType, valueStructType, path+".Value")
+		value, err := r.propValue(valueType, valueStructType, valuePath)
 		if err != nil {
 			return nil, err
 		}
@@ -549,15 +517,16 @@ func (r *Reader) MapProperty(path string) (map[string]any, error) {
 		"value_type":        valueType,
 		"key_struct_type":   keyStructType,
 		"value_struct_type": valueStructType,
-		"id":                id,
+		"id":                tag.id,
+		"type":              tag.typeName,
 		"value":             values,
 	}, nil
 }
 
-func (r *Reader) PropValue(typeName string, structTypeName string, path string) (any, error) {
+func (r *Reader) propValue(typeName string, structTypeName string, path string) (any, error) {
 	switch typeName {
 	case "StructProperty":
-		return r.StructValue(structTypeName, path)
+		return r.structValue(structTypeName, path, false)
 	case "EnumProperty", "NameProperty", "StrProperty":
 		return r.FString()
 	case "IntProperty":
@@ -573,7 +542,7 @@ func (r *Reader) PropValue(typeName string, structTypeName string, path string) 
 	case "Guid":
 		return r.GUID()
 	default:
-		return nil, fmt.Errorf("unknown property value type %q at %s", typeName, path)
+		return nil, &unsupportedProperty{detail: fmt.Sprintf("unknown property value type %q at %q", typeName, path)}
 	}
 }
 

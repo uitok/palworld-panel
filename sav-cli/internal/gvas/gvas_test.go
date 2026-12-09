@@ -63,11 +63,12 @@ func gvasHeader(b *bytes.Buffer) {
 	fstring(b, "/Script/Pal.PalWorldSaveGame")
 }
 
-// propertyTag writes the fixed part every property shares before its value.
-func propertyTag(b *bytes.Buffer, name, typeName string, size uint64) {
+// propertyTag writes the size and the zero array index before tag metadata.
+func propertyTag(b *bytes.Buffer, name, typeName string, size uint32) {
 	fstring(b, name)
 	fstring(b, typeName)
-	binary.Write(b, binary.LittleEndian, size)
+	u32(b, size)
+	u32(b, 0)
 }
 
 func TestReadRejectsArrayCountThatCannotFit(t *testing.T) {
@@ -96,7 +97,7 @@ func TestReadAcceptsArrayCountBackedByData(t *testing.T) {
 	// so the bound rejects only what is certainly malformed.
 	var b bytes.Buffer
 	gvasHeader(&b)
-	propertyTag(&b, "Pal", "ArrayProperty", 8)
+	propertyTag(&b, "Pal", "ArrayProperty", 12)
 	fstring(&b, "IntProperty")
 	b.WriteByte(0)
 	u32(&b, 2)
@@ -119,7 +120,7 @@ func TestReadRejectsSetCountLargerThanRemainingBytes(t *testing.T) {
 	// slice of count elements before a single element was read.
 	var b bytes.Buffer
 	gvasHeader(&b)
-	propertyTag(&b, "Pal", "SetProperty", 4)
+	propertyTag(&b, "Pal", "SetProperty", 8)
 	fstring(&b, "IntProperty")
 	b.WriteByte(0)
 	u32(&b, 0) // termination type
@@ -142,14 +143,14 @@ func TestReadRejectsSetAndMapCountsThatCannotFit(t *testing.T) {
 		want string
 	}{
 		{name: "set", want: "set count 1000000 exceeds", body: func(b *bytes.Buffer) {
-			propertyTag(b, "Pal", "SetProperty", 4)
+			propertyTag(b, "Pal", "SetProperty", 8)
 			fstring(b, "IntProperty")
 			b.WriteByte(0)
 			u32(b, 0) // termination type
 			u32(b, 1000000)
 		}},
 		{name: "map", want: "map count 1000000 exceeds", body: func(b *bytes.Buffer) {
-			propertyTag(b, "Pal", "MapProperty", 4)
+			propertyTag(b, "Pal", "MapProperty", 8)
 			fstring(b, "Guid")
 			fstring(b, "IntProperty")
 			b.WriteByte(0)
@@ -222,4 +223,212 @@ func TestFStringRejectsMinInt32LengthWithoutOverflow(t *testing.T) {
 	if !strings.Contains(err.Error(), "utf16 fstring is too large") {
 		t.Fatalf("error should report the oversized length: %v", err)
 	}
+}
+
+func TestReadKeepsSiblingAfterUnsupportedProperties(t *testing.T) {
+	var b bytes.Buffer
+	gvasHeader(&b)
+	unknownOffset := b.Len()
+	propertyTag(&b, "Extra", "FutureProperty", 3)
+	b.WriteByte(1)
+	b.Write(make([]byte, 16)) // the optional property GUID is outside the size
+	b.Write([]byte{1, 2, 3})
+
+	structOffset := b.Len()
+	propertyTag(&b, "ExtraStruct", "StructProperty", 6)
+	fstring(&b, "FutureNativeStruct")
+	b.Write(make([]byte, 16))
+	b.WriteByte(0)
+	b.Write([]byte{4, 0, 0, 0, 'x', 0}) // cannot form a tagged property list
+
+	propertyTag(&b, "Ready", "BoolProperty", 0)
+	b.WriteByte(1) // bool value lives in the tag, not the payload
+	b.WriteByte(0)
+	writeBoundaryInt(&b, "Level", 17)
+	fstring(&b, "None")
+	u32(&b, 0)
+
+	file, err := Read(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Properties) != 2 || boundaryPropertyValue(t, file.Properties, "Ready") != true ||
+		boundaryPropertyValue(t, file.Properties, "Level") != 17 || file.TrailerLen != 4 {
+		t.Fatalf("unexpected properties or trailer: %#v", file)
+	}
+	if len(file.Warnings) != 2 {
+		t.Fatalf("expected two structured warnings, got %#v", file.Warnings)
+	}
+	unknown, structure := file.Warnings[0], file.Warnings[1]
+	if unknown.Code != "unsupported_property" || unknown.Path != ".Extra" ||
+		unknown.PropertyType != "FutureProperty" || unknown.Offset != unknownOffset || unknown.Size != 3 {
+		t.Fatalf("unexpected property warning: %#v", unknown)
+	}
+	if structure.Code != "unsupported_struct" || structure.Path != ".ExtraStruct" ||
+		structure.StructType != "FutureNativeStruct" || structure.Offset != structOffset || structure.Size != 6 {
+		t.Fatalf("unexpected struct warning: %#v", structure)
+	}
+}
+
+func TestReadEnforcesPropertySize(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size uint32
+		want string
+	}{
+		{"short", 3, "read past end"},
+		{"long", 5, "bytes unread"},
+		{"oversized", 0xffffffff, "exceeds the"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			gvasHeader(&b)
+			propertyTag(&b, "Level", "IntProperty", tc.size)
+			b.WriteByte(0)
+			i32(&b, 42)
+			fstring(&b, "None")
+			if _, err := Read(b.Bytes()); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected a property boundary error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestReadUsesSizeSeparatelyFromArrayIndex(t *testing.T) {
+	var b bytes.Buffer
+	gvasHeader(&b)
+	fstring(&b, "Level")
+	fstring(&b, "IntProperty")
+	u32(&b, 4)
+	u32(&b, 2) // static array index, not the high bits of the payload size
+	b.WriteByte(0)
+	i32(&b, 42)
+	fstring(&b, "None")
+	file, err := Read(b.Bytes())
+	if err != nil || boundaryPropertyValue(t, file.Properties, "Level") != 42 {
+		t.Fatalf("array index changed the payload boundary: %v", err)
+	}
+}
+
+func TestReadSkipsUnsupportedSoftObjectPath(t *testing.T) {
+	var b, value bytes.Buffer
+	gvasHeader(&b)
+	fstring(&value, "/Fixture/Asset")
+	fstring(&value, "Subobject")
+	propertyTag(&b, "Reference", "SoftObjectProperty", uint32(value.Len()))
+	b.WriteByte(0)
+	b.Write(value.Bytes())
+	writeBoundaryInt(&b, "Level", 42)
+	fstring(&b, "None")
+
+	file, err := Read(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Warnings) != 1 || file.Warnings[0].PropertyType != "SoftObjectProperty" ||
+		boundaryPropertyValue(t, file.Properties, "Level") != 42 {
+		t.Fatalf("expected a warning and intact sibling, got %#v", file)
+	}
+}
+
+func TestReadLimitsPropertyNesting(t *testing.T) {
+	var properties bytes.Buffer
+	fstring(&properties, "None")
+	for range maxPropertyDepth {
+		inside := properties.Bytes()
+		properties = bytes.Buffer{}
+		propertyTag(&properties, "Nested", "StructProperty", uint32(len(inside)))
+		fstring(&properties, "StructProperty")
+		properties.Write(make([]byte, 16))
+		properties.WriteByte(0)
+		properties.Write(inside)
+		fstring(&properties, "None")
+	}
+	var b bytes.Buffer
+	gvasHeader(&b)
+	b.Write(properties.Bytes())
+	if _, err := Read(b.Bytes()); err == nil || !strings.Contains(err.Error(), "property nesting exceeds") {
+		t.Fatalf("expected a nesting limit error, got %v", err)
+	}
+}
+
+func TestReadSkipsSelectedWorldSections(t *testing.T) {
+	data := boundaryWorldFixture(1 << 20)
+	full, err := Read(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fullWorld := boundaryPropertyValue(t, full.Properties, "worldSaveData").(map[string]any)
+	if _, ok := fullWorld["FoliageGridSaveDataMap"]; !ok {
+		t.Fatal("default Read did not decode foliage")
+	}
+
+	filtered, err := ReadWithOptions(data, ReadOptions{SkipProperty: skipFixtureFoliage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := boundaryPropertyValue(t, filtered.Properties, "worldSaveData").(map[string]any)
+	if len(world) != 1 || boundaryPropertyValue(t, world, "Level") != 9 || len(filtered.Warnings) != 0 {
+		t.Fatalf("filter touched a sibling or emitted a warning: %#v", filtered)
+	}
+}
+
+func BenchmarkReadWorldSections(b *testing.B) {
+	data := boundaryWorldFixture(1 << 20)
+	for _, c := range []struct {
+		name    string
+		options ReadOptions
+	}{
+		{"full", ReadOptions{}},
+		{"filtered", ReadOptions{SkipProperty: skipFixtureFoliage}},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := ReadWithOptions(data, c.options); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func boundaryWorldFixture(byteCount int) []byte {
+	var world bytes.Buffer
+	propertyTag(&world, "FoliageGridSaveDataMap", "ArrayProperty", 4+uint32(byteCount))
+	fstring(&world, "ByteProperty")
+	world.WriteByte(0)
+	u32(&world, uint32(byteCount))
+	world.Write(make([]byte, byteCount))
+	writeBoundaryInt(&world, "Level", 9)
+	fstring(&world, "None")
+
+	var b bytes.Buffer
+	gvasHeader(&b)
+	propertyTag(&b, "worldSaveData", "StructProperty", uint32(world.Len()))
+	fstring(&b, "PalWorldSaveData")
+	b.Write(make([]byte, 16))
+	b.WriteByte(0)
+	b.Write(world.Bytes())
+	fstring(&b, "None")
+	return b.Bytes()
+}
+
+func skipFixtureFoliage(path string) bool {
+	return path == ".worldSaveData.FoliageGridSaveDataMap"
+}
+
+func writeBoundaryInt(b *bytes.Buffer, name string, value int32) {
+	propertyTag(b, name, "IntProperty", 4)
+	b.WriteByte(0)
+	i32(b, value)
+}
+
+func boundaryPropertyValue(t *testing.T, props map[string]any, name string) any {
+	t.Helper()
+	prop, ok := props[name].(map[string]any)
+	if !ok {
+		t.Fatalf("missing property %q in %#v", name, props)
+	}
+	return prop["value"]
 }

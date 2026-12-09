@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "source_path": "FixtureWorld",
+  "generated_at": "2000-01-01T00:00:00Z",
+  "duration_ms": 0,
+  "parser": "palpanel-sav-cli-go",
+  "warnings": [],
+  "players": [],
+  "guilds": [],
+  "bases": [],
+  "pals": [],
+  "containers": [],
+  "map_entities": [],
+  "snapshot": {
+    "fingerprint": "fixture-fingerprint",
+    "files": [
+      {
+        "path": "Level.sav",
+        "size": 581,
+        "mtime": 0
+      }
+    ]
+  },
+  "counts": {
+    "players": 0,
+    "guilds": 0,
+    "bases": 0,
+    "pals": 0,
+    "containers": 0,
+    "map_entities": 0
+  }
+}

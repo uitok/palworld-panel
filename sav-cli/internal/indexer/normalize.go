@@ -11,6 +11,7 @@ import (
 
 func Normalize(file *gvas.File, sourcePath string) Index {
 	index := EmptyIndex(sourcePath, ParserName)
+	appendGVASWarnings(&index, "Level.sav", file)
 
 	world, ok := asMap(getField(file.Properties, "worldSaveData"))
 	if !ok {
@@ -29,6 +30,12 @@ func Normalize(file *gvas.File, sourcePath string) Index {
 	normalizeMapObjects(&index, world)
 	index.Finalize()
 	return index
+}
+
+func appendGVASWarnings(index *Index, filename string, file *gvas.File) {
+	for _, warning := range file.Warnings {
+		index.Warnings = append(index.Warnings, filename+": "+warning.String())
+	}
 }
 
 func deduplicatePlayers(index *Index) {

@@ -258,25 +258,31 @@ func writeStructMapProperty(t *testing.T, body *bytes.Buffer, name string, key, 
 	t.Helper()
 	writeFString(t, body, name)
 	writeFString(t, body, "MapProperty")
+	sizeOffset := body.Len()
 	writeU64(t, body, 0)
 	writeFString(t, body, "StructProperty")
 	writeFString(t, body, "StructProperty")
 	body.WriteByte(0)
+	payloadOffset := body.Len()
 	writeU32(t, body, 0)
 	writeU32(t, body, 1)
 	key()
 	value()
+	binary.LittleEndian.PutUint32(body.Bytes()[sizeOffset:], uint32(body.Len()-payloadOffset))
 }
 
 func writeStructProperty(t *testing.T, body *bytes.Buffer, name, structType string, value func()) {
 	t.Helper()
 	writeFString(t, body, name)
 	writeFString(t, body, "StructProperty")
+	sizeOffset := body.Len()
 	writeU64(t, body, 0)
 	writeFString(t, body, structType)
 	body.Write(make([]byte, 16))
 	body.WriteByte(0)
+	payloadOffset := body.Len()
 	value()
+	binary.LittleEndian.PutUint32(body.Bytes()[sizeOffset:], uint32(body.Len()-payloadOffset))
 }
 
 func writeGUIDProperty(t *testing.T, body *bytes.Buffer, name, value string) {
