@@ -164,7 +164,7 @@ func TestCredentialValidation(t *testing.T) {
 	if _, err := HashPassword("short"); !errors.Is(err, ErrInvalidPassword) {
 		t.Fatalf("short password error = %v", err)
 	}
-	longPassword := strings.Repeat("长密码Abc123!", 9) // >72 bytes, <=128 bytes
+	longPassword := strings.Repeat("长密码Abc123!", 6) // 96 bytes (>72, <=128)
 	longHash, err := HashPassword(longPassword)
 	if err != nil {
 		t.Fatalf("long password (>72 bytes) failed: %v", err)
