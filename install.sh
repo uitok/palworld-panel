@@ -15,6 +15,7 @@ legacy_container_stopped=0
 legacy_container_was_running=0
 migration_completed=0
 temporary_dir=""
+migration_dropins=()
 
 fail() {
   printf 'PalPanel installer: %s\n' "$*" >&2
@@ -30,8 +31,8 @@ Downloads and installs the latest PalPanel Linux amd64 release.
 Options:
   --version TAG        install a specific release tag (default: latest)
   --listen HOST:PORT   panel listener (default: 127.0.0.1:8080)
-  --docker             grant the service account Docker socket access
-  --no-docker          do not grant Docker socket access
+  --docker             grant the service account Docker socket access (root-equivalent)
+  --no-docker          skip granting Docker socket access (default)
   --proxy URL          proxy for GitHub downloads (for example socks5h://127.0.0.1:10808)
   --repo OWNER/REPO    GitHub repository (default: uitok/palworld-panel)
   --migrate-container NAME
@@ -106,11 +107,6 @@ for command_name in curl sha256sum tar awk sed head mktemp seq sleep hostname gr
   command -v "$command_name" >/dev/null 2>&1 || fail "$command_name is required"
 done
 
-curl_headers=(-H 'Accept: application/vnd.github+json')
-if [[ -n "$github_token" ]]; then
-  curl_headers+=(-H "Authorization: Bearer $github_token")
-fi
-
 map_legacy_path() {
   local value="$1"
   local mounts_file="$2"
@@ -166,6 +162,12 @@ prepare_legacy_container_migration() {
   [[ -n "$data_source" && -d "$data_source" ]] || fail "could not find the legacy PalPanel data mount; mount its data directory on the host before migrating"
   data_source="$(cd -- "$data_source" && pwd -P)"
   [[ "$data_source" != "/" ]] || fail "refusing to use the host root as PalPanel data"
+  [[ "$data_source" != *[[:cntrl:]]* ]] || fail "legacy PalPanel data path contains a control character"
+  case "$data_source" in
+    /home|/root|/run/user|/tmp|/var/tmp)
+      fail "use a dedicated legacy data directory inside $data_source"
+      ;;
+  esac
 
   export PALPANEL_SYSTEM_DATA_DIR="$data_source"
   if [[ ! -f "$config_path" ]]; then
@@ -206,6 +208,62 @@ prepare_legacy_container_migration() {
   } >"$data_source/migrations/legacy-container.txt"
   printf 'Legacy container migration prepared: %s -> %s\n' "$migrate_container" "$data_source"
 }
+
+write_legacy_data_dropin() {
+  local unit="$1"
+  local data_dir="$2"
+  local systemd_dir="${PALPANEL_SYSTEMD_DIR:-/etc/systemd/system}"
+  local dropin_dir="$systemd_dir/$unit.d"
+  local dropin="$dropin_dir/20-legacy-data.conf"
+  local backup="$temporary_dir/legacy-dropin-${#migration_dropins[@]}"
+  local staged_dropin
+  local escaped_path
+  local bind_path
+  local hidden_by_sandbox=0
+  local protect_home=0
+  local bind_directive=BindReadOnlyPaths
+  local -a settings=('[Service]')
+  case "$data_dir" in
+    /home/*|/root/*|/run/user/*) hidden_by_sandbox=1; protect_home=1 ;;
+    /tmp/*|/var/tmp/*) hidden_by_sandbox=1 ;;
+  esac
+  if [[ "$unit" == palpanel.service ]]; then
+    bind_directive=BindPaths
+    # ReadWritePaths takes a list of quoted paths and expands systemd specifiers.
+    escaped_path="${data_dir//\\/\\\\}"
+    escaped_path="${escaped_path//\"/\\\"}"
+    escaped_path="${escaped_path//%/%%}"
+    settings+=("ReadWritePaths=\"$escaped_path\"")
+  elif (( ! hidden_by_sandbox )); then
+    return 0
+  fi
+  if (( protect_home )); then
+    settings+=('ProtectHome=tmpfs')
+  fi
+  if (( hidden_by_sandbox )); then
+    # BindPaths parses escaped source[:destination] and supports C-style escapes.
+    bind_path="${data_dir//\\/\\\\}"
+    bind_path="${bind_path//\"/\\x22}"
+    bind_path="${bind_path//:/\\x3a}"
+    bind_path="${bind_path//%/%%}"
+    settings+=("$bind_directive=\"$bind_path\"")
+  fi
+
+  [[ ! -L "$dropin_dir" ]] || fail "refusing a symbolic link for the systemd drop-in directory: $dropin_dir"
+  (umask 022; mkdir -p -- "$dropin_dir")
+  if [[ -L "$dropin" || -e "$dropin" ]]; then
+    [[ -L "$dropin" || -f "$dropin" ]] || fail "systemd drop-in is not a file: $dropin"
+    cp -a -- "$dropin" "$backup"
+  fi
+  staged_dropin="$(mktemp -- "$dropin_dir/.20-legacy-data.XXXXXX")"
+  if ! printf '%s\n' "${settings[@]}" >"$staged_dropin" ||
+    ! chmod 644 "$staged_dropin" || ! mv -Tf -- "$staged_dropin" "$dropin"; then
+    rm -f -- "$staged_dropin"
+    fail "could not write the legacy data systemd drop-in"
+  fi
+  migration_dropins+=("$dropin")
+}
+
 curl_proxy=()
 if [[ -n "$proxy_url" ]]; then
   # An explicit proxy must win over a broad NO_PROXY inherited from the shell.
@@ -216,17 +274,20 @@ resolve_latest_version() {
   local resolved=""
   local effective_url=""
   local response=""
-  if [[ -z "$proxy_url" ]] && command -v gh >/dev/null 2>&1; then
-    resolved="$(gh api "repos/$repo/releases/latest" --jq .tag_name 2>/dev/null || true)"
+  local api_token="$github_token"
+  if [[ -z "$api_token" && -z "$proxy_url" ]] && command -v gh >/dev/null 2>&1; then
+    api_token="$(gh auth token --hostname github.com 2>/dev/null || true)"
   fi
-  if [[ -z "$resolved" && -n "$github_token" ]]; then
-    response="$(curl --fail --silent --show-error --location --retry 3 "${curl_proxy[@]}" "${curl_headers[@]}" \
-      "https://api.github.com/repos/$repo/releases/latest")"
+  if [[ -n "$api_token" ]]; then
+    response="$(curl --disable --fail --silent --show-error --retry 3 --proto '=https' "${curl_proxy[@]}" \
+      -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $api_token" \
+      --url "https://api.github.com/repos/$repo/releases/latest" || true)"
     resolved="$(printf '%s\n' "$response" | sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
   fi
   if [[ -z "$resolved" ]]; then
-    effective_url="$(curl --fail --silent --show-error --location --retry 3 "${curl_proxy[@]}" -o /dev/null -w '%{url_effective}' \
-      "https://github.com/$repo/releases/latest")"
+    effective_url="$(curl --disable --fail --silent --show-error --location --retry 3 \
+      --proto '=https' --proto-redir '=https' "${curl_proxy[@]}" -o /dev/null -w '%{url_effective}' \
+      --url "https://github.com/$repo/releases/latest")"
     resolved="${effective_url##*/}"
   fi
   [[ "$resolved" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || fail "could not resolve the latest release tag"
@@ -244,6 +305,23 @@ cleanup() {
     if command -v systemctl >/dev/null 2>&1; then
       systemctl stop palpanel.service palpanel-sav-cli.service palpanel-palcalc.service >/dev/null 2>&1 || true
     fi
+  fi
+  if (( ! migration_completed && ${#migration_dropins[@]} )); then
+    local index dropin backup
+    for index in "${!migration_dropins[@]}"; do
+      dropin="${migration_dropins[$index]}"
+      backup="$temporary_dir/legacy-dropin-$index"
+      if [[ -L "$backup" || -e "$backup" ]]; then
+        mv -Tf -- "$backup" "$dropin" || printf 'Could not restore systemd drop-in: %s\n' "$dropin" >&2
+      else
+        rm -f -- "$dropin" || printf 'Could not remove systemd drop-in: %s\n' "$dropin" >&2
+      fi
+    done
+    if [[ "${PALPANEL_SKIP_SYSTEMD:-0}" != 1 ]] && command -v systemctl >/dev/null 2>&1; then
+      systemctl daemon-reload || true
+    fi
+  fi
+  if (( legacy_container_stopped && ! migration_completed && legacy_container_was_running )); then
     docker start "$migrate_container" >/dev/null 2>&1 || true
   fi
   [[ -z "$temporary_dir" ]] || rm -rf "$temporary_dir"
@@ -253,7 +331,9 @@ temporary_dir="$(mktemp -d)"
 
 archive_name="palpanel_${version}_linux_amd64.tar.gz"
 checksums_name="SHA256SUMS"
+custom_release=0
 if [[ -n "${PALPANEL_RELEASE_BASE_URL:-}" ]]; then
+  custom_release=1
   release_base_url="${PALPANEL_RELEASE_BASE_URL%/}"
 else
   release_base_url="https://github.com/$repo/releases/download/$version"
@@ -261,10 +341,26 @@ fi
 
 download_asset() {
   local name="$1"
+  local url="$release_base_url/$name"
+  local destination="$temporary_dir/$name"
+  local redirect_url
+  local allowed_protocols='=https'
+  local redirect_protocols='=https'
+  local -a options=(--fail --silent --show-error --retry 3 --connect-timeout 15 --globoff --disallow-username-in-url "${curl_proxy[@]}")
   printf 'Downloading %s\n' "$name"
-  curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 \
-    "${curl_proxy[@]}" \
-    "${curl_headers[@]}" "$release_base_url/$name" -o "$temporary_dir/$name"
+  if (( custom_release )); then
+    allowed_protocols='=http,https,file'
+    redirect_protocols='=http,https'
+  elif [[ -n "$github_token" ]]; then
+    # The generated github.com URL is the only authenticated asset request.
+    # Follow its redirects in a separate invocation with no credentials.
+    redirect_url="$(curl --disable "${options[@]}" --proto '=https' \
+      -H "Authorization: Bearer $github_token" --write-out '%{redirect_url}' --output "$destination" --url "$url")"
+    [[ -n "$redirect_url" ]] || return 0
+    url="$redirect_url"
+  fi
+  curl --disable "${options[@]}" --location --proto "$allowed_protocols" --proto-redir "$redirect_protocols" \
+    --output "$destination" --url "$url"
 }
 
 download_asset "$archive_name"
@@ -285,11 +381,7 @@ case "$docker_mode" in
   enabled) docker_access=1 ;;
   disabled) ;;
   auto)
-    if command -v docker >/dev/null 2>&1 && command -v getent >/dev/null 2>&1 \
-      && getent group docker >/dev/null 2>&1 \
-      && { [[ -S /var/run/docker.sock ]] || [[ -S /run/docker.sock ]]; }; then
-      docker_access=1
-    fi
+    printf 'Docker socket access was not granted. To grant root-equivalent access, rerun with --docker.\n' >&2
     ;;
 esac
 
@@ -297,11 +389,15 @@ etc_dir="${PALPANEL_ETC_DIR:-/etc/palpanel}"
 config_path="$etc_dir/palpanel.env"
 if [[ -n "$migrate_container" ]]; then
   prepare_legacy_container_migration "$config_path"
-  docker_access=1
   if (( legacy_container_was_running )); then
     printf 'Stopping legacy PalPanel container %s\n' "$migrate_container"
     docker stop "$migrate_container" >/dev/null
     legacy_container_stopped=1
+  fi
+  if [[ "$PALPANEL_SYSTEM_DATA_DIR" != /var/lib/palpanel ]]; then
+    for unit in palpanel.service palpanel-sav-cli.service palpanel-palcalc.service; do
+      write_legacy_data_dropin "$unit" "$PALPANEL_SYSTEM_DATA_DIR"
+    done
   fi
 fi
 install_args=(install)
@@ -312,7 +408,11 @@ if (( docker_access )) && [[ "${PALPANEL_TEST_MODE:-0}" != "1" ]]; then
   install_args+=(--docker)
 fi
 printf 'Installing PalPanel %s\n' "$version"
-"$package_dir/palpanelctl" "${install_args[@]}"
+if [[ -n "$migrate_container" ]]; then
+  PALPANEL_PRESERVE_DOCKER_MOUNTS=1 "$package_dir/palpanelctl" "${install_args[@]}"
+else
+  "$package_dir/palpanelctl" "${install_args[@]}"
+fi
 
 install_root="${PALPANEL_INSTALL_ROOT:-/opt/palpanel}"
 installed_ctl="$install_root/current/palpanelctl"
@@ -388,6 +488,9 @@ printf 'Panel URL: %s\n' "$panel_url"
 printf 'Open the panel URL to register the first administrator.\n'
 printf 'Status: sudo %s status\n' "$installed_ctl"
 printf 'Logs: sudo %s logs -f\n' "$installed_ctl"
+if [[ -f "$install_root/current/systemd/palpanel-updater.service" ]]; then
+  printf 'Self-update: sudo %s/palpanelctl self-update\n' "$install_root"
+fi
 if (( docker_access )); then
   printf 'Docker access: enabled (Docker group membership is root-equivalent).\n'
 fi

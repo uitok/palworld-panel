@@ -8,6 +8,9 @@ import time
 from typing import Any
 
 
+SIGNATURE_MAX_AGE_SECONDS = 60
+
+
 class MissingSharedSecret(RuntimeError):
     """Raised when signing or verifying without a configured shared secret.
 
@@ -49,7 +52,7 @@ def signed_headers(secret: str, panel_id: str, method: str, path: str, body: byt
     }
 
 
-def verify_headers(secret: str, method: str, path: str, headers: Any, body: bytes, max_age: int = 60) -> tuple[bool, str]:
+def verify_headers(secret: str, method: str, path: str, headers: Any, body: bytes, max_age: int = SIGNATURE_MAX_AGE_SECONDS) -> tuple[bool, str]:
     try:
         secret = _require_secret(secret)
     except MissingSharedSecret as exc:

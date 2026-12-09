@@ -4,6 +4,11 @@ umask 077
 
 script_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
 script_dir="$(cd -- "$(dirname -- "$script_path")" && pwd -P)"
+opt_root="${PALPANEL_INSTALL_ROOT:-/opt/palpanel}"
+if [[ "$script_path" -ef "$opt_root/palpanelctl" && "${1:-}" != self-update ]]; then
+  # Keep the update entry point available when current points at an older release.
+  exec "$opt_root/current/palpanelctl" "$@"
+fi
 if [[ -d "$script_dir/bin" ]]; then
   package_dir="$script_dir"
 else
@@ -14,7 +19,6 @@ backend_bin="$package_dir/bin/palpanel"
 sav_bin="$package_dir/bin/sav-cli"
 palcalc_bin="$package_dir/bin/palcalc-bridge"
 
-opt_root="${PALPANEL_INSTALL_ROOT:-/opt/palpanel}"
 etc_dir="${PALPANEL_ETC_DIR:-/etc/palpanel}"
 system_data_dir="${PALPANEL_SYSTEM_DATA_DIR:-/var/lib/palpanel}"
 systemd_dir="${PALPANEL_SYSTEMD_DIR:-/etc/systemd/system}"
@@ -22,10 +26,11 @@ bin_link="${PALPANEL_BIN_LINK:-/usr/local/bin/palpanelctl}"
 service_user="${PALPANEL_SERVICE_USER:-palpanel}"
 test_mode="${PALPANEL_TEST_MODE:-0}"
 
-portable_config="${PALPANEL_CONFIG:-$package_dir/config/palpanel.env}"
-portable_data="${PALPANEL_DATA_DIR:-$package_dir/data}"
-runtime_dir="${PALPANEL_RUNTIME_DIR:-$package_dir/run}"
-log_dir="${PALPANEL_LOG_DIR:-$package_dir/logs}"
+portable_root="${PALPANEL_PORTABLE_ROOT:-$package_dir}"
+portable_config="${PALPANEL_CONFIG:-$portable_root/config/palpanel.env}"
+portable_data="${PALPANEL_DATA_DIR:-$portable_root/data}"
+runtime_dir="${PALPANEL_RUNTIME_DIR:-$portable_root/run}"
+log_dir="${PALPANEL_LOG_DIR:-$portable_root/logs}"
 sidecar_port="${PALPANEL_SAVE_INDEXER_PORT:-8090}"
 palcalc_port="${PALPANEL_PALCALC_PORT:-8091}"
 max_log_bytes="${PALPANEL_MAX_LOG_BYTES:-10485760}"
@@ -138,10 +143,12 @@ rotate_log() {
 
 http_ready() {
   local url="$1"
+  local code
   if command -v curl >/dev/null 2>&1; then
-    curl --fail --silent --show-error --max-time 2 "$url" >/dev/null 2>&1
+    code="$(curl --disable --noproxy '*' --fail --silent --max-time 2 -o /dev/null -w '%{http_code}' "$url")" &&
+      [[ "$code" =~ ^2[0-9]{2}$ ]]
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -T 2 -O /dev/null "$url"
+    wget --no-proxy -q -T 2 -O /dev/null "$url"
   else
     fail "curl or wget is required for health checks"
   fi
@@ -180,15 +187,34 @@ require_unused_health_endpoint() {
 }
 
 backend_health_url() {
-  local listen="${PALPANEL_LISTEN_ADDR:-}"
+  local config="${1:-}"
+  local listen=""
+  if [[ -z "$config" ]]; then
+    config="$(config_path)"
+    if ! system_mode; then
+      listen="${PALPANEL_LISTEN_ADDR:-}"
+    fi
+  fi
   if [[ -z "$listen" ]]; then
-    listen="$(read_config_value PALPANEL_LISTEN_ADDR "$portable_config")"
+    listen="$(read_config_value PALPANEL_LISTEN_ADDR "$config")"
   fi
   [[ -n "$listen" ]] || listen="127.0.0.1:8080"
+  local host="${listen%:*}"
   local port="${listen##*:}"
-  port="${port//]/}"
-  [[ "$port" =~ ^[0-9]+$ ]] || port="8080"
-  printf 'http://127.0.0.1:%s/api/health\n' "$port"
+  if [[ "$listen" != *:* || ! "$port" =~ ^[0-9]+$ ]]; then
+    host="127.0.0.1"
+    port="8080"
+  fi
+  host="${host#\[}"
+  host="${host%\]}"
+  case "$host" in
+    ''|0.0.0.0) host="127.0.0.1" ;;
+    ::) host="::1" ;;
+  esac
+  if [[ "$host" == *:* ]]; then
+    host="[${host//%/%25}]"
+  fi
+  printf 'http://%s:%s/api/health\n' "$host" "$port"
 }
 
 supervisor_cleanup() {
@@ -319,6 +345,15 @@ portable_status() {
   pid_running "$runtime_dir/palcalc-bridge.pid" && palcalc_state="running"
   printf 'palpanel: %s\nsav-cli: %s\npalcalc-bridge: %s\n' "$backend_state" "$sav_state" "$palcalc_state"
   [[ "$backend_state" == "running" && "$sav_state" == "running" && "$palcalc_state" == "running" ]]
+}
+
+show_status() {
+  require_binary "$palcalc_bin"
+  if system_mode; then
+    systemctl status palpanel.service palpanel-sav-cli.service palpanel-palcalc.service --no-pager
+  else
+    portable_status
+  fi
 }
 
 show_logs() {
@@ -551,7 +586,8 @@ prepare_docker_mount() {
 configure_data_permissions() {
   local docker_access="$1"
   local config_path="$etc_dir/palpanel.env"
-  if (( ! docker_access )); then
+  if (( ! docker_access )) && [[ "${PALPANEL_PRESERVE_DOCKER_MOUNTS:-0}" != "1" &&
+    " $(id -nG "$service_user") " != *" docker "* ]]; then
     chown -R --no-dereference "$service_user:$service_user" "$system_data_dir"
     return
   fi
@@ -572,10 +608,10 @@ configure_data_permissions() {
   docker_bin="$(read_config_value PALPANEL_DOCKER_BIN "$config_path")"
   [[ -n "$docker_bin" ]] || docker_bin="docker"
 
-  if container_owner="$(docker_container_user "$docker_bin" "$docker_container")"; then
-    :
-  else
-    printf 'Docker container %s is not available or has no numeric user; preserving existing game mount ownership.\n' "$docker_container" >&2
+  if (( docker_access )); then
+    if ! container_owner="$(docker_container_user "$docker_bin" "$docker_container")"; then
+      printf 'Docker container %s is not available or has no numeric user; preserving existing game mount ownership.\n' "$docker_container" >&2
+    fi
   fi
 
   prepare_docker_mount "$server_dir" "$container_owner"
@@ -593,12 +629,37 @@ configure_data_permissions() {
   done
   find_args+=( -exec chown --no-dereference "$service_user:$service_user" {} + )
   find "${find_args[@]}"
+  # SQLite creates journal files next to the database in the data directory.
+  chown "$service_user:$service_user" "$system_data_dir"
+}
+
+restart_system_services() {
+  systemctl restart palpanel-sav-cli.service palpanel-palcalc.service palpanel.service
+}
+
+lock_release_tree() {
+  local root="${1:-$opt_root}"
+  command -v flock >/dev/null 2>&1 || fail "flock is required to manage installed releases"
+  exec {release_lock_fd}>"$root/.release.lock"
+  flock -n "$release_lock_fd" || fail "another release operation is running"
+  # The descriptor stays open until palpanelctl exits.
+}
+
+systemd_path_replacement() {
+  local path="$1"
+  [[ "$path" != *$'\n'* && "$path" != *$'\r'* ]] || fail "systemd paths cannot contain line breaks"
+  # EnvironmentFile consumes a literal path. Other settings tokenize quoted words.
+  if [[ "${2:-}" != literal ]]; then
+    path="$(printf '%s\n' "$path" | sed 's/[\\"]/\\&/g')"
+  fi
+  printf '%s\n' "${path//%/%%}" | sed 's/[\\&|]/\\&/g'
 }
 
 install_system() {
   require_root
   require_binary "$backend_bin"
   require_binary "$sav_bin"
+  require_binary "$palcalc_bin"
   local docker_access=0
   local listen_addr=""
   while [[ $# -gt 0 ]]; do
@@ -618,10 +679,12 @@ install_system() {
     validate_listen_addr "$listen_addr"
   fi
   local version
-  version="$($backend_bin --version | awk 'NR == 1 { print $2 }')"
+  version="$("$backend_bin" --version | awk 'NR == 1 { print $2 }')"
   [[ "$version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || fail "invalid build version: $version"
   local version_dir="$opt_root/$version"
   local staging="$opt_root/.${version}.tmp.$BASHPID"
+  mkdir -p -- "$opt_root"
+  lock_release_tree
   rm -rf "$staging"
   local docker_config_dir="$system_data_dir/docker-client"
   mkdir -p "$staging" "$etc_dir" "$system_data_dir" "$systemd_dir"
@@ -652,10 +715,12 @@ install_system() {
   rm -f "$opt_root/.current.new"
   ln -s "$version_dir" "$opt_root/.current.new"
   mv -Tf "$opt_root/.current.new" "$opt_root/current"
+  install -m 755 -- "$version_dir/palpanelctl" "$opt_root/.controller.tmp.$BASHPID"
+  mv -Tf -- "$opt_root/.controller.tmp.$BASHPID" "$opt_root/palpanelctl"
 
   if [[ "$test_mode" != "1" ]]; then
     mkdir -p "$(dirname -- "$bin_link")"
-    ln -sfn "$opt_root/current/palpanelctl" "$bin_link"
+    ln -sfn "$opt_root/palpanelctl" "$bin_link"
   fi
 
   if [[ "$test_mode" != "1" ]]; then
@@ -685,29 +750,285 @@ install_system() {
     configure_data_permissions "$docker_access"
   fi
 
-  sed -e "s|/opt/palpanel|$opt_root|g" -e "s|/etc/palpanel|$etc_dir|g" -e "s|/var/lib/palpanel|$system_data_dir|g" \
-    -e "s|User=palpanel|User=$service_user|g" -e "s|Group=palpanel|Group=$service_user|g" \
-    "$version_dir/systemd/palpanel.service" >"$systemd_dir/palpanel.service"
-  sed -e "s|/opt/palpanel|$opt_root|g" -e "s|/var/lib/palpanel|$system_data_dir|g" \
-    -e "s|User=palpanel|User=$service_user|g" -e "s|Group=palpanel|Group=$service_user|g" \
-    "$version_dir/systemd/palpanel-sav-cli.service" >"$systemd_dir/palpanel-sav-cli.service"
-  sed -e "s|/opt/palpanel|$opt_root|g" -e "s|/var/lib/palpanel|$system_data_dir|g" \
-    -e "s|User=palpanel|User=$service_user|g" -e "s|Group=palpanel|Group=$service_user|g" \
-    "$version_dir/systemd/palpanel-palcalc.service" >"$systemd_dir/palpanel-palcalc.service"
-  chmod 644 "$systemd_dir/palpanel.service" "$systemd_dir/palpanel-sav-cli.service" "$systemd_dir/palpanel-palcalc.service"
+  local unit_opt_root unit_etc_dir unit_env_file_dir unit_data_dir unit
+  local -a quote_paths=()
+  unit_opt_root="$(systemd_path_replacement "$opt_root")"
+  unit_etc_dir="$(systemd_path_replacement "$etc_dir")"
+  unit_env_file_dir="$(systemd_path_replacement "$etc_dir" literal)"
+  unit_data_dir="$(systemd_path_replacement "$system_data_dir")"
+  if [[ "$opt_root$etc_dir$system_data_dir" =~ [^a-zA-Z0-9._/+:@-] ]]; then
+    quote_paths=(
+      -e 's|^Environment=\(.*=/var/lib/palpanel.*\)$|Environment="\1"|'
+      -e 's|^Environment=\(.*=/opt/palpanel.*\)$|Environment="\1"|'
+      -e 's|^Environment=\(.*=/etc/palpanel.*\)$|Environment="\1"|'
+      -e 's|^\(ReadOnlyPaths\|ReadWritePaths\)=\(.*\)$|\1="\2"|'
+      -e 's|^ExecStart=\([^ ]*\)|ExecStart="\1"|'
+      -e 's| --config \([^ ]*\)$| --config "\1"|'
+    )
+  fi
+  for unit in palpanel palpanel-sav-cli palpanel-palcalc palpanel-updater; do
+    if [[ "$unit" == palpanel-updater && ! -f "$version_dir/systemd/$unit.service" ]]; then
+      continue
+    fi
+    sed "${quote_paths[@]}" -e "s|/opt/palpanel|$unit_opt_root|g" \
+      -e "/^EnvironmentFile=/s|/etc/palpanel|$unit_env_file_dir|g" \
+      -e "/^EnvironmentFile=/!s|/etc/palpanel|$unit_etc_dir|g" \
+      -e "s|/var/lib/palpanel|$unit_data_dir|g" \
+      -e "s|^User=palpanel$|User=$service_user|" -e "s|^Group=palpanel$|Group=$service_user|" \
+      "$version_dir/systemd/$unit.service" >"$systemd_dir/$unit.service"
+    chmod 644 "$systemd_dir/$unit.service"
+  done
   if service_control_enabled; then
     systemctl daemon-reload
     systemctl enable palpanel-sav-cli.service palpanel-palcalc.service palpanel.service
-    systemctl restart palpanel-sav-cli.service palpanel-palcalc.service palpanel.service
+    restart_system_services
   fi
   printf 'installed PalPanel %s in %s\n' "$version" "$version_dir"
 }
+
+valid_release_tag() {
+  [[ ${#1} -le 100 && "$1" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+}
+
+valid_release_dir() {
+  local path="$1"
+  [[ -d "$path" ]] || return 1
+  if [[ "$update_mode" == portable ]]; then
+    [[ "$path" == "$release_root" ]] && return 0
+    [[ "$path" == "$release_root/releases/${path##*/}" ]] || return 1
+  else
+    [[ "$path" == "$release_root/${path##*/}" || "$path" == "$release_root/releases/${path##*/}" ]] || return 1
+  fi
+  valid_release_tag "${path##*/}"
+}
+
+atomic_release_link() {
+  local target="$1" link="$2"
+  rm -f -- "$update_tmp/link" && ln -s -- "$target" "$update_tmp/link" && mv -Tf -- "$update_tmp/link" "$link"
+}
+
+release_curl() {
+  curl --disable --fail --silent --show-error --location --max-redirs 5 --retry 3 \
+    --connect-timeout 15 --max-time 600 --proto '=https' --proto-redir '=https' --globoff "$@"
+}
+
+stage_release() {
+  local tag="$1" base_url="$2"
+  local package="palpanel_${tag}_linux_amd64"
+  local target="$release_root/releases/$tag"
+  local downloads="$update_tmp/downloads"
+  local archive="$downloads/$package.tar.gz"
+  local manifest="$downloads/checksums.txt"
+  local http_code expected actual member
+  mkdir -- "$downloads"
+  release_curl --url "$base_url/$package.tar.gz" --output "$archive" || fail "could not download $package.tar.gz"
+  if ! http_code="$(release_curl --url "$base_url/checksums.txt" --output "$manifest" --write-out '%{http_code}')"; then
+    # Existing GitHub releases publish this manifest as SHA256SUMS.
+    [[ "$http_code" == 404 ]] || fail "could not download checksums.txt"
+    release_curl --url "$base_url/SHA256SUMS" --output "$manifest" || fail "could not download SHA256SUMS"
+  fi
+  expected="$(awk -v name="$package.tar.gz" '$2 == name || $2 == "*" name { print $1 }' "$manifest")"
+  [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] || fail "release checksum for $package.tar.gz is missing or invalid"
+  actual="$(sha256sum <"$archive")"
+  actual="${actual%% *}"
+  [[ "$actual" == "${expected,,}" ]] || fail "checksum verification failed for $package.tar.gz"
+
+  [[ ! -L "$release_root/releases" ]] || fail "release directory must not be a symbolic link"
+  mkdir -p -- "$release_root/releases"
+  chmod 755 "$release_root/releases"
+  if [[ -e "$target" || -L "$target" ]]; then
+    [[ -d "$target" && ! -L "$target" && -f "$target/.palpanel-archive-sha256" &&
+      "$(<"$target/.palpanel-archive-sha256")" == "$actual" ]] || fail "release directory already exists with different contents: $target"
+  else
+    release_stage="$(mktemp -d "$release_root/releases/.stage.XXXXXXXX")"
+    # Release archives contain only regular files and directories under one named root.
+    LC_ALL=C tar --quoting-style=escape -tzf "$archive" >"$downloads/members" || fail "could not list $package.tar.gz"
+    while IFS= read -r member; do
+      [[ "$member" == "$package" || "$member" == "$package/"* ]] || fail "unexpected archive member: $member"
+      case "/$member/" in
+        */../*|*/./*|*\\*) fail "invalid archive member: $member" ;;
+      esac
+    done <"$downloads/members"
+    LC_ALL=C tar --quoting-style=escape -tvzf "$archive" |
+      awk 'substr($0, 1, 1) !~ /^[-d]$/ { invalid = 1 } END { exit invalid }' || fail "release archive contains unsupported entries"
+    (umask 022; tar --no-same-owner --no-same-permissions -xzf "$archive" -C "$release_stage") || fail "could not extract $package.tar.gz"
+    for member in palpanelctl bin/palpanel bin/sav-cli bin/palcalc-bridge; do
+      [[ -f "$release_stage/$package/$member" ]] || fail "release archive lacks $member"
+      require_binary "$release_stage/$package/$member"
+    done
+    chmod -R u-s,g-s -- "$release_stage/$package"
+    printf '%s\n' "$actual" >"$release_stage/$package/.palpanel-archive-sha256"
+    chmod 755 "$release_stage/$package"
+    mv -T -- "$release_stage/$package" "$target"
+  fi
+}
+
+restart_update_services() {
+  if [[ "$update_mode" == system ]]; then
+    restart_system_services
+  else
+    (
+      # The portable supervisor must not inherit our update lock.
+      exec {release_lock_fd}>&-
+      export PALPANEL_PORTABLE_ROOT="$release_root" PALPANEL_CONFIG="$portable_config" PALPANEL_DATA_DIR="$portable_data"
+      export PALPANEL_RUNTIME_DIR="$runtime_dir" PALPANEL_LOG_DIR="$log_dir"
+      "$release_root/current/palpanelctl" restart
+    )
+  fi
+}
+
+wait_for_update_health() {
+  local url attempt
+  if [[ "$update_mode" == system ]]; then
+    url="$(backend_health_url "$etc_dir/palpanel.env")" || return 1
+  else
+    url="$(backend_health_url)" || return 1
+  fi
+  for ((attempt = 1; attempt <= 60; attempt++)); do
+    if http_ready "$url"; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
+cleanup_self_update() {
+  local status="$1"
+  trap '' INT TERM HUP
+  if [[ -n "$revert_to" ]]; then
+    if [[ -L "$release_root/current" && "$(readlink -f -- "$release_root/current")" != "$revert_to" ]]; then
+      if atomic_release_link "$revert_to" "$release_root/current"; then
+        if restart_update_services && wait_for_update_health; then
+          printf 'PalPanel rolled back to %s and is healthy\n' "${revert_to##*/}" >&2
+        else
+          printf 'PalPanel link rolled back to %s, but services did not recover\n' "${revert_to##*/}" >&2
+        fi
+      else
+        printf 'Could not restore previous PalPanel link to %s\n' "$revert_to" >&2
+        # Retain previous pointing at the known-good release for manual recovery.
+        revert_to=""
+        status=1
+      fi
+    fi
+    if [[ -n "$revert_to" ]]; then
+      if [[ -n "$old_previous" ]]; then
+        atomic_release_link "$old_previous" "$release_root/previous" || status=1
+      else
+        rm -f -- "$release_root/previous" || status=1
+      fi
+    fi
+  fi
+  [[ -z "$release_stage" ]] || rm -rf -- "$release_stage" || status=1
+  rm -rf -- "$update_tmp" || status=1
+  exit "$status"
+}
+
+self_update() (
+  local_version=""
+  mirror=""
+  rollback=0
+  while (( $# )); do
+    case "$1" in
+      --version|--mirror)
+        [[ $# -ge 2 && -n "$2" ]] || fail "$1 requires a value"
+        if [[ "$1" == --version ]]; then local_version="$2"; else mirror="$2"; fi
+        shift ;;
+      --rollback) rollback=1 ;;
+      *) fail "unknown self-update option: $1" ;;
+    esac
+    shift
+  done
+  if (( rollback )); then
+    [[ -z "$local_version" && -z "$mirror" ]] || fail "--rollback cannot be combined with --version or --mirror"
+  fi
+  if [[ -n "$local_version" ]]; then
+    valid_release_tag "$local_version" || fail "invalid release tag: $local_version"
+  fi
+  if [[ -n "$mirror" ]]; then
+    [[ "$mirror" =~ ^https://[^/@?#[:space:]]+(/[^?#[:space:]]*)?$ ]] || fail "--mirror requires an HTTPS release base URL"
+  fi
+  if system_mode || [[ "$script_path" -ef "$opt_root/palpanelctl" ]]; then
+    update_mode=system
+    require_root
+    service_control_enabled || fail "self-update requires systemd service control for this installation"
+    command -v systemctl >/dev/null 2>&1 || fail "systemctl is required for self-update"
+    release_root="$(readlink -f -- "$opt_root")"
+  else
+    update_mode=portable
+    require_binary "$backend_bin"
+    [[ -f "$portable_config" ]] || fail "initialize the portable configuration before updating"
+    release_root="$(cd -- "$portable_root" && pwd -P)"
+  fi
+  lock_release_tree "$release_root"
+  if [[ -L "$release_root/current" ]]; then
+    active="$(readlink -f -- "$release_root/current")"
+  elif [[ "$update_mode" == portable && ! -e "$release_root/current" ]]; then
+    active="$release_root"
+  else
+    fail "self-update requires a PalPanel current link"
+  fi
+  valid_release_dir "$active" || fail "invalid active release: $active"
+  old_previous=""
+  if [[ -L "$release_root/previous" ]]; then
+    old_previous="$(readlink -f -- "$release_root/previous")"
+    valid_release_dir "$old_previous" || fail "invalid previous release: $old_previous"
+  elif [[ -e "$release_root/previous" ]]; then
+    fail "previous release path is not a symbolic link"
+  fi
+
+  update_tmp="$(mktemp -d "$release_root/.update.XXXXXXXX")"
+  release_stage=""
+  revert_to=""
+  trap 'cleanup_self_update "$?"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  if (( rollback )); then
+    [[ -n "$old_previous" && "$old_previous" != "$active" ]] || fail "no previous release is available"
+    destination="$old_previous"
+  else
+    command -v curl >/dev/null 2>&1 || fail "curl is required for self-update"
+    repo="${PALPANEL_REPO:-uitok/palworld-panel}"
+    [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "invalid GitHub repository: $repo"
+    if [[ -z "$local_version" ]]; then
+      effective="$(release_curl -o /dev/null -w '%{url_effective}' --url "https://github.com/$repo/releases/latest")" || fail "could not resolve the latest release tag"
+      local_version="${effective##*/}"
+      valid_release_tag "$local_version" || fail "could not resolve the latest release tag"
+    fi
+    if [[ "$active" != "$release_root" && "${active##*/}" == "$local_version" ]]; then
+      printf 'PalPanel %s is already active\n' "$local_version"
+      exit 0
+    fi
+    base_url="https://github.com/$repo/releases/download/$local_version"
+    if [[ -n "$mirror" ]]; then
+      base_url="${mirror%/}/$local_version"
+    fi
+    stage_release "$local_version" "$base_url"
+    destination="$release_root/releases/$local_version"
+  fi
+
+  for executable in palpanelctl bin/palpanel bin/sav-cli bin/palcalc-bridge; do
+    require_binary "$destination/$executable"
+  done
+  revert_to="$active"
+  atomic_release_link "$active" "$release_root/previous" || fail "could not save previous release"
+  atomic_release_link "$destination" "$release_root/current" || fail "could not activate release ${destination##*/}"
+  if ! restart_update_services || ! wait_for_update_health; then
+    fail "PalPanel ${destination##*/} did not become healthy"
+  fi
+  revert_to=""
+  printf 'PalPanel %s is active and healthy\n' "${destination##*/}"
+)
 
 uninstall_system() {
   require_root
   local purge=0
   [[ "${1:-}" == "--purge" ]] && purge=1 && shift
   [[ $# -eq 0 ]] || fail "unknown uninstall option: $1"
+  if [[ -d "$opt_root" ]]; then
+    lock_release_tree
+  fi
   if service_control_enabled; then
     systemctl disable --now palpanel.service palpanel-sav-cli.service palpanel-palcalc.service 2>/dev/null || true
   fi
@@ -718,7 +1039,8 @@ uninstall_system() {
       rm -f "$bin_link"
     fi
   fi
-  rm -f "$systemd_dir/palpanel.service" "$systemd_dir/palpanel-sav-cli.service" "$systemd_dir/palpanel-palcalc.service"
+  rm -f "$systemd_dir/palpanel.service" "$systemd_dir/palpanel-sav-cli.service" \
+    "$systemd_dir/palpanel-palcalc.service" "$systemd_dir/palpanel-updater.service"
   if service_control_enabled; then
     systemctl daemon-reload
   fi
@@ -741,21 +1063,30 @@ Usage: palpanelctl COMMAND [OPTIONS]
 Commands:
   init                 create a secure portable configuration
   run                  run portable PalPanel in the foreground
-  start                start both managed processes
-  stop                 stop both managed processes
-  restart              restart both managed processes
+  start                start all managed processes
+  stop                 stop all managed processes
+  restart              restart all managed processes
   status               show process or systemd status
   logs [-f]            show or follow bounded logs
   config [edit]        print or edit the active config path
   steam-login ACCOUNT  securely create/refresh the Linux SteamCMD login cache
   install [--docker] [--listen HOST:PORT]
                        install under /opt and enable systemd services
+  self-update [--version TAG] [--mirror HTTPS_URL] [--rollback]
+                       update or restore a systemd or portable release
   uninstall [--purge]  remove programs; preserve config/data unless purged
 EOF
 }
 
 command="${1:-}"
 [[ $# -gt 0 ]] && shift
+if [[ "$command" != self-update && -L "$portable_root/current" ]] && ! system_mode; then
+  active_portable="$(readlink -f -- "$portable_root/current")"
+  if [[ "$active_portable" != "$package_dir" ]]; then
+    [[ "$active_portable" == "$portable_root" || "$active_portable" == "$portable_root/releases/"* ]] || fail "invalid portable current link"
+    PALPANEL_PORTABLE_ROOT="$portable_root" exec "$active_portable/palpanelctl" "$command" "$@"
+  fi
+fi
 case "$command" in
   __supervise) supervise "$@" ;;
   init)
@@ -779,15 +1110,14 @@ case "$command" in
     if system_mode; then systemctl stop palpanel.service palpanel-sav-cli.service palpanel-palcalc.service; else portable_stop; fi
     ;;
   restart)
-    if system_mode; then systemctl restart palpanel-sav-cli.service palpanel-palcalc.service palpanel.service; else portable_stop && portable_start; fi
+    if system_mode; then restart_system_services; else portable_stop && portable_start; fi
     ;;
-  status)
-    if system_mode; then systemctl status palpanel.service palpanel-sav-cli.service palpanel-palcalc.service --no-pager; else portable_status; fi
-    ;;
+  status) show_status ;;
   logs) show_logs "$@" ;;
   config) show_config "$@" ;;
   steam-login) steam_login "$@" ;;
   install) install_system "$@" ;;
+  self-update) self_update "$@" ;;
   uninstall) uninstall_system "$@" ;;
   -h|--help|help) usage ;;
   *) usage >&2; exit 64 ;;

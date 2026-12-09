@@ -96,6 +96,7 @@ copy_common_files() {
   cp "$root_dir/scripts/systemd/palpanel.service" "$package_dir/systemd/palpanel.service"
   cp "$root_dir/scripts/systemd/palpanel-sav-cli.service" "$package_dir/systemd/palpanel-sav-cli.service"
   cp "$root_dir/scripts/systemd/palpanel-palcalc.service" "$package_dir/systemd/palpanel-palcalc.service"
+  cp "$root_dir/scripts/systemd/palpanel-updater.service" "$package_dir/systemd/palpanel-updater.service"
   cp "$root_dir/LICENSE" "$package_dir/LICENSE"
   cp "$root_dir/THIRD_PARTY_LICENSES.txt" "$package_dir/THIRD_PARTY_LICENSES.txt"
   cp "$root_dir/sav-cli/LICENSE" "$package_dir/licenses/sav-cli-LICENSE.txt"

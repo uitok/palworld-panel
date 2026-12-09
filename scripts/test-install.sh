@@ -40,7 +40,18 @@ cp "$ctl" "$portable_test/palpanelctl"
 cat >"$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+noproxy=0
+for arg in "$@"; do
+  if [[ "$arg" == --noproxy ]]; then
+    noproxy=1
+  elif (( noproxy == 1 )); then
+    [[ "$arg" == '*' ]] || exit 1
+    noproxy=2
+  fi
+done
+[[ "$noproxy" == 2 ]] || exit 1
 if [[ "${PALPANEL_FAKE_PREEXISTING_HEALTH:-0}" == "1" ]]; then
+  printf '200'
   exit 0
 fi
 events="${PALPANEL_FAKE_EVENTS:-}"
@@ -52,6 +63,7 @@ case "$url" in
   *:18080/api/health) grep -qx 'backend-start' "$events" ;;
   *) exit 1 ;;
 esac
+printf '200'
 EOF
 cat >"$portable_test/bin/palpanel" <<'EOF'
 #!/usr/bin/env bash
@@ -206,6 +218,11 @@ grep -qx 'PartOf=palpanel.service' "$PALPANEL_SYSTEMD_DIR/palpanel-sav-cli.servi
 grep -qx 'Restart=always' "$PALPANEL_SYSTEMD_DIR/palpanel-sav-cli.service"
 grep -qx 'PartOf=palpanel.service' "$PALPANEL_SYSTEMD_DIR/palpanel-palcalc.service"
 grep -qx 'Restart=always' "$PALPANEL_SYSTEMD_DIR/palpanel-palcalc.service"
+[[ -x "$PALPANEL_INSTALL_ROOT/palpanelctl" ]]
+updater_unit="$PALPANEL_SYSTEMD_DIR/palpanel-updater.service"
+grep -Fxq "ExecStart=$PALPANEL_INSTALL_ROOT/palpanelctl self-update" "$updater_unit"
+grep -Fxq "Environment=PALPANEL_INSTALL_ROOT=$PALPANEL_INSTALL_ROOT" "$updater_unit"
+grep -Fxq "Environment=PALPANEL_ETC_DIR=$PALPANEL_ETC_DIR" "$updater_unit"
 grep -Fxq 'enable palpanel-sav-cli.service palpanel-palcalc.service palpanel.service' "$systemctl_log"
 grep -Fxq 'restart palpanel-sav-cli.service palpanel-palcalc.service palpanel.service' "$systemctl_log"
 "$installed_dir/palpanelctl" start
@@ -257,3 +274,4 @@ fi
 "$ctl" uninstall --purge >/dev/null
 [[ ! -e "$PALPANEL_INSTALL_ROOT" && ! -e "$PALPANEL_ETC_DIR" && ! -e "$PALPANEL_SYSTEM_DATA_DIR" ]]
 printf 'install, upgrade, uninstall, and purge verification passed\n'
+bash "$(dirname -- "${BASH_SOURCE[0]}")/test-self-update.sh"
