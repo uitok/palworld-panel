@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Braces,
@@ -26,7 +26,10 @@ import type {
   ModItem,
 } from '../../types';
 import { useI18n, type TranslationKey } from '../../i18n';
-import PalZonesEditorWorkspace from './palzones/PalZonesEditorWorkspace';
+import { formatBytes } from '../../utils/format';
+import { useDialogs } from '../ui/useDialogs';
+
+const PalZonesEditorWorkspace = lazy(() => import('./palzones/PalZonesEditorWorkspace'));
 
 interface Props {
   mods: ModItem[];
@@ -49,6 +52,7 @@ const adapterTranslations: Record<string, { name: TranslationKey; description: T
 
 export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWrite, canReloadPalDefender }) => {
   const { locale, t } = useI18n();
+  const { confirm } = useDialogs();
   const [adapters, setAdapters] = useState<ModConfigurationAdapter[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [files, setFiles] = useState<ModConfigFile[]>([]);
@@ -204,7 +208,7 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
   const saveContent = async (nextContent: string) => {
     if (!selection || !document || !canWrite) return;
     const executable = document.file.executable;
-    if (executable && !window.confirm(t('modConfig.luaConfirm'))) return;
+    if (executable && !await confirm({ message: t('modConfig.luaConfirm') })) return;
     setSaving(true);
     setError(null);
     try {
@@ -226,7 +230,7 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
   };
 
   const restore = async (backup: ModConfigBackup) => {
-    if (!selection || !document || !canWrite || !window.confirm(t('modConfig.restoreConfirm'))) return;
+    if (!selection || !document || !canWrite || !await confirm({ message: t('modConfig.restoreConfirm') })) return;
     setSaving(true);
     setError(null);
     try {
@@ -341,7 +345,9 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
           )}
           {!loading && selection && files.length === 0 && selectedAdapter?.id !== 'palzones' && <EmptyConfig name={selection.name} />}
           {!loading && document && selection?.kind === 'adapter' && selection.id === 'palzones' && (
-            <PalZonesEditorWorkspace document={document} canWrite={canWrite} saving={saving} onSave={saveContent} />
+            <Suspense fallback={<p role="status">{t('modConfig.reading')}</p>}>
+              <PalZonesEditorWorkspace document={document} canWrite={canWrite} saving={saving} onSave={saveContent} />
+            </Suspense>
           )}
           {!loading && document && !(selection?.kind === 'adapter' && selection.id === 'palzones') && (
             <div className="space-y-5">
@@ -393,7 +399,7 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
                 {backups.length === 0 ? <p className="text-xs text-slate-400">{t('modConfig.firstBackup')}</p> : (
                   <div className="space-y-2">{backups.slice(0, 12).map((backup) => (
                     <div key={backup.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5">
-                      <div><p className="text-[11px] font-bold text-slate-700">{new Date(backup.created_at).toLocaleString(locale)}</p><p className="mt-0.5 font-mono text-[9px] text-slate-400">{backup.revision.slice(0, 12)} · {formatBytes(backup.size)}</p></div>
+                      <div><p className="text-[11px] font-bold text-slate-700">{new Date(backup.created_at).toLocaleString(locale)}</p><p className="mt-0.5 font-mono text-[9px] text-slate-400">{backup.revision.slice(0, 12)} · {formatBytes(backup.size, { binary: true, maxUnit: 'KiB' })}</p></div>
                       <button type="button" disabled={!canWrite || saving} onClick={() => restore(backup)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 disabled:opacity-40"><RotateCcw size={12} />{t('modConfig.restore')}</button>
                     </div>
                   ))}</div>
@@ -510,7 +516,6 @@ const updateStructuredContent = (content: string, format: string, path: string, 
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const formatBytes = (value: number) => value < 1024 ? `${value} B` : `${(value / 1024).toFixed(1)} KiB`;
 
 const palDefenderBalancedPreset = {
   version: '1.0.0',

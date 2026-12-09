@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, LoaderCircle, Play, ShieldCheck, Users, X } from 'lucide-react';
 import { getErrorMessage } from '../../api/client';
 import { saveSourcesApi, type SaveMigrationPlayer, type SaveMigrationPreview } from '../../api/saveSources';
 import type { SaveSource } from '../../types';
+import { ConfirmationPhraseInput } from '../ui/ConfirmDialog';
 
 interface MappingDraft {
   player: SaveMigrationPlayer;
@@ -10,6 +11,7 @@ interface MappingDraft {
 }
 
 export const SaveMigrationWizard: React.FC<{ sources: SaveSource[]; activeSourceID?: string; onClose: () => void }> = ({ sources, activeSourceID, onClose }) => {
+  const manualModeGroup = useId();
   const migrationSources = sources.filter((source) => source.kind === 'import' || source.kind === 'server');
   const [sourceID, setSourceID] = useState(activeSourceID || migrationSources[0]?.id || '');
   const [players, setPlayers] = useState<SaveMigrationPlayer[]>([]);
@@ -123,13 +125,12 @@ export const SaveMigrationWizard: React.FC<{ sources: SaveSource[]; activeSource
           <div className={`rounded-lg border p-3 ${preview.requires_manual_confirmation ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
             <strong className="flex items-center gap-2 text-xs text-slate-800">{preview.requires_manual_confirmation ? <AlertTriangle size={15} className="text-amber-700" /> : <CheckCircle2 size={15} className="text-emerald-700" />}{preview.requires_manual_confirmation ? '无法自动证明目标 UID 模式' : `已确认 ${preview.target_mode === 'steam' ? 'Steam' : 'NoSteam'} UID 模式`}</strong>
             <p className="mt-2 text-[11px] font-semibold leading-5 text-slate-600">{preview.requires_manual_confirmation ? '当前服务器索引没有足够的 SteamID/PlayerUID 对照。请根据实际认证运行方式手动选择，并输入固定确认短语。' : `服务器索引 ${preview.mode_matched}/${preview.mode_total} 条身份全部匹配。`}</p>
-            {preview.requires_manual_confirmation && <div className="mt-3 space-y-2">
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="radio" aria-label="手动选择 Steam UID" checked={manualMode === 'steam'} onChange={() => { setManualMode('steam'); setRiskConfirmation(''); }} />Steam UID</label>
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="radio" aria-label="手动选择 NoSteam UID" checked={manualMode === 'nosteam'} onChange={() => { setManualMode('nosteam'); setRiskConfirmation(''); }} />NoSteam UID</label>
-              <label className="block text-[11px] font-bold text-amber-900">高风险确认
-                <input aria-label="高风险确认" value={riskConfirmation} onChange={(event) => setRiskConfirmation(event.target.value)} className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 font-mono text-xs" placeholder={effectiveMode ? expectedRisk : '先选择 UID 模式'} />
-              </label>
-            </div>}
+            {preview.requires_manual_confirmation && <fieldset className="mt-3 space-y-2">
+              <legend className="sr-only">目标 UID 模式</legend>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="radio" name={manualModeGroup} value="steam" aria-label="手动选择 Steam UID" checked={manualMode === 'steam'} onChange={() => { setManualMode('steam'); setRiskConfirmation(''); }} />Steam UID</label>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="radio" name={manualModeGroup} value="nosteam" aria-label="手动选择 NoSteam UID" checked={manualMode === 'nosteam'} onChange={() => { setManualMode('nosteam'); setRiskConfirmation(''); }} />NoSteam UID</label>
+              <ConfirmationPhraseInput phrase={effectiveMode ? expectedRisk : '先选择 UID 模式'} value={riskConfirmation} onChange={setRiskConfirmation} label="高风险确认" disabled={!effectiveMode} />
+            </fieldset>}
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
             <strong className="text-xs text-slate-800">映射预览</strong>

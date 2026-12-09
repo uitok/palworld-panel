@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { settingsApi } from '../api/settings';
 import { serverApi } from '../api/server';
 import { ServerStoreProvider } from '../store/ServerStoreProvider';
+import { createQueryClient } from '../queryClient';
 import { Settings } from './Settings';
 
 const auxiliaryMocks = vi.hoisted(() => ({
@@ -63,9 +65,11 @@ vi.mock('../api/server', () => ({
 
 const renderSettings = () =>
   render(
-    <ServerStoreProvider>
-      <Settings />
-    </ServerStoreProvider>,
+    <QueryClientProvider client={createQueryClient()}>
+      <ServerStoreProvider>
+        <Settings />
+      </ServerStoreProvider>
+    </QueryClientProvider>,
   );
 
 describe('Settings page', () => {
@@ -350,6 +354,28 @@ describe('Settings page', () => {
 	fireEvent.click(screen.getByRole('button', { name: '修改密码并重新登录' }));
 
 	await waitFor(() => expect(auxiliaryMocks.changePassword).toHaveBeenCalledWith('strong-password-123', 'replacement-password-123'));
+  });
+
+  it('reconciles development key updates from a refreshed session', async () => {
+    const key = { id: 'key_1', name: '自动化凭证', prefix: 'ppk_example', created_at: '2026-07-14T00:00:00Z' };
+    auxiliaryMocks.listKeys.mockResolvedValueOnce([key]).mockResolvedValueOnce([
+      { ...key, revoked_at: '2026-07-15T00:00:00Z' },
+    ]);
+    auxiliaryMocks.authStatus.mockImplementation(async () => ({
+      initialized: true,
+      authenticated: true,
+      user: { name: 'admin', role: 'admin', permissions: ['read', 'config:write', 'ai:config', 'security:write'] },
+    }));
+    renderSettings();
+
+    expect(await screen.findByRole('button', { name: '撤销 自动化凭证' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('当前管理员密码'), { target: { value: 'strong-password-123' } });
+    fireEvent.change(screen.getByLabelText('新管理员密码'), { target: { value: 'replacement-password-123' } });
+    fireEvent.change(screen.getByLabelText('确认新管理员密码'), { target: { value: 'replacement-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: '修改密码并重新登录' }));
+
+    expect(await screen.findByText('ppk_example... · 已撤销')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '撤销 自动化凭证' })).not.toBeInTheDocument();
   });
 
   it('rejects mismatched password confirmation without calling the API', async () => {

@@ -10,11 +10,13 @@ import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { SaveIndexStatusBar } from '../components/ui/SaveIndexStatusBar';
 import { SaveDataTabs } from '../components/ui/SaveDataTabs';
+import { useDialogs } from '../components/ui/useDialogs';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 
 const pageSize = 50;
 
 export const Bases: React.FC = () => {
+  const { confirm } = useDialogs();
   const { refreshKey } = useServerStore();
   const queryClient = useQueryClient();
   const [searchText, setSearchText] = useState('');
@@ -79,11 +81,11 @@ export const Bases: React.FC = () => {
   const totalItems = summary?.total ?? bases.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
 
-  const cleanBase = (base: Base) => {
+  const cleanBase = async (base: Base) => {
     if (cleanMutation.isPending) return;
-    const confirmed = window.confirm(
-      `确认清理基地“${base.name}”吗？\n\n将通过 PalDefender 摧毁坐标附近的整个基地，并请求保存世界。此操作不可撤销。`,
-    );
+    const confirmed = await confirm({
+      message: `确认清理基地“${base.name}”吗？\n\n将通过 PalDefender 摧毁坐标附近的整个基地，并请求保存世界。此操作不可撤销。`,
+    });
     if (confirmed) cleanMutation.mutate(base);
   };
 
@@ -186,7 +188,7 @@ export const Bases: React.FC = () => {
                 base={base}
                 onCopy={() => copyCoords(base)}
                 onDetails={() => setSelectedBaseId(base.id)}
-                onClean={() => cleanBase(base)}
+                onClean={() => void cleanBase(base)}
               />
             )}
             renderRow={(base) => (
@@ -226,7 +228,7 @@ export const Bases: React.FC = () => {
                     <button type="button" onClick={() => setSelectedBaseId(base.id)} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-500 hover:bg-slate-50">
                       详情
                     </button>
-                    <button type="button" onClick={() => cleanBase(base)} className="rounded-lg border border-rose-200 px-3 py-2 text-[10px] font-bold text-rose-600 hover:bg-rose-50">
+                    <button type="button" onClick={() => void cleanBase(base)} className="rounded-lg border border-rose-200 px-3 py-2 text-[10px] font-bold text-rose-600 hover:bg-rose-50">
                       清理
                     </button>
                   </div>

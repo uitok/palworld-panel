@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, Bell, Clock, Cpu, Home, Play, RefreshCw, Square, Sword, Terminal, Trash2, Users, X, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, Bell, Clock, Cpu, Home, Play, RefreshCw, Square, Sword, Terminal, Trash2, Users, Zap } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -17,8 +17,11 @@ import { monitorApi } from '../api/monitor';
 import { serverApi } from '../api/server';
 import { tasksApi } from '../api/tasks';
 import { useServerStore } from '../store/useServerStore';
+import { ConfirmationPhraseInput } from '../components/ui/ConfirmDialog';
+import { Dialog } from '../components/ui/Dialog';
 import { StatCard } from '../components/ui/StatCard';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { useDialogs } from '../components/ui/useDialogs';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import type { Job } from '../types';
 import { bytesToGiB, chartTooltipFormatter, formatCPUPercent, toMonitorChartPoints } from '../utils/monitor';
@@ -38,7 +41,10 @@ const formatRAM = (bytes?: number) => {
   return `${bytesToGiB(bytes).toFixed(1)} GB`;
 };
 
+const worldResetPhrase = 'RESET WORLD';
+
 export const Dashboard: React.FC = () => {
+  const { confirm } = useDialogs();
   const { status: cachedStatus, setStatus, metrics: cachedMetrics, setMetrics, autoRefresh, refreshKey, triggerRefresh, session } = useServerStore();
   const [logSearch, setLogSearch] = useState('');
   const [logLevel, setLogLevel] = useState('');
@@ -143,7 +149,7 @@ export const Dashboard: React.FC = () => {
         : action === 'forceStop'
           ? '立即强制停止托管服务器进程？这不会等待保存世界，仅用于正常关服失败时。'
           : '安全停止服务器？面板会先保存世界、广播 60 秒倒计时，再停止服务。';
-    if (!window.confirm(text)) return;
+    if (!await confirm({ message: text })) return;
     try {
       if (action === 'start') await serverApi.start();
       if (action === 'stop') await serverApi.safeStop(60, '服务器将在 60 秒后安全关闭');
@@ -164,7 +170,7 @@ export const Dashboard: React.FC = () => {
 
   const resetWorld = async () => {
     const world = worldQuery.data;
-    if (!world?.active_world_id || resetConfirmation !== 'RESET WORLD') return;
+    if (!world?.active_world_id || resetConfirmation !== worldResetPhrase) return;
     setResetSubmitting(true);
     try {
       const job = await serverApi.resetWorld(world.active_world_id, resetConfirmation);
@@ -443,79 +449,55 @@ export const Dashboard: React.FC = () => {
       </section>
 
       {resetOpen && canResetWorld && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4" role="dialog" aria-modal="true" aria-labelledby="world-reset-title">
-          <div className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-lg bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="rounded-lg bg-rose-50 p-2 text-rose-600"><AlertTriangle size={18} /></div>
-                <div className="min-w-0">
-                  <h2 id="world-reset-title" className="text-base font-bold text-slate-900">重置当前世界</h2>
-                  <p className="truncate font-mono text-[11px] text-slate-400">{worldQuery.data?.active_world_id || '正在读取...'}</p>
+        <Dialog title={<span className="flex items-center gap-2"><AlertTriangle size={18} className="text-rose-600" />重置当前世界</span>} onClose={() => setResetOpen(false)} className="max-w-xl">
+          <div className="mt-4 space-y-5">
+            {worldQuery.isLoading ? (
+              <div className="py-8 text-center text-xs font-semibold text-slate-400"><RefreshCw className="mr-2 inline animate-spin" size={14} />正在读取世界信息...</div>
+            ) : (
+              <>
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><dt className="text-[10px] font-bold text-slate-400">世界 ID</dt><dd className="mt-1 break-all font-mono text-xs font-bold text-slate-700">{worldQuery.data?.active_world_id || '-'}</dd></div>
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><dt className="text-[10px] font-bold text-slate-400">存档更新时间</dt><dd className="mt-1 text-xs font-bold text-slate-700">{worldQuery.data?.last_modified ? new Date(worldQuery.data.last_modified).toLocaleString('zh-CN') : '-'}</dd></div>
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><dt className="text-[10px] font-bold text-slate-400">运行状态</dt><dd className="mt-1 text-xs font-bold text-slate-700">{worldQuery.data?.server_running ? '运行中，将自动重启' : '已停止'}</dd></div>
+                </dl>
+
+                <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-4">
+                  <p className="text-xs font-bold text-emerald-800">将保留</p>
+                  <p className="mt-2 text-[11px] font-semibold leading-6 text-emerald-700">服务端程序、INI 配置、Workshop Mod、PalDefender、面板数据和验证备份</p>
                 </div>
+
+                {!worldQuery.data?.reset_available && (
+                  <div className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-700">
+                    当前世界不可重置：{worldQuery.data?.reset_unavailable_reason || '世界信息不可用'}
+                  </div>
+                )}
+
+                <ConfirmationPhraseInput phrase={worldResetPhrase} value={resetConfirmation} onChange={setResetConfirmation} />
+              </>
+            )}
+
+            {resetJob && (
+              <div className="rounded-lg border border-slate-100 bg-slate-50 p-4">
+                <div className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600"><span>{resetJob.message || '世界重置任务'}</span><span>{resetJob.progress}%</span></div>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-rose-500 transition-all" style={{ width: `${resetJob.progress}%` }} /></div>
+                {resetJob.error && <p className="mt-3 break-words text-[11px] font-semibold leading-5 text-rose-700">{resetJob.error}</p>}
               </div>
-              <button type="button" onClick={() => setResetOpen(false)} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" aria-label="关闭">
-                <X size={16} />
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+              <button type="button" onClick={() => setResetOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">关闭</button>
+              <button
+                type="button"
+                onClick={() => void resetWorld()}
+                disabled={!worldQuery.data?.reset_available || resetConfirmation !== worldResetPhrase || resetSubmitting}
+                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {resetSubmitting ? <RefreshCw className="animate-spin" size={14} /> : <Trash2 size={14} />}
+                执行重置
               </button>
             </div>
-
-            <div className="space-y-5 p-5">
-              {worldQuery.isLoading ? (
-                <div className="py-8 text-center text-xs font-semibold text-slate-400"><RefreshCw className="mr-2 inline animate-spin" size={14} />正在读取世界信息...</div>
-              ) : (
-                <>
-                  <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><dt className="text-[10px] font-bold text-slate-400">世界 ID</dt><dd className="mt-1 break-all font-mono text-xs font-bold text-slate-700">{worldQuery.data?.active_world_id || '-'}</dd></div>
-                    <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><dt className="text-[10px] font-bold text-slate-400">存档更新时间</dt><dd className="mt-1 text-xs font-bold text-slate-700">{worldQuery.data?.last_modified ? new Date(worldQuery.data.last_modified).toLocaleString('zh-CN') : '-'}</dd></div>
-                    <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><dt className="text-[10px] font-bold text-slate-400">运行状态</dt><dd className="mt-1 text-xs font-bold text-slate-700">{worldQuery.data?.server_running ? '运行中，将自动重启' : '已停止'}</dd></div>
-                  </dl>
-
-                  <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-4">
-                    <p className="text-xs font-bold text-emerald-800">将保留</p>
-                    <p className="mt-2 text-[11px] font-semibold leading-6 text-emerald-700">服务端程序、INI 配置、Workshop Mod、PalDefender、面板数据和验证备份</p>
-                  </div>
-
-                  {!worldQuery.data?.reset_available && (
-                    <div className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-700">
-                      当前世界不可重置：{worldQuery.data?.reset_unavailable_reason || '世界信息不可用'}
-                    </div>
-                  )}
-
-                  <label className="block text-xs font-semibold text-slate-600">
-                    输入 <span className="font-mono font-bold text-rose-600">RESET WORLD</span> 确认
-                    <input
-                      type="text"
-                      value={resetConfirmation}
-                      onChange={(event) => setResetConfirmation(event.target.value)}
-                      autoComplete="off"
-                      className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-800 focus:border-rose-400 focus:outline-none"
-                    />
-                  </label>
-                </>
-              )}
-
-              {resetJob && (
-                <div className="rounded-lg border border-slate-100 bg-slate-50 p-4">
-                  <div className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600"><span>{resetJob.message || '世界重置任务'}</span><span>{resetJob.progress}%</span></div>
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-rose-500 transition-all" style={{ width: `${resetJob.progress}%` }} /></div>
-                  {resetJob.error && <p className="mt-3 break-words text-[11px] font-semibold leading-5 text-rose-700">{resetJob.error}</p>}
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-                <button type="button" onClick={() => setResetOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">关闭</button>
-                <button
-                  type="button"
-                  onClick={() => void resetWorld()}
-                  disabled={!worldQuery.data?.reset_available || resetConfirmation !== 'RESET WORLD' || resetSubmitting}
-                  className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {resetSubmitting ? <RefreshCw className="animate-spin" size={14} /> : <Trash2 size={14} />}
-                  执行重置
-                </button>
-              </div>
-            </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

@@ -109,23 +109,23 @@ const mapDebugStatus = (raw: unknown): DebugLogStatus => {
 };
 
 export const monitorApi = {
-  snapshot: () =>
+  snapshot: ({ signal }: { signal?: AbortSignal } = {}) =>
     handleRequest<unknown, MonitorSnapshot>(
-      () => apiClient.get('/monitor/snapshot'),
+      () => apiClient.get('/monitor/snapshot', { signal }),
       { sample: emptySample },
       { map: mapSnapshot, quiet: true },
     ),
 
-  history: (limit = 120) =>
+  history: (limit = 120, signal?: AbortSignal) =>
     handleRequest<unknown, MonitorSample[]>(
-      () => apiClient.get(`/monitor/history?limit=${limit}`),
+      () => apiClient.get(`/monitor/history?limit=${limit}`, { signal }),
       [],
       { map: mapHistory, quiet: true },
     ),
 
-  debugStatus: () =>
+  debugStatus: (signal?: AbortSignal) =>
     handleRequest<unknown, DebugLogStatus>(
-      () => apiClient.get('/system/debug'),
+      () => apiClient.get('/system/debug', { signal }),
       emptyDebugStatus,
       { map: mapDebugStatus, quiet: true, fallbackOnError: true },
     ),

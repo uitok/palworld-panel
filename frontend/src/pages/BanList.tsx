@@ -5,8 +5,10 @@ import { playersApi } from '../api/players';
 import type { PlayerAccessEntry } from '../types';
 import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { useDialogs } from '../components/ui/useDialogs';
 
 export const BanList: React.FC = () => {
+  const { confirm } = useDialogs();
   const [players, setPlayers] = useState<PlayerAccessEntry[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -42,7 +44,7 @@ export const BanList: React.FC = () => {
   }, [players, search]);
 
   const unban = async (player: PlayerAccessEntry) => {
-    if (!window.confirm(`解除封禁 ${player.nickname || player.steam_id}？`)) return;
+    if (!await confirm({ message: `解除封禁 ${player.nickname || player.steam_id}？` })) return;
     setPending(player.steam_id);
     try {
       await playersApi.unbanPlayer(player.steam_id);
@@ -58,7 +60,7 @@ export const BanList: React.FC = () => {
   };
 
   const deleteLocalRecord = async (player: PlayerAccessEntry) => {
-    if (!window.confirm(`只删除本地记录 ${player.nickname || player.steam_id}？不会调用 Palworld REST。`)) return;
+    if (!await confirm({ message: `只删除本地记录 ${player.nickname || player.steam_id}？不会调用 Palworld REST。` })) return;
     setPending(`local:${player.steam_id}`);
     try {
       await playersApi.deleteLocalBan(player.steam_id);

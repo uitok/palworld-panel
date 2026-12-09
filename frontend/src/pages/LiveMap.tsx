@@ -7,11 +7,14 @@ import { saveIndexApi } from '../api/saveIndex';
 import type { MapEntity, MapEntityType } from '../types';
 import { SaveDataTabs } from '../components/ui/SaveDataTabs';
 import { SaveIndexStatusBar } from '../components/ui/SaveIndexStatusBar';
+import { useDialogs } from '../components/ui/useDialogs';
+import { useEventStream } from '../hooks/useEventStream';
 
 type Bounds = { minX: number; minY: number; width: number; height: number };
 
 const MAP_SIZE = 2048;
 const MAP_BOUNDS: Bounds = { minX: 0, minY: 0, width: MAP_SIZE, height: MAP_SIZE };
+const liveMapKey = ['live-map'] as const;
 
 const filterOptions: Array<{ type: MapEntityType; label: string; color: string }> = [
   { type: 'player', label: '玩家', color: '#38bdf8' },
@@ -29,6 +32,7 @@ const defaultFilters: Record<string, boolean> = {
 
 export const LiveMap: React.FC = () => {
   const queryClient = useQueryClient();
+  const { confirm } = useDialogs();
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [filters, setFilters] = useState(defaultFilters);
   const [search, setSearch] = useState('');
@@ -37,19 +41,25 @@ export const LiveMap: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
 
   const mapQuery = useQuery({
-    queryKey: ['live-map'],
-    queryFn: () => saveIndexApi.getMapEntities(),
-    refetchInterval: autoRefresh ? 2000 : false,
+    queryKey: liveMapKey,
+    queryFn: ({ signal }) => saveIndexApi.getMapEntities('server', signal),
+    refetchOnWindowFocus: autoRefresh,
+    refetchOnReconnect: autoRefresh,
+  });
+  useEventStream({
+    enabled: autoRefresh,
+    topics: ['save.index', 'server.status'],
+    onRefresh: () => queryClient.invalidateQueries({ queryKey: liveMapKey, exact: true }),
   });
   const rebuildMutation = useMutation({
     mutationFn: saveIndexApi.rebuild,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['live-map'] }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: liveMapKey, exact: true }),
   });
   const cleanMutation = useMutation({
     mutationFn: (entity: MapEntity) => basesApi.cleanBase(entity.id),
     onSuccess: (result) => {
       setNotice(`已清理基地“${result.base.name}”，世界已保存，实时地图正在刷新`);
-      void queryClient.invalidateQueries({ queryKey: ['live-map'] });
+      void queryClient.invalidateQueries({ queryKey: liveMapKey, exact: true });
     },
   });
 
@@ -107,7 +117,7 @@ export const LiveMap: React.FC = () => {
         <div className="flex flex-col gap-4 border-b border-slate-200 bg-slate-50/70 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><MapIcon size={17} className="text-sky-600" />Palpagos 实时地图</h3>
-            <p className="mt-1 text-[11px] font-medium text-slate-500">在线玩家每 2 秒更新；其他对象来自最近一次存档索引。坐标按 Palworld 社区验证公式投影到游戏地图。</p>
+            <p className="mt-1 text-[11px] font-medium text-slate-500">在线玩家随服务器事件更新；其他对象来自最近一次存档索引。坐标按 Palworld 社区验证公式投影到游戏地图。</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative min-w-48 flex-1 lg:flex-none">
@@ -148,9 +158,13 @@ export const LiveMap: React.FC = () => {
           <aside className="flex min-h-0 flex-col bg-slate-50/70 p-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">选中对象</p>
-              {selected ? <EntityDetails entity={selected} onClean={() => {
+              {selected ? <EntityDetails entity={selected} onClean={async () => {
                 if (selected.type !== 'base' || cleanMutation.isPending) return;
-                if (window.confirm(`确认清理基地“${selected.label}”吗？\n\n将通过 PalDefender 摧毁坐标附近的整个基地，并请求保存世界。此操作不可撤销。`)) {
+                if (await confirm({
+                  title: `清理基地“${selected.label}”`,
+                  message: '将通过 PalDefender 摧毁坐标附近的整个基地，并请求保存世界。此操作不可撤销。',
+                  confirmationPhrase: '清理基地',
+                })) {
                   cleanMutation.mutate(selected);
                 }
               }} cleaning={cleanMutation.isPending} /> : <p className="mt-3 text-xs font-semibold leading-5 text-slate-500">点击地图标记查看名称、坐标和实时状态。</p>}

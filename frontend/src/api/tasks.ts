@@ -71,8 +71,8 @@ export const createFallbackJob = (type: string, message?: string, id = `local_${
 });
 
 export const tasksApi = {
-  getJobs: () =>
-    handleRequest<unknown, Job[]>(() => apiClient.get('/jobs'), [], {
+  getJobs: (signal?: AbortSignal) =>
+    handleRequest<unknown, Job[]>(() => apiClient.get('/jobs', { signal }), [], {
       map: mapJobs,
       quiet: true,
     }),

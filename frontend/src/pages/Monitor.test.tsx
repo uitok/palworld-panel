@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Monitor } from './Monitor';
 
 const mocks = vi.hoisted(() => ({
@@ -8,16 +9,25 @@ const mocks = vi.hoisted(() => ({
   history: vi.fn(),
   debugStatus: vi.fn(),
   setDebug: vi.fn(),
+  preferences: { refreshKey: 0, autoRefresh: false },
 }));
 
 vi.mock('../api/monitor', () => ({ monitorApi: mocks }));
 vi.mock('../store/useServerStore', () => ({
-  useServerStore: () => ({ refreshKey: 0, autoRefresh: false }),
+  useServerStore: () => mocks.preferences,
 }));
+
+const renderMonitor = () => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter><Monitor /></MemoryRouter>
+  </QueryClientProvider>,
+);
 
 describe('Monitor diagnostics', () => {
   beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.preferences.refreshKey = 0;
+	mocks.preferences.autoRefresh = false;
 	const sample = {
 	  id: 'sample-1', created_at: '2026-07-22T01:00:00Z', cpu_available: true, cpu_percent: 12,
 	  memory_available: true, memory_usage_bytes: 6442450944, memory_limit_bytes: 8589934592,
@@ -35,8 +45,14 @@ describe('Monitor diagnostics', () => {
 	mocks.debugStatus.mockResolvedValue({ enabled: false, path: '', size: 0, max_bytes: 1024, max_files: 2 });
   });
 
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it('renders host, workload, swap, OOM and exit details separately', async () => {
-	render(<MemoryRouter><Monitor /></MemoryRouter>);
+	renderMonitor();
 
 	expect(await screen.findByText('主机内存')).toBeInTheDocument();
 	expect(screen.getByText('工作负载内存')).toBeInTheDocument();
@@ -54,10 +70,45 @@ describe('Monitor diagnostics', () => {
 	const unavailable = { ...(await mocks.snapshot()).sample, lifecycle_available: false, oom_killed: false, restart_count: 0, started_at: startedAt, finished_at: undefined };
 	mocks.snapshot.mockResolvedValue({ sample: unavailable });
 	mocks.history.mockResolvedValue([unavailable]);
-	render(<MemoryRouter><Monitor /></MemoryRouter>);
+	renderMonitor();
 	expect(await screen.findByText('OOM 未采集')).toBeInTheDocument();
 	expect(screen.getByText(`启动：${new Date(startedAt).toLocaleString('zh-CN')}`)).toBeInTheDocument();
 	expect(screen.getByText('退出状态未采集')).toBeInTheDocument();
 	expect(screen.getByText('重启次数未采集')).toBeInTheDocument();
+  });
+
+  it('keeps monitor requests paused on reconnect while auto-refresh is off', async () => {
+    renderMonitor();
+    expect(await screen.findByText('主机内存')).toBeInTheDocument();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    });
+
+    expect(mocks.snapshot).toHaveBeenCalledOnce();
+    expect(mocks.history).toHaveBeenCalledOnce();
+    expect(mocks.debugStatus).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes debug status on a low-frequency interval even during a live monitor stream', async () => {
+    vi.useFakeTimers();
+    mocks.preferences.autoRefresh = true;
+    const stream = Object.assign(new EventTarget(), { close: vi.fn() });
+    vi.stubGlobal('EventSource', function () { return stream; });
+    renderMonitor();
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    stream.dispatchEvent(new Event('open'));
+    await advance(100);
+    expect(screen.getByRole('button', { name: '开启面板 Debug' })).toBeInTheDocument();
+
+    mocks.debugStatus.mockResolvedValue({ enabled: true, path: '/logs/debug.log', size: 512, max_bytes: 1024, max_files: 2 });
+    await advance(45_000);
+    stream.dispatchEvent(new MessageEvent('monitor', { lastEventId: '1' }));
+    await advance(100);
+    expect(mocks.debugStatus).toHaveBeenCalledOnce();
+    await advance(45_000);
+    expect(mocks.debugStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: '关闭面板 Debug' })).toBeInTheDocument();
   });
 });

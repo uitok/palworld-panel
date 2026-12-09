@@ -50,9 +50,10 @@ describe('map entity requests', () => {
 
   it('pins the live map to the current server save source', async () => {
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { ok: true, data: {} }, status: 200 } as AxiosResponse);
+    const { signal } = new AbortController();
 
-    await saveIndexApi.getMapEntities();
+    await saveIndexApi.getMapEntities(undefined, signal);
 
-    expect(get).toHaveBeenCalledWith('/map/entities?source=server');
+    expect(get).toHaveBeenCalledWith('/map/entities?source=server', { signal });
   });
 });

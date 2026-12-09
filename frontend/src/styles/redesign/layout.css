@@ -44,12 +44,6 @@
   letter-spacing: 0.02em;
   color: var(--pp-ink);
 }
-.pp-brandmark__tag {
-  font-size: 11px;
-  color: var(--pp-rail-ink-dim);
-  font-family: var(--pp-font-mono);
-}
-
 /* 导航 */
 .pp-nav { flex: 1; padding: 6px 12px 12px; }
 

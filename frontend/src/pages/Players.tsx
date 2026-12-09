@@ -10,12 +10,15 @@ import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { SaveIndexStatusBar } from '../components/ui/SaveIndexStatusBar';
 import { SaveDataTabs } from '../components/ui/SaveDataTabs';
+import { useDialogs } from '../components/ui/useDialogs';
+import { useModalFocus } from '../components/ui/useModalFocus';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { appConfig } from '../config/defaults';
 
 const pageSize = 50;
 
 export const Players: React.FC = () => {
+  const { confirm, prompt } = useDialogs();
   const { refreshKey } = useServerStore();
   const queryClient = useQueryClient();
   const [searchText, setSearchText] = useState('');
@@ -84,7 +87,7 @@ export const Players: React.FC = () => {
   };
 
   const kick = async (player: Player) => {
-    if (!window.confirm(`踢出玩家 ${player.nickname} (${player.steam_id})？`)) return;
+    if (!await confirm({ message: `踢出玩家 ${player.nickname} (${player.steam_id})？` })) return;
     const reason = `Kicked from ${appConfig.brand} panel`;
     await runPlayerAction(
       `kick:${player.steam_id}`,
@@ -95,9 +98,9 @@ export const Players: React.FC = () => {
 
   const ban = async (player: Player) => {
     const defaultReason = `Banned from ${appConfig.brand} panel`;
-    const reason = window.prompt(`请输入封禁 ${player.nickname} 的原因`, defaultReason);
+    const reason = await prompt({ message: `请输入封禁 ${player.nickname} 的原因`, defaultValue: defaultReason });
     if (reason === null) return;
-    if (!window.confirm(`确认封禁玩家 ${player.nickname} (${player.steam_id})？`)) return;
+    if (!await confirm({ message: `确认封禁玩家 ${player.nickname} (${player.steam_id})？` })) return;
     await runPlayerAction(
       `ban:${player.steam_id}`,
       () => playersApi.banPlayer(player.steam_id, player.nickname, reason.trim() || defaultReason),
@@ -332,10 +335,11 @@ const PlayerCard: React.FC<{
 );
 
 const PlayerDetail: React.FC<{ player: Player; onClose: () => void }> = ({ player, onClose }) => {
+  const dialog = useModalFocus(onClose);
   const inventoryEntries = Object.entries(player.inventory_summary || {});
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/20 px-3 py-3 backdrop-blur-sm sm:px-6 sm:py-6">
-      <aside className="flex h-full w-full max-w-md flex-col rounded-2xl border border-slate-100 bg-white shadow-2xl">
+      <aside ref={dialog} role="dialog" aria-modal="true" aria-label={player.nickname} tabIndex={-1} className="flex h-full w-full max-w-md flex-col rounded-2xl border border-slate-100 bg-white shadow-2xl">
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-slate-800">{player.nickname}</p>

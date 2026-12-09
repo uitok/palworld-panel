@@ -1,7 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DialogProvider } from '../components/ui/DialogProvider';
 import { Players } from './Players';
 
 const mocks = vi.hoisted(() => ({
@@ -26,7 +27,7 @@ const renderPage = () => {
   return render(
     <MemoryRouter initialEntries={['/players']}>
       <QueryClientProvider client={client}>
-        <Players />
+        <DialogProvider><Players /></DialogProvider>
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -75,6 +76,28 @@ describe('Players archive', () => {
 
     expect(await screen.findByText(/官方 REST 在线状态暂不可用/)).toBeInTheDocument();
     expect(screen.getAllByText('离线').length).toBeGreaterThan(0);
+  });
+
+  it('asks for the ban reason before confirming the ban, and submits only after confirmation', async () => {
+    renderPage();
+    await screen.findAllByText('Archivist');
+    const trigger = screen.getAllByRole('button', { name: '封禁' })[0];
+    trigger.focus();
+    fireEvent.click(trigger);
+    let reason = screen.getByRole('textbox', { name: /请输入封禁 Archivist/ });
+    expect((reason as HTMLInputElement).value).toMatch(/^Banned from /);
+    fireEvent.keyDown(reason, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(mocks.banPlayer).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    reason = screen.getByRole('textbox', { name: /请输入封禁 Archivist/ });
+    fireEvent.change(reason, { target: { value: '破坏基地' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
+    expect(await screen.findByText('确认封禁玩家 Archivist (steam_1)？')).toBeInTheDocument();
+    expect(mocks.banPlayer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
+    await waitFor(() => expect(mocks.banPlayer).toHaveBeenCalledExactlyOnceWith('steam_1', 'Archivist', '破坏基地'));
   });
 
   it('shows a historical view notice and suppresses the stale REST warning', async () => {

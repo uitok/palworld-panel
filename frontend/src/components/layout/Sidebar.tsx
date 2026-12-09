@@ -104,7 +104,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobile = false, onNavigate }) 
         </NavLink>
         <NavLink to="/dashboard" onClick={onNavigate} className="pp-brandmark__copy" aria-hidden={collapsed}>
           <span className="pp-brandmark__name">{appConfig.brand}</span>
-          <span className="pp-brandmark__tag">dev · server control</span>
         </NavLink>
         {!mobile && (
           <button

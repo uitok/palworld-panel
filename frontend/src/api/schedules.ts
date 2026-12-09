@@ -39,8 +39,8 @@ const mapAlert = (raw: unknown): Alert => {
 const mapAlerts = (raw: unknown): Alert[] => (Array.isArray(raw) ? raw.map(mapAlert) : []);
 
 export const schedulesApi = {
-  list: () =>
-    handleRequest<unknown, Schedule[]>(() => apiClient.get('/schedules'), [], {
+  list: (signal?: AbortSignal) =>
+    handleRequest<unknown, Schedule[]>(() => apiClient.get('/schedules', { signal }), [], {
       map: mapSchedules,
       quiet: true,
     }),
@@ -73,8 +73,8 @@ export const schedulesApi = {
       { map: mapJob, quiet: true, fallbackOnError: false },
     ),
 
-  alerts: (limit = 100) =>
-    handleRequest<unknown, Alert[]>(() => apiClient.get(`/alerts?limit=${limit}`), [], {
+  alerts: (limit = 100, signal?: AbortSignal) =>
+    handleRequest<unknown, Alert[]>(() => apiClient.get(`/alerts?limit=${limit}`, { signal }), [], {
       map: mapAlerts,
       quiet: true,
     }),
