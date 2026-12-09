@@ -14,6 +14,8 @@ use super::*;
 const A: &str = "00112233-4455-6677-8899-aabbccddeeff";
 const B: &str = "11112233-4455-6677-8899-aabbccddeeff";
 const INSTANCE: &str = "99112233-4455-6677-8899-aabbccddeeff";
+const C: &str = "20112233-4455-6677-8899-aabbccddeeff";
+const D: &str = "31112233-4455-6677-8899-aabbccddeeff";
 
 type PalProperties = Properties<SaveGameArchiveType<Palworld>>;
 type PalProperty = Property<SaveGameArchiveType<Palworld>>;
@@ -61,6 +63,59 @@ fn staged_reparse_failure_prevents_publish_and_cleans_stage() {
     assert_eq!(stage_count(temp.path()), 0);
 }
 
+#[test]
+fn remaps_with_unrelated_player_saves_present() {
+    let (temp, input, output) = world();
+    for unrelated in [C, D] {
+        write_player_for(
+            &input.join("Players").join(player_name(unrelated)),
+            unrelated,
+            INSTANCE,
+        );
+    }
+    let unrelated_before: Vec<_> = [C, D]
+        .iter()
+        .map(|uid| fs::read(input.join("Players").join(player_name(uid))).unwrap())
+        .collect();
+
+    let report = remap_world(&input, &output, &mapping(), &RemapOptions::default()).unwrap();
+
+    for (uid, before) in [C, D].iter().zip(&unrelated_before) {
+        assert_eq!(
+            &fs::read(output.join("Players").join(player_name(uid))).unwrap(),
+            before,
+            "unrelated player save {uid} must be preserved byte for byte"
+        );
+    }
+    assert!(output.join("Players").join(player_name(B)).is_file());
+    assert!(!output.join("Players").join(player_name(A)).exists());
+    let mut rewritten = report.rewritten_files.clone();
+    rewritten.sort();
+    let mut expected = vec!["Level.sav".to_owned(), format!("Players/{}", player_name(B))];
+    expected.sort();
+    assert_eq!(rewritten, expected);
+    assert_eq!(stage_count(temp.path()), 0);
+}
+
+#[test]
+fn rejects_unrelated_player_save_that_fails_to_parse() {
+    let (_temp, input, output) = world();
+    fs::write(
+        input.join("Players").join(player_name(C)),
+        b"not-a-gvas-save",
+    )
+    .unwrap();
+
+    let error = remap_world(&input, &output, &mapping(), &RemapOptions::default()).unwrap_err();
+
+    let expected_path = input.join("Players").join(player_name(C));
+    assert!(
+        matches!(&error, RemapError::Parse { path, .. } if path == &expected_path),
+        "unrelated player save must be parsed through its real path, got {error:?}"
+    );
+    assert!(!output.exists());
+}
+
 fn world() -> (TempDir, PathBuf, PathBuf) {
     let temp = TempDir::new().unwrap();
     let input = temp.path().join("world");
@@ -80,11 +135,15 @@ fn mapping() -> MappingSet {
 }
 
 fn write_player(path: &Path) {
+    write_player_for(path, A, INSTANCE);
+}
+
+fn write_player_for(path: &Path, player_uid: &str, instance_id: &str) {
     let mut individual = PalProperties::default();
-    individual.insert("PlayerUId", guid(A));
-    individual.insert("InstanceId", guid(INSTANCE));
+    individual.insert("PlayerUId", guid(player_uid));
+    individual.insert("InstanceId", guid(instance_id));
     let mut save_data = PalProperties::default();
-    save_data.insert("PlayerUId", guid(A));
+    save_data.insert("PlayerUId", guid(player_uid));
     save_data.insert(
         "IndividualId",
         Property::Struct(StructValue::Struct(individual)),

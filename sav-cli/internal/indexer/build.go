@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -18,11 +19,27 @@ import (
 
 const ParserName = "palpanel-sav-cli-go"
 
+// Build indexes a save without a deadline. It keeps the original signature
+// for the CLI and existing callers.
 func Build(savePath string) (Index, error) {
+	return BuildContext(context.Background(), savePath)
+}
+
+// BuildContext indexes a save and stops with a CodeIndexCanceled error once
+// ctx is canceled or its deadline passes. The check runs between stages and
+// inside the directory walk, which are the only places that scale with the
+// size of the save tree.
+func BuildContext(ctx context.Context, savePath string) (Index, error) {
 	started := time.Now()
-	worldDir, err := FindWorldDir(savePath)
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(savePath, ParserName), canceled(err)
+	}
+	worldDir, err := findWorldDir(ctx, savePath)
 	if err != nil {
 		return EmptyIndex(savePath, ParserName), err
+	}
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
 	}
 	snapshot, err := CopySnapshot(worldDir)
 	if err != nil {
@@ -30,9 +47,15 @@ func Build(savePath string) (Index, error) {
 	}
 	defer os.RemoveAll(snapshot)
 
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
+	}
 	manifest, err := SnapshotManifest(snapshot)
 	if err != nil {
 		return EmptyIndex(worldDir, ParserName), err
+	}
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
 	}
 	levelData, err := os.ReadFile(filepath.Join(snapshot, "Level.sav"))
 	if err != nil {
@@ -51,6 +74,9 @@ func Build(savePath string) (Index, error) {
 		return EmptyIndex(worldDir, ParserName), ParserIncompatible("parse GVAS: %v", err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
+	}
 	index := Normalize(parsed, worldDir)
 	normalizePlayerSaves(&index, filepath.Join(snapshot, "Players"))
 	index.Snapshot = manifest
@@ -60,6 +86,10 @@ func Build(savePath string) (Index, error) {
 }
 
 func FindWorldDir(path string) (string, error) {
+	return findWorldDir(context.Background(), path)
+}
+
+func findWorldDir(ctx context.Context, path string) (string, error) {
 	src, err := filepath.Abs(filepath.Clean(path))
 	if err != nil {
 		return "", err
@@ -79,6 +109,12 @@ func FindWorldDir(path string) (string, error) {
 	err = filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
+		}
+		// Abort the walk when the caller stopped waiting. The candidate list
+		// is only used when no Level.sav sits at the root, so it is not
+		// consulted for cancellation before this point.
+		if walkErr := ctx.Err(); walkErr != nil {
+			return canceled(walkErr)
 		}
 		if d.IsDir() {
 			name := strings.ToLower(d.Name())

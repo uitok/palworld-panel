@@ -99,6 +99,9 @@ func readHeader(r *Reader) (Header, error) {
 	if count > 100000 {
 		return h, fmt.Errorf("custom version count is unreasonable: %d", count)
 	}
+	if err := r.checkCount("custom version", count); err != nil {
+		return h, err
+	}
 	h.CustomVersions = make([]Version, 0, count)
 	for range count {
 		guid, err := r.GUID()
@@ -135,6 +138,22 @@ func (r *Reader) Remaining() int {
 		return 0
 	}
 	return len(r.data) - r.pos
+}
+
+// maxPreallocCount caps how many elements a collection reserves up front.
+// Anything larger grows through append as the elements are really read, so a
+// forged count cannot reserve a large slice before the data proves it.
+const maxPreallocCount = 1 << 20
+
+// checkCount rejects a collection count that cannot fit in the bytes that
+// remain. Every element occupies at least one byte, so a count above the
+// remaining size is certainly malformed. The comparison is done in uint64 so
+// no signed conversion can overflow.
+func (r *Reader) checkCount(kind string, count uint32) error {
+	if uint64(count) > uint64(r.Remaining()) {
+		return fmt.Errorf("%s count %d exceeds the %d bytes remaining", kind, count, r.Remaining())
+	}
+	return nil
 }
 
 func (r *Reader) Read(n int) ([]byte, error) {
@@ -249,7 +268,9 @@ func (r *Reader) FString() (string, error) {
 		}
 		return string(b[:len(b)-1]), nil
 	}
-	chars := -n
+	// Negating in int32 would overflow for math.MinInt32 and turn the guard
+	// below into a no-op, so the length is widened first.
+	chars := -int64(n)
 	if chars > 8*1024*1024 {
 		return "", fmt.Errorf("utf16 fstring is too large: %d", chars)
 	}
@@ -294,7 +315,10 @@ func (r *Reader) TArray(read func(*Reader) (any, error)) ([]any, error) {
 	if count > 10_000_000 {
 		return nil, fmt.Errorf("array count is unreasonable: %d", count)
 	}
-	out := make([]any, 0, count)
+	if err := r.checkCount("array", count); err != nil {
+		return nil, err
+	}
+	out := make([]any, 0, min(count, maxPreallocCount))
 	for range count {
 		v, err := read(r)
 		if err != nil {

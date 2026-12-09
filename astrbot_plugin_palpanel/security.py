@@ -8,6 +8,22 @@ import time
 from typing import Any
 
 
+class MissingSharedSecret(RuntimeError):
+    """Raised when signing or verifying without a configured shared secret.
+
+    An empty secret must never be accepted: anyone could compute the same
+    HMAC, so an "empty secret matches" result is indistinguishable from a
+    forged-but-valid request.
+    """
+
+
+def _require_secret(secret: str | None) -> str:
+    value = "" if secret is None else str(secret)
+    if not value.strip():
+        raise MissingSharedSecret("shared_secret is not configured")
+    return value
+
+
 def body_bytes(payload: Any | None) -> bytes:
     if payload is None:
         return b""
@@ -21,6 +37,7 @@ def signature(secret: str, method: str, path: str, timestamp: str, nonce: str, b
 
 
 def signed_headers(secret: str, panel_id: str, method: str, path: str, body: bytes) -> dict[str, str]:
+    secret = _require_secret(secret)
     timestamp = str(int(time.time()))
     nonce = secrets.token_urlsafe(18)
     return {
@@ -33,6 +50,10 @@ def signed_headers(secret: str, panel_id: str, method: str, path: str, body: byt
 
 
 def verify_headers(secret: str, method: str, path: str, headers: Any, body: bytes, max_age: int = 60) -> tuple[bool, str]:
+    try:
+        secret = _require_secret(secret)
+    except MissingSharedSecret as exc:
+        return False, str(exc)
     timestamp = str(headers.get("X-PalPanel-Timestamp", ""))
     nonce = str(headers.get("X-PalPanel-Nonce", ""))
     supplied = str(headers.get("X-PalPanel-Signature", ""))

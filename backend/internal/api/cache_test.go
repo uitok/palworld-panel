@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -72,5 +73,35 @@ func TestTTLCacheSingleflight(t *testing.T) {
 		if value != "loaded" {
 			t.Fatalf("value = %#v", value)
 		}
+	}
+}
+
+func TestTTLCacheStaleWhileErrorAndEviction(t *testing.T) {
+	cache := newTTLCache()
+	cache.maxItems = 2
+
+	value, status, err := cache.GetOrLoad(context.Background(), "metrics", 15*time.Millisecond, false, func(context.Context) (any, error) {
+		return "v1", nil
+	})
+	if err != nil || status != cacheStatusMiss || value != "v1" {
+		t.Fatalf("seed value=%#v status=%s err=%v", value, status, err)
+	}
+	time.Sleep(25 * time.Millisecond)
+
+	value, status, err = cache.GetOrLoad(context.Background(), "metrics", 15*time.Millisecond, false, func(context.Context) (any, error) {
+		return nil, errors.New("upstream down")
+	})
+	if err != nil || status != cacheStatusStale || value != "v1" {
+		t.Fatalf("stale fallback value=%#v status=%s err=%v", value, status, err)
+	}
+
+	cache.Set("a", 1, time.Second)
+	cache.Set("b", 2, 2*time.Second)
+	cache.Set("c", 3, 3*time.Second)
+	if len(cache.items) != 2 {
+		t.Fatalf("cache len = %d, want 2", len(cache.items))
+	}
+	if _, _, ok := cache.Get("a"); ok {
+		t.Fatal("expected earliest-expiring item 'a' to be evicted")
 	}
 }

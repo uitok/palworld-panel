@@ -99,6 +99,14 @@ func NewRouter(cfg appconfig.Config, store *db.Store, serverManager server.Manag
 	}
 	s := Server{cfg: cfg, store: store, server: serverManager, mods: modsManager, defender: defenderManager, palrest: restClient, monitor: monitorManager, scheduler: schedulerManager, saveIndex: saveManager, serverSaveIndex: serverSaveManager, breeding: breeding.New(cfg, store, saveManager), community: communityService, communityAPI: communityAPI, astrbot: astrbotclient.New(cfg), ai: aitranslation.New(cfg, store), networkProxy: networkProxyService, auth: panelauth.New(store), authLimiter: newAuthRateLimiter(), cache: newTTLCache(), gmIdempotency: newGMIdempotencyStore(), saveImports: newSaveImportInspectionStore(defaultSaveImportInspectionTTL), webUI: webFiles}
 	r := gin.New()
+	trustedProxies := cfg.TrustedProxies
+	if len(trustedProxies) == 0 {
+		trustedProxies = []string{"127.0.0.1", "::1"}
+	}
+	if err := r.SetTrustedProxies(trustedProxies); err != nil {
+		log.Printf("warning: invalid PALPANEL_TRUSTED_PROXIES (%v), falling back to loopback only", err)
+		_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
+	}
 	r.Use(gin.Recovery())
 	r.Use(PerformanceMiddleware(cfg))
 	r.Use(GzipMiddleware())
@@ -408,11 +416,32 @@ func (s Server) serverBootstrap(c *gin.Context) {
 	accepted(c, j)
 }
 
+// Discrete sizes keep list queries on a bounded set of cache keys.
+var (
+	logTailSteps        = []int{50, 100, 200, 500, 1000, 2000, 5000}
+	monitorHistorySteps = []int{30, 60, 120, 240, 480, 1000}
+)
+
+// normalizeCacheLimit snaps a requested size to the smallest step that is at
+// least as large, so a response never holds fewer rows than the caller asked
+// for. Sizes outside the supported range fall back to fallback.
+func normalizeCacheLimit(requested int, steps []int, fallback int) int {
+	if requested <= 0 || requested > steps[len(steps)-1] {
+		return fallback
+	}
+	for _, step := range steps {
+		if requested <= step {
+			return step
+		}
+	}
+	return fallback
+}
+
 func (s Server) serverLogs(c *gin.Context) {
 	tail, _ := strconv.Atoi(c.DefaultQuery("tail", "200"))
 	query := server.LogQuery{
 		Channel: c.Query("channel"),
-		Tail:    tail,
+		Tail:    normalizeCacheLimit(tail, logTailSteps, 200),
 		Search:  c.Query("search"),
 		Level:   c.Query("level"),
 		Since:   c.Query("since"),
@@ -438,6 +467,7 @@ func (s Server) monitorSnapshot(c *gin.Context) {
 
 func (s Server) monitorHistory(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "120"))
+	limit = normalizeCacheLimit(limit, monitorHistorySteps, 120)
 	history, _, err := cachedAs(s, c, cacheKey(cacheKeyServerPrefix, "monitor-history", limit), 5*time.Second, func(ctx context.Context) ([]db.MonitorSample, error) {
 		return s.monitor.History(ctx, limit)
 	})
@@ -483,7 +513,14 @@ func (s Server) serverMetrics(c *gin.Context) {
 		return
 	}
 	if status == cacheStatusStale {
-		metrics["stale"] = true
+		// metrics is shared with every other reader of the cache entry, so it
+		// must never be written to directly.
+		staleMetrics := make(gin.H, len(metrics)+1)
+		for key, value := range metrics {
+			staleMetrics[key] = value
+		}
+		staleMetrics["stale"] = true
+		metrics = staleMetrics
 	}
 	ok(c, metrics)
 }
@@ -1436,7 +1473,7 @@ func hasPalconfigErrors(issues []palconfig.ValidationIssue) bool {
 func AuditMiddleware(store *db.Store) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Next()
-		if c.Request.Method != http.MethodPost && c.Request.Method != http.MethodPut && c.Request.Method != http.MethodDelete {
+		if c.Request.Method != http.MethodPost && c.Request.Method != http.MethodPut && c.Request.Method != http.MethodPatch && c.Request.Method != http.MethodDelete {
 			return
 		}
 		principal := CurrentPrincipal(c)
@@ -1486,7 +1523,7 @@ func CORSMiddleware(origins []string) gin.HandlerFunc {
 			c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, Idempotency-Key, accept, origin, Cache-Control, X-Requested-With")
-		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE")
+		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, PATCH, DELETE")
 
 		if c.Request.Method == "OPTIONS" {
 			c.AbortWithStatus(204)

@@ -60,6 +60,7 @@ type Config struct {
 	DBPath                       string
 	RequireAuth                  bool
 	CORSOrigins                  []string
+	TrustedProxies               []string
 	FrontendDist                 string
 	MaxUploadBytes               int64
 	DockerBinary                 string
@@ -300,6 +301,7 @@ func Load() (Config, error) {
 		DBPath:                       dbPath,
 		RequireAuth:                  envBool("PALPANEL_REQUIRE_AUTH", true),
 		CORSOrigins:                  envList("PALPANEL_CORS_ORIGINS", []string{"http://127.0.0.1:3000", "http://localhost:3000"}),
+		TrustedProxies:               envList("PALPANEL_TRUSTED_PROXIES", []string{"127.0.0.1", "::1"}),
 		FrontendDist:                 frontendDist,
 		MaxUploadBytes:               int64(envInt("PALPANEL_MAX_UPLOAD_MB", 256)) * 1024 * 1024,
 		DockerBinary:                 env("PALPANEL_DOCKER_BIN", "docker"),

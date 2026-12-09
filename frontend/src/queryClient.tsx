@@ -16,6 +16,18 @@ const queryClient = new QueryClient({
   },
 });
 
+export { queryClient };
+
+/**
+ * Drops every cached query and mutation for the previous session.
+ * Called on sign-out and on 401s so a later low-privilege account on the same
+ * browser tab can never read data an administrator fetched earlier.
+ */
+export const resetQueryCache = () => {
+  queryClient.clear();
+  queryClient.getMutationCache().clear();
+};
+
 export const QueryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
 );

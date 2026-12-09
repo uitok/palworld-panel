@@ -71,6 +71,16 @@ export interface BreedSessionSubmitResponse {
 
 export type BreedingAccess = 'admin' | 'session';
 
+/** Thrown when a caller aborts a job wait; not a real failure and never surfaced as an error. */
+export class BreedingWaitAbortedError extends Error {
+  constructor() {
+    super('配种任务等待已取消');
+    this.name = 'BreedingWaitAbortedError';
+  }
+}
+
+export const isBreedingWaitAborted = (error: unknown) => error instanceof BreedingWaitAbortedError;
+
 export interface CustomPalContainerSummary {
   id: string;
   name: string;
@@ -82,6 +92,25 @@ export interface BreedingPresetSummary {
   name: string;
   config: Record<string, unknown>;
 }
+
+// Resolves after `ms`, or rejects immediately with BreedingWaitAbortedError if
+// `signal` aborts first. The timer is always cleared so an aborted wait never
+// leaves a pending 1s timer behind.
+const abortableDelay = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal?.aborted) {
+    reject(new BreedingWaitAbortedError());
+    return;
+  }
+  const onAbort = () => {
+    clearTimeout(timer);
+    reject(new BreedingWaitAbortedError());
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort);
+    resolve();
+  }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
+});
 
 const mapCatalog = (raw: unknown): BreedingCatalog => {
   const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -154,12 +183,23 @@ export const breedingApi = {
     mapJob({ id: jobId }),
     { map: mapJob, fallbackOnError: false },
   ),
-  waitForJob: async (jobId: string, access: BreedingAccess, onUpdate?: (job: Job) => void) => {
+  // Polls a breeding job until it reaches a terminal state. Pass a `signal` so
+  // the loop stops as soon as the caller unmounts: an abort rejects with
+  // BreedingWaitAbortedError, which callers should treat as "no outcome" rather
+  // than a failure. Without a signal the previous behaviour is preserved.
+  waitForJob: async (jobId: string, access: BreedingAccess, onUpdate?: (job: Job) => void, signal?: AbortSignal) => {
+    const throwIfAborted = () => {
+      if (signal?.aborted) throw new BreedingWaitAbortedError();
+    };
+    throwIfAborted();
     let current = await breedingApi.job(jobId, access);
+    throwIfAborted();
     onUpdate?.(current);
     for (let attempt = 0; attempt < 1800 && !isJobDone(current); attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await abortableDelay(1000, signal);
+      throwIfAborted();
       current = await breedingApi.job(jobId, access);
+      throwIfAborted();
       onUpdate?.(current);
     }
     return current;

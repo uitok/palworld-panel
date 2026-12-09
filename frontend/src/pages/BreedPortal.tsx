@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Dna, LoaderCircle, LogOut, ShieldCheck } from 'lucide-react';
 import { breedSessionApi, type BreedSessionPrincipal } from '../api/breeding';
 import { getErrorMessage } from '../api/client';
@@ -7,6 +8,9 @@ const BreedingLab = React.lazy(() => import('./BreedingLab').then((module) => ({
 
 export const breedSessionStorageKey = 'palpanel_breed_principal';
 
+// De-duplicates concurrent exchanges for the same ticket (e.g. StrictMode
+// re-running the effect). A rejected request is evicted immediately so a bad
+// ticket is never cached forever and a later retry reaches the backend again.
 const exchangeRequests = new Map<string, Promise<BreedSessionPrincipal>>();
 
 const exchangeOnce = (ticket: string) => {
@@ -14,7 +18,18 @@ const exchangeOnce = (ticket: string) => {
   if (current) return current;
   const request = breedSessionApi.exchange(ticket);
   exchangeRequests.set(ticket, request);
+  request.catch(() => {
+    if (exchangeRequests.get(ticket) === request) exchangeRequests.delete(ticket);
+  });
   return request;
+};
+
+const clearCachedPrincipal = () => {
+  try {
+    sessionStorage.removeItem(breedSessionStorageKey);
+  } catch {
+    // Storage can be unavailable (private mode / quota); nothing to clear.
+  }
 };
 
 const cachedPrincipal = (): BreedSessionPrincipal | null => {
@@ -27,7 +42,9 @@ const cachedPrincipal = (): BreedSessionPrincipal | null => {
 };
 
 export const BreedPortal: React.FC = () => {
-  const params = new URLSearchParams(window.location.search);
+  // Read route state from the router rather than window.location so the portal
+  // behaves identically under BrowserRouter, MemoryRouter and in tests.
+  const params = new URLSearchParams(useLocation().search);
   const ticket = params.get('ticket') || '';
   const quickQuery = params.get('quick') || '';
   const [principal, setPrincipal] = useState<BreedSessionPrincipal | null>(cachedPrincipal);
@@ -46,13 +63,20 @@ export const BreedPortal: React.FC = () => {
       .then((identity) => {
         if (!active) return;
         const merged = { ...cachedPrincipal(), ...identity };
-        sessionStorage.setItem(breedSessionStorageKey, JSON.stringify(merged));
+        try {
+          sessionStorage.setItem(breedSessionStorageKey, JSON.stringify(merged));
+        } catch {
+          // Ignore storage quota/private-mode errors; in-memory session still works.
+        }
         setPrincipal(merged);
         setState('ready');
       })
       .catch((reason) => {
+        // Always drop the stored principal on failure, even if this instance
+        // already unmounted: leaving it behind would let a stale entry resume
+        // a session the backend has just rejected.
+        clearCachedPrincipal();
         if (!active) return;
-        sessionStorage.removeItem(breedSessionStorageKey);
         setError(getErrorMessage(reason));
         setState('error');
       });
@@ -63,7 +87,11 @@ export const BreedPortal: React.FC = () => {
     setPrincipal((current) => {
       if (!current) return current;
       const updated = { ...current, balance };
-      sessionStorage.setItem(breedSessionStorageKey, JSON.stringify(updated));
+      try {
+        sessionStorage.setItem(breedSessionStorageKey, JSON.stringify(updated));
+      } catch {
+        // Ignore storage quota/private-mode errors.
+      }
       return updated;
     });
   };
@@ -89,7 +117,7 @@ export const BreedPortal: React.FC = () => {
           <ShieldCheck size={15} />
           <span>{principal.nickname || principal.player_uid}</span>
           <b>{principal.balance ?? '-'} 积分</b>
-          <a href="/" aria-label="退出配种会话" onClick={() => sessionStorage.removeItem(breedSessionStorageKey)}><LogOut size={15} /></a>
+          <a href="/" aria-label="退出配种会话" onClick={clearCachedPrincipal}><LogOut size={15} /></a>
         </div>
       </header>
       <main className="breed-portal-content">

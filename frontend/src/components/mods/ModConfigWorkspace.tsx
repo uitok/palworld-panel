@@ -80,6 +80,19 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
     ? adapters.find((item) => item.id === selection.id)
     : undefined;
 
+  // Read inside effects without making `adapters` a dependency. Actions like as
+  // initialize/enable replace the adapter list; if the selection effect below
+  // depended on it, that update would re-run the effect and wipe the notice or
+  // error the action had just displayed.
+  const adaptersRef = React.useRef(adapters);
+  useEffect(() => { adaptersRef.current = adapters; }, [adapters]);
+
+  // Monotonic request sequence: a response may only write state if no newer
+  // selection request has been issued since, so a slow response for a previous
+  // selection can never overwrite the files of the current one.
+  const filesRequestRef = React.useRef(0);
+  useEffect(() => () => { filesRequestRef.current += 1; }, []);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -96,7 +109,9 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
   }, []);
 
   useEffect(() => {
+    const requestId = filesRequestRef.current += 1;
     if (!selection) {
+      setLoading(false);
       setFiles([]);
       setSelectedFile(null);
       setDocument(null);
@@ -107,8 +122,9 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
     setDocument(null);
     setContent('');
     if (selection.kind === 'adapter') {
-      const adapter = adapters.find((item) => item.id === selection.id);
+      const adapter = adaptersRef.current.find((item) => item.id === selection.id);
       const nextFiles = adapter?.files || [];
+      setLoading(false);
       setFiles(nextFiles);
       setSelectedFile(nextFiles[0] || null);
       return;
@@ -116,12 +132,21 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
     setLoading(true);
     modConfigurationsApi.listFiles(selection.id)
       .then((items) => {
+        if (filesRequestRef.current !== requestId) return;
         setFiles(items);
         setSelectedFile(items[0] || null);
       })
-      .catch((reason) => setError(getErrorMessage(reason)))
-      .finally(() => setLoading(false));
-  }, [adapters, selection]);
+      .catch((reason) => {
+        if (filesRequestRef.current !== requestId) return;
+        setError(getErrorMessage(reason));
+      })
+      .finally(() => {
+        if (filesRequestRef.current !== requestId) return;
+        setLoading(false);
+      });
+    // `selection` is the only trigger by design; adapters are read via ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection]);
 
   useEffect(() => {
     if (!selection || !selectedFile) return;

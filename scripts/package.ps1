@@ -247,6 +247,7 @@ foreach ($maintenanceScript in @(
   Copy-Item -Force (Join-Path $RootDir (Join-Path "scripts" $maintenanceScript)) (Join-Path $PackageDir (Join-Path "maintenance" $maintenanceScript))
 }
 Copy-Item -Force (Join-Path $RootDir "LICENSE") (Join-Path $PackageDir "LICENSE")
+Copy-Item -Force (Join-Path $RootDir "LICENSE") (Join-Path $PackageDir "licenses\GPL-3.0.txt")
 Copy-Item -Force (Join-Path $RootDir "THIRD_PARTY_LICENSES.txt") (Join-Path $PackageDir "THIRD_PARTY_LICENSES.txt")
 Copy-Item -Force (Join-Path $RootDir "sav-cli\LICENSE") (Join-Path $PackageDir "licenses\sav-cli-LICENSE.txt")
 Copy-Item -Force (Join-Path $RootDir "third_party\palcalc\LICENSE.txt") (Join-Path $PackageDir "licenses\PalCalc-MIT.txt")
@@ -279,10 +280,11 @@ try {
   $env:PATH = $MingwBin + [System.IO.Path]::PathSeparator + $oldPath
   Invoke-GoBuildWithWindowsLockRetry -Arguments @("build", "-trimpath", "-ldflags", $savLdflags, "-o", (Join-Path $PackageDir "sav-cli.exe"), "./cmd/sav_cli") -WorkingDirectory (Join-Path $RootDir "sav-cli")
   Invoke-External (Join-Path $PackageDir "sav-cli.exe") @("verify-build", "--require-oodle") $PackageDir
-  $palcalcPublish = Join-Path $RootDir "dist\palcalc-win-x64"
+  $palcalcPublish = Join-Path $TempDir "palcalc-win-x64"
   if (Test-Path $palcalcPublish) { Remove-Item -Recurse -Force $palcalcPublish }
-  Invoke-External "dotnet" @("publish", (Join-Path $RootDir "palcalc-bridge\PalCalc.Bridge.csproj"), "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:UseSharedCompilation=false", "-o", $palcalcPublish) $RootDir
+  Invoke-External "dotnet" @("publish", (Join-Path $RootDir "palcalc-bridge\PalCalc.Bridge.csproj"), "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:UseSharedCompilation=false", "-p:NuGetAudit=true", "-o", $palcalcPublish) $RootDir
   Copy-Item -Force (Join-Path $palcalcPublish "palcalc-bridge.exe") (Join-Path $PackageDir "palcalc-bridge.exe")
+  Remove-Item -Recurse -Force $palcalcPublish
 } finally {
   $env:GOOS = $oldGoos
   $env:GOARCH = $oldGoarch

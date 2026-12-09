@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Activity, Dna, Egg, FlaskConical, GitBranch, LoaderCircle, Pause, Play, RotateCcw, Search, Sparkles, Square, Timer, Trees } from 'lucide-react';
-import { breedingApi, type BreedSessionPrincipal, type BreedingAccess, type BreedingSubmitInput } from '../api/breeding';
+import { breedingApi, isBreedingWaitAborted, type BreedSessionPrincipal, type BreedingAccess, type BreedingSubmitInput } from '../api/breeding';
 import { getErrorMessage } from '../api/client';
+import { isJobDone } from '../api/tasks';
 import { saveIndexApi } from '../api/saveIndex';
 import type { BreedingSolveResult, BreedingTreeNode, Job } from '../types';
 
@@ -57,6 +58,14 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState('');
   const [passiveQuery, setPassiveQuery] = useState('');
+  // Aborts the in-flight solve when the lab unmounts, so a late job response
+  // can never write state on an unmounted component.
+  const solveAbortRef = React.useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    solveAbortRef.current?.abort();
+    solveAbortRef.current = null;
+  }, []);
 
   useEffect(() => {
     if (!quickQuery.trim() || target || !catalog.data) return;
@@ -75,31 +84,50 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
   const passives = useMemo(() => (catalog.data?.passives || []).filter((passive) => `${passive.name} ${passive.id}`.toLowerCase().includes(passiveQuery.toLowerCase())).slice(0, 80), [catalog.data?.passives, passiveQuery]);
   const mutation = useMutation({
     mutationFn: async () => {
+      solveAbortRef.current?.abort();
+      const controller = new AbortController();
+      solveAbortRef.current = controller;
       const targets = targetQueue.length ? targetQueue : [{ id: 'current', palId: target, gender, required, optional, ivs }];
       const combined: BreedingSolveResult[] = [];
       setResult([]); setResultStale(false); setError('');
-      for (const queued of targets) {
-        const submitted = await breedingApi.submit({
-          owner_player_uid: restricted ? undefined : owner.trim() || undefined,
-          custom_container_ids: selectedContainers,
-          target: { pal_id: queued.palId, gender: queued.gender, required_passives: queued.required, optional_passives: queued.optional, iv_hp: queued.ivs.hp, iv_attack: queued.ivs.attack, iv_defense: queued.ivs.defense },
-          settings: { ...settings, allowed_surgery_passives: allowSurgery ? queued.required : [] },
-          game_settings: gameSettings,
-          result_limit: 20,
-        }, access);
-        const created = submitted.job;
-        if (restricted) onBalanceChange?.(submitted.balance);
-        setJob(created);
-        const completed = await breedingApi.waitForJob(created.id, access, setJob);
-        if (completed.status !== 'success') throw new Error(completed.error || '配种求解失败');
-        const response = await breedingApi.result(created.id, access);
-        setResultStale((current) => current || Boolean(response.stale));
-        combined.push(...(response.result?.results || []));
-        setResult([...combined]);
+      try {
+        for (const queued of targets) {
+          const submitted = await breedingApi.submit({
+            owner_player_uid: restricted ? undefined : owner.trim() || undefined,
+            custom_container_ids: selectedContainers,
+            target: { pal_id: queued.palId, gender: queued.gender, required_passives: queued.required, optional_passives: queued.optional, iv_hp: queued.ivs.hp, iv_attack: queued.ivs.attack, iv_defense: queued.ivs.defense },
+            settings: { ...settings, allowed_surgery_passives: allowSurgery ? queued.required : [] },
+            game_settings: gameSettings,
+            result_limit: 20,
+          }, access);
+          const created = submitted.job;
+          if (controller.signal.aborted) return null;
+          if (restricted) onBalanceChange?.(submitted.balance);
+          setJob(created);
+          const completed = await breedingApi.waitForJob(created.id, access, setJob, controller.signal);
+          if (controller.signal.aborted) return null;
+          if (completed.status !== 'success') throw new Error(completed.error || '配种求解失败');
+          const response = await breedingApi.result(created.id, access);
+          if (controller.signal.aborted) return null;
+          setResultStale((current) => current || Boolean(response.stale));
+          combined.push(...(response.result?.results || []));
+          setResult([...combined]);
+        }
+        return combined;
+      } catch (solveError) {
+        // An abort means the lab went away, not that the solve failed: keep the
+        // error banner clean so it doesn't flash on the way out.
+        if (isBreedingWaitAborted(solveError)) return null;
+        throw solveError;
+      } finally {
+        if (solveAbortRef.current === controller) solveAbortRef.current = null;
       }
-      return combined;
     },
-    onSuccess: (items) => { setResult(items); setSelected(0); },
+    onSuccess: (items) => {
+      if (!items) return;
+      setResult(items);
+      setSelected(0);
+    },
     onError: (submitError) => setError(getErrorMessage(submitError)),
   });
 
@@ -132,7 +160,22 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
     }
   };
   const activeResult = result[selected];
-  const running = Boolean(job && !['success', 'failed'].includes(job.status));
+  // `isJobDone` is the single source of truth for terminal states (success and
+  // failed, which is where canceled/completed are normalised by mapJobStatus),
+  // so a finished or cancelled job never shows as still running.
+  const running = Boolean(job && !isJobDone(job));
+
+  const controlJob = async (action: 'pause' | 'resume' | 'cancel') => {
+    if (!job) return;
+    setError('');
+    try {
+      await breedingApi[action](job.id, access);
+      const updated = await breedingApi.job(job.id, access);
+      setJob(updated);
+    } catch (controlError) {
+      setError(getErrorMessage(controlError));
+    }
+  };
 
   return (
     <div className="page-shell breeding-page">
@@ -177,7 +220,7 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
           <label className="toggle-setting"><span><strong>多个配种牧场</strong><small>允许路线阶段并行配种</small></span><input type="checkbox" checked={gameSettings.multiple_breeding_farms} onChange={(event) => setGameSettings({ ...gameSettings, multiple_breeding_farms: event.target.checked })} /></label>
           <label className="toggle-setting"><span><strong>多个孵化器</strong><small>允许多枚蛋并行孵化</small></span><input type="checkbox" checked={gameSettings.multiple_incubators} onChange={(event) => setGameSettings({ ...gameSettings, multiple_incubators: event.target.checked })} /></label>
           <button type="button" className="pp-button accent wide solve-button" disabled={(!target && !targetQueue.length) || mutation.isPending || (!restricted && (saveStatus.data?.state !== 'ready' || serviceStatus.data?.available === false))} onClick={() => mutation.mutate()}>{mutation.isPending ? <LoaderCircle className="animate-spin" size={16} /> : <Play size={16} />}开始计算{targetQueue.length > 1 ? `（${targetQueue.length} 个目标${restricted ? `，${targetQueue.length} 积分` : ''}）` : restricted ? '（1 积分）' : ''}</button>
-          {job && <div className="job-progress"><span><strong>{jobMessageLabel(job.message, job.status)}</strong><small>{job.progress}%</small></span><div><i style={{ width: `${job.progress}%` }} /></div>{running && <div className="job-actions"><button type="button" onClick={() => void breedingApi.pause(job.id, access)}><Pause size={14} />暂停</button><button type="button" onClick={() => void breedingApi.resume(job.id, access)}><RotateCcw size={14} />恢复</button><button type="button" onClick={() => void breedingApi.cancel(job.id, access)}><Square size={14} />取消</button></div>}</div>}
+          {job && <div className="job-progress"><span><strong>{jobMessageLabel(job.message, job.status)}</strong><small>{job.progress}%</small></span><div><i style={{ width: `${job.progress}%` }} /></div>{running && <div className="job-actions"><button type="button" onClick={() => void controlJob('pause')}><Pause size={14} />暂停</button><button type="button" onClick={() => void controlJob('resume')}><RotateCcw size={14} />恢复</button><button type="button" onClick={() => void controlJob('cancel')}><Square size={14} />取消</button></div>}</div>}
         </section>
       </div>
 

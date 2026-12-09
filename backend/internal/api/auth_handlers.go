@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -24,11 +25,28 @@ func newAuthRateLimiter() *authRateLimiter {
 	return &authRateLimiter{attempts: map[string][]time.Time{}, now: time.Now}
 }
 
+const maxAuthRateLimiterKeys = 4096
+
 func (l *authRateLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	cutoff := now.Add(-5 * time.Minute)
+	if len(l.attempts) >= maxAuthRateLimiterKeys {
+		for k, timestamps := range l.attempts {
+			kept := timestamps[:0]
+			for _, ts := range timestamps {
+				if ts.After(cutoff) {
+					kept = append(kept, ts)
+				}
+			}
+			if len(kept) == 0 {
+				delete(l.attempts, k)
+			} else {
+				l.attempts[k] = kept
+			}
+		}
+	}
 	recent := l.attempts[key][:0]
 	for _, attempt := range l.attempts[key] {
 		if attempt.After(cutoff) {
@@ -237,14 +255,50 @@ func sessionPayload(principal Principal) gin.H {
 
 func setSessionCookie(c *gin.Context, token string) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(panelauth.SessionCookieName, token, int(panelauth.SessionLifetime.Seconds()), "/", "", requestIsHTTPS(c.Request), true)
+	c.SetCookie(panelauth.SessionCookieName, token, int(panelauth.SessionLifetime.Seconds()), "/", "", requestIsHTTPS(c.Request, nil), true)
 }
 
 func clearSessionCookie(c *gin.Context) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(panelauth.SessionCookieName, "", -1, "/", "", requestIsHTTPS(c.Request), true)
+	c.SetCookie(panelauth.SessionCookieName, "", -1, "/", "", requestIsHTTPS(c.Request, nil), true)
 }
 
-func requestIsHTTPS(request *http.Request) bool {
-	return request.TLS != nil || strings.EqualFold(strings.TrimSpace(request.Header.Get("X-Forwarded-Proto")), "https")
+func isTrustedProxyAddr(remoteAddr string, trusted []string) bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(remoteAddr))
+	if err != nil {
+		host = strings.TrimSpace(remoteAddr)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if len(trusted) == 0 {
+		return ip.IsLoopback()
+	}
+	for _, entry := range trusted {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if _, network, err := net.ParseCIDR(entry); err == nil {
+			if network.Contains(ip) {
+				return true
+			}
+			continue
+		}
+		if candidate := net.ParseIP(entry); candidate != nil && candidate.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func requestIsHTTPS(request *http.Request, trustedProxies []string) bool {
+	if request.TLS != nil {
+		return true
+	}
+	if !isTrustedProxyAddr(request.RemoteAddr, trustedProxies) {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(request.Header.Get("X-Forwarded-Proto")), "https")
 }

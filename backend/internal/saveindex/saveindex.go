@@ -28,6 +28,8 @@ const (
 	staleAfterRebuildFailureWarning = "returning stale save index after rebuild failed"
 	oodleHealthTimeout              = time.Second
 	oodleHealthCacheTTL             = 5 * time.Second
+	maxIndexerResponseBytes         = 64 << 20
+	maxHealthResponseBytes          = 1 << 20
 )
 
 var (
@@ -635,9 +637,12 @@ func (m *Manager) callIndexer(ctx context.Context, worldDir string) (Index, erro
 		return Index{}, classifyIndexerRequestError(err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxIndexerResponseBytes+1))
 	if err != nil {
 		return Index{}, err
+	}
+	if len(raw) > maxIndexerResponseBytes {
+		return Index{}, fmt.Errorf("save indexer response exceeds the %d byte limit", maxIndexerResponseBytes)
 	}
 	var envelope sidecarEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
@@ -716,7 +721,7 @@ func (m *Manager) probeOodleAvailability(ctx context.Context) *bool {
 			Oodle *bool `json:"oodle"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxHealthResponseBytes)).Decode(&envelope); err != nil {
 		m.oodleAt = time.Now()
 		m.oodle = nil
 		return nil
@@ -758,7 +763,7 @@ func (m *Manager) loadCache() (cacheFile, error) {
 	}
 
 	if m.cacheLoaded && m.cache != nil && m.cacheMTime.Equal(st.ModTime()) {
-		return *m.cache, nil
+		return cloneCacheFile(*m.cache), nil
 	}
 
 	var cached cacheFile
@@ -773,7 +778,15 @@ func (m *Manager) loadCache() (cacheFile, error) {
 	m.cache = &cached
 	m.cacheMTime = st.ModTime()
 	m.cacheLoaded = true
-	return cached, nil
+	return cloneCacheFile(cached), nil
+}
+
+// cloneCacheFile gives callers warning slices of their own. Callers append to
+// them, and sharing the backing array with the cached copy would race.
+func cloneCacheFile(cached cacheFile) cacheFile {
+	cached.Index.Warnings = append([]string{}, cached.Index.Warnings...)
+	cached.Status.Warnings = append([]string{}, cached.Status.Warnings...)
+	return cached
 }
 
 func (m *Manager) saveCache(fingerprint string, index Index, status Status) error {
@@ -820,7 +833,7 @@ func (m *Manager) saveCache(fingerprint string, index Index, status Status) erro
 	}
 	st, err := os.Stat(path)
 	if err == nil {
-		copy := cached
+		copy := cloneCacheFile(cached)
 		m.cache = &copy
 		m.cacheMTime = st.ModTime()
 		m.cacheLoaded = true

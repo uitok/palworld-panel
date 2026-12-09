@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"palpanel/internal/db"
 )
@@ -161,8 +164,39 @@ func TestCredentialValidation(t *testing.T) {
 	if _, err := HashPassword("short"); !errors.Is(err, ErrInvalidPassword) {
 		t.Fatalf("short password error = %v", err)
 	}
+	longPassword := strings.Repeat("长密码Abc123!", 9) // >72 bytes, <=128 bytes
+	longHash, err := HashPassword(longPassword)
+	if err != nil {
+		t.Fatalf("long password (>72 bytes) failed: %v", err)
+	}
+	if !strings.HasPrefix(longHash, sha256BcryptPrefix) || !VerifyPassword(longHash, longPassword) {
+		t.Fatalf("sha256-bcrypt hash verification failed: %q", longHash)
+	}
+	if VerifyPassword(longHash, longPassword+"x") {
+		t.Fatal("modified long password unexpectedly matched")
+	}
+
 	store := openAuthTestStore(t)
-	if _, err := New(store).CreateAPIKey(context.Background(), "missing", ""); !errors.Is(err, ErrInvalidKeyName) {
+	service := New(store)
+	legacyPass := "legacy-bcrypt-password-123"
+	legacyRaw, err := bcrypt.GenerateFromPassword([]byte(legacyPass), PasswordCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateInitialUser(context.Background(), db.User{
+		ID: "usr_legacy", Username: "legacyadmin", PasswordHash: string(legacyRaw), Role: "admin",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.Login(context.Background(), "legacyadmin", legacyPass); err != nil {
+		t.Fatalf("legacy bcrypt login failed: %v", err)
+	}
+	upgraded, err := store.GetUserByUsername(context.Background(), "legacyadmin")
+	if err != nil || !strings.HasPrefix(upgraded.PasswordHash, sha256BcryptPrefix) {
+		t.Fatalf("expected legacy hash to transparently upgrade, got %q (err=%v)", upgraded.PasswordHash, err)
+	}
+
+	if _, err := service.CreateAPIKey(context.Background(), "missing", ""); !errors.Is(err, ErrInvalidKeyName) {
 		t.Fatalf("invalid key name error = %v", err)
 	}
 }

@@ -112,6 +112,14 @@ run_steamcmd_logged() {
 download_workshop() {
   local item_id="${1:?workshop item id is required}"
   local account_name="${2:?Steam account name is required}"
+  if [[ ! "$item_id" =~ ^[0-9]{1,20}$ ]]; then
+    echo "invalid workshop item id" >&2
+    return 64
+  fi
+  if [[ ! "$account_name" =~ ^[A-Za-z0-9_]{3,64}$ ]]; then
+    echo "invalid Steam account name" >&2
+    return 64
+  fi
   local app_id="${PALPANEL_WORKSHOP_APP_ID:-1623730}"
   mkdir -p /data/workshop/.steamcmd
   set +e
@@ -194,12 +202,14 @@ steam_auth_verify() {
 
 steam_auth_runscript() {
   local script_path="${1:?SteamCMD runscript path is required}"
-  if [[ "$script_path" != /run/palpanel/* || ! -f "$script_path" ]]; then
+  local resolved_path
+  resolved_path="$(realpath -m -- "$script_path" 2>/dev/null || true)"
+  if [[ -z "$resolved_path" || "$resolved_path" != /run/palpanel/* || ! -f "$resolved_path" ]]; then
     echo "invalid SteamCMD runscript path" >&2
     return 64
   fi
   set +e
-  /opt/steamcmd/steamcmd.sh +runscript "$script_path"
+  /opt/steamcmd/steamcmd.sh +runscript "$resolved_path"
   local status=$?
   set -e
   restore_host_ownership "$steam_home"
@@ -288,11 +298,12 @@ start_server() {
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/palpanel-runtime-$(id -u)}"
   mkdir -p "$XDG_RUNTIME_DIR"
   chmod 700 "$XDG_RUNTIME_DIR" || true
+  local fifo_dir
   local fifo
   local logger_pid
   local status
-  fifo="$(mktemp /tmp/palpanel-server-log.XXXXXX)"
-  rm -f "$fifo"
+  fifo_dir="$(mktemp -d /tmp/palpanel-server-log.XXXXXX)"
+  fifo="$fifo_dir/log.fifo"
   mkfifo "$fifo"
   stream_server_logs < "$fifo" &
   logger_pid=$!
@@ -312,7 +323,7 @@ start_server() {
   set -e
 
   trap - TERM INT
-  rm -f "$fifo"
+  rm -rf "$fifo_dir"
   return "$status"
 }
 

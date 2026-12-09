@@ -1,11 +1,41 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import hashlib
 import secrets
+import sqlite3
 import time
 from pathlib import Path
+from typing import AsyncIterator
 
 import aiosqlite
+
+BUSY_TIMEOUT_MS = 5000
+# binding.status values derived from the player catalog. A sync may freely
+# switch a binding between these two, but must never overwrite an
+# administrator-set status (frozen/unbound) with one of them.
+STATUS_ACTIVE = "active"
+STATUS_MISSING = "missing"
+# Statuses owned by an administrator (/paladmin 冻结, 解绑). Catalog syncs leave them untouched.
+ADMIN_STATUSES = frozenset({"frozen", "unbound"})
+CHALLENGE_TTL_SECONDS = 300
+
+
+class CatalogConflict(Exception):
+    """A player could not be written to the catalog because of a key conflict."""
+
+    def __init__(self, player_uid: str, nickname: str, reason: str):
+        super().__init__(f"{player_uid} ({nickname}): {reason}")
+        self.player_uid = player_uid
+        self.nickname = nickname
+        self.reason = reason
+
+
+@asynccontextmanager
+async def _connect(path: Path) -> AsyncIterator[aiosqlite.Connection]:
+    async with aiosqlite.connect(path) as db:
+        await db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+        yield db
 
 
 async def _fetchone(db: aiosqlite.Connection, query: str, params: tuple = ()):
@@ -22,7 +52,7 @@ class PalPanelStore:
 
     async def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -68,11 +98,69 @@ class PalPanelStore:
                 """
             )
             await db.commit()
-        await self.release_expired_reservations()
+        await self.migrate_legacy_frozen_bindings()
+        await self.cleanup_expired()
+
+    async def migrate_legacy_frozen_bindings(self) -> int:
+        """Rename the legacy catalog-derived "frozen" status to "missing".
+
+        Earlier plugin versions wrote ``frozen`` both when an administrator
+        froze a binding (/paladmin 冻结) and when a catalog sync found the
+        player missing. The two mean different things, so the stored value is
+        renamed to ``missing`` unless the audit log proves an administrator
+        froze that account. Only an audit entry distinguishes them; a legacy
+        ``frozen`` row without one is treated as catalog-derived and becomes
+        ``missing`` (the next sync then corrects it either way).
+        """
+        now = int(time.time())
+        async with _connect(self.path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            rows = await db.execute_fetchall("SELECT qq_id FROM bindings WHERE status='frozen'")
+            migrated = 0
+            for (qq_id,) in rows:
+                audit = await _fetchone(
+                    db,
+                    "SELECT action FROM audit_logs WHERE action LIKE 'binding.%' AND target=? ORDER BY created_at DESC LIMIT 1",
+                    (qq_id,),
+                )
+                if audit is None or audit[0] != "binding.frozen":
+                    await db.execute(
+                        "UPDATE bindings SET status=?,updated_at=? WHERE qq_id=? AND status='frozen'",
+                        (STATUS_MISSING, now, qq_id),
+                    )
+                    migrated += 1
+            await db.commit()
+            return migrated
+
+    async def cleanup_expired(self) -> dict[str, int]:
+        """Drop expired tickets, challenges and settled reservations.
+
+        Expired reservations are first refunded through the same path used by
+        ``release_expired_reservations`` so balances stay correct.
+        """
+        refunded = await self.release_expired_reservations()
+        now = int(time.time())
+        async with _connect(self.path) as db:
+            tickets = await db.execute("DELETE FROM login_tickets WHERE expires_at<? OR used_at>0", (now,))
+            challenges = await db.execute(
+                "DELETE FROM binding_challenges WHERE (status='pending' AND expires_at<?) OR status IN ('used','expired')",
+                (now,),
+            )
+            reservations = await db.execute(
+                "DELETE FROM credit_reservations WHERE status IN ('committed','released','expired') AND expires_at<?",
+                (now - 86400,),
+            )
+            await db.commit()
+            return {
+                "refunded_reservations": refunded,
+                "tickets": tickets.rowcount if tickets.rowcount is not None else 0,
+                "challenges": challenges.rowcount if challenges.rowcount is not None else 0,
+                "reservations": reservations.rowcount if reservations.rowcount is not None else 0,
+            }
 
     async def release_expired_reservations(self) -> int:
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
             rows = await db.execute_fetchall(
                 "SELECT id,qq_id,amount FROM credit_reservations WHERE status='reserved' AND expires_at<?",
@@ -84,27 +172,75 @@ class PalPanelStore:
             await db.commit()
             return len(rows)
 
-    async def sync_catalog(self, players: list[dict], fingerprint: str) -> None:
+    async def sync_catalog(self, players: list[dict], fingerprint: str) -> dict:
+        """Replace the player catalog and derive binding statuses from it.
+
+        Only catalog-derived statuses (``active``/``missing``) are written.
+        Bindings an administrator froze or unbound keep that status no matter
+        what the catalog says, until an administrator changes it again.
+
+        A player that conflicts with another one (duplicate ``player_uid`` in
+        the payload, or a ``player_uid`` already claimed by a binding) is
+        skipped and reported in ``conflicts``; every other player is still
+        synced. The whole call never raises on a single bad row.
+        """
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        conflicts: list[dict] = []
+        prepared: dict[str, tuple] = {}
+        for player in players:
+            player_uid = str(player.get("player_uid", ""))
+            nickname = str(player.get("nickname", ""))
+            if not player_uid:
+                conflicts.append({"player_uid": player_uid, "nickname": nickname, "reason": "empty player_uid"})
+                continue
+            previous = prepared.get(player_uid)
+            if previous is not None and previous[1] != nickname:
+                conflicts.append({"player_uid": player_uid, "nickname": nickname, "reason": "duplicate player_uid with a different nickname"})
+                continue
+            prepared[player_uid] = (
+                player_uid, nickname, 1 if player.get("online") else 0, fingerprint, now,
+            )
+        async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            await db.execute("DELETE FROM player_catalog")
-            await db.executemany(
-                "INSERT INTO player_catalog(player_uid,nickname,online,source_fingerprint,updated_at) VALUES(?,?,?,?,?)",
-                [(str(p["player_uid"]), str(p["nickname"]), 1 if p.get("online") else 0, fingerprint, now) for p in players],
-            )
-            await db.execute(
-                "UPDATE bindings SET status='frozen',updated_at=? WHERE player_uid NOT IN (SELECT player_uid FROM player_catalog)",
-                (now,),
-            )
-            await db.execute(
-                "UPDATE bindings SET status='active',source_fingerprint=(SELECT source_fingerprint FROM player_catalog WHERE player_uid=bindings.player_uid),updated_at=? WHERE player_uid IN (SELECT player_uid FROM player_catalog)",
-                (now,),
-            )
-            await db.commit()
+            synced = 0
+            try:
+                await db.execute("DELETE FROM player_catalog")
+                for row in prepared.values():
+                    try:
+                        await db.execute(
+                            "INSERT INTO player_catalog(player_uid,nickname,online,source_fingerprint,updated_at) VALUES(?,?,?,?,?)",
+                            row,
+                        )
+                        synced += 1
+                    except sqlite3.IntegrityError as exc:
+                        conflicts.append({"player_uid": row[0], "nickname": row[1], "reason": str(exc)})
+                # Catalog-derived transitions. Each UPDATE is a plain swap between
+                # the two derived values, so repeating a sync changes nothing.
+                await db.execute(
+                    "UPDATE bindings SET source_fingerprint=?,status=?,updated_at=? "
+                    "WHERE status IN (?,?) AND player_uid IN (SELECT player_uid FROM player_catalog)",
+                    (fingerprint, STATUS_ACTIVE, now, STATUS_ACTIVE, STATUS_MISSING),
+                )
+                await db.execute(
+                    "UPDATE bindings SET status=?,updated_at=? "
+                    "WHERE status IN (?,?) AND player_uid NOT IN (SELECT player_uid FROM player_catalog)",
+                    (STATUS_MISSING, now, STATUS_ACTIVE, STATUS_MISSING),
+                )
+                await db.commit()
+            except sqlite3.IntegrityError as exc:
+                await db.rollback()
+                raise CatalogConflict("", "", str(exc)) from exc
+        return {"synced": synced, "conflicts": conflicts}
+
+    async def catalog_conflict_message(self, conflicts: list[dict]) -> str:
+        if not conflicts:
+            return ""
+        parts = [f"{item['nickname'] or '未命名'}（{item['player_uid'] or '无 UID'}）" for item in conflicts[:5]]
+        more = f" 等 {len(conflicts)} 个" if len(conflicts) > 5 else ""
+        return "以下玩家因 UID 冲突未同步：" + "、".join(parts) + more + "。"
 
     async def player_by_nickname(self, nickname: str) -> list[dict]:
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             db.row_factory = aiosqlite.Row
             rows = await db.execute_fetchall("SELECT * FROM player_catalog WHERE nickname=? COLLATE NOCASE", (nickname.strip(),))
             return [dict(row) for row in rows]
@@ -113,7 +249,7 @@ class PalPanelStore:
         challenge_id = secrets.token_hex(12)
         now = int(time.time())
         code_hash = hashlib.sha256(code.encode()).hexdigest()
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("UPDATE binding_challenges SET status='expired' WHERE qq_id=? AND status='pending'", (qq_id,))
             await db.execute(
                 "INSERT INTO binding_challenges VALUES(?,?,?,?,?,?,?,?)",
@@ -125,7 +261,7 @@ class PalPanelStore:
     async def confirm_challenge(self, qq_id: str, code: str) -> dict | None:
         now = int(time.time())
         code_hash = hashlib.sha256(code.encode()).hexdigest()
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             row = await _fetchone(db,
@@ -137,23 +273,27 @@ class PalPanelStore:
                 return None
             item = dict(row)
             await db.execute("UPDATE binding_challenges SET status='used' WHERE id=?", (item["id"],))
-            await db.execute(
-                "INSERT INTO bindings(qq_id,player_uid,nickname,source_fingerprint,status,verified_at,updated_at) VALUES(?,?,?,'','active',?,?) ON CONFLICT(qq_id) DO UPDATE SET player_uid=excluded.player_uid,nickname=excluded.nickname,status='active',verified_at=excluded.verified_at,updated_at=excluded.updated_at",
-                (qq_id, item["player_uid"], item["nickname"], now, now),
-            )
+            try:
+                await db.execute(
+                    "INSERT INTO bindings(qq_id,player_uid,nickname,source_fingerprint,status,verified_at,updated_at) VALUES(?,?,?,'','active',?,?) ON CONFLICT(qq_id) DO UPDATE SET player_uid=excluded.player_uid,nickname=excluded.nickname,status='active',verified_at=excluded.verified_at,updated_at=excluded.updated_at",
+                    (qq_id, item["player_uid"], item["nickname"], now, now),
+                )
+            except sqlite3.IntegrityError as exc:
+                await db.rollback()
+                raise CatalogConflict(str(item["player_uid"]), str(item["nickname"]), "player_uid is already bound to another QQ account") from exc
             await db.execute("INSERT OR IGNORE INTO accounts VALUES(?,0,?,?)", (qq_id, now, now))
             await db.commit()
             return item
 
     async def binding(self, qq_id: str) -> dict | None:
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             db.row_factory = aiosqlite.Row
             row = await _fetchone(db, "SELECT * FROM bindings WHERE qq_id=?", (qq_id,))
             return dict(row) if row else None
 
     async def checkin(self, qq_id: str, local_date: str, points: int) -> tuple[bool, int]:
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
             await db.execute("INSERT OR IGNORE INTO accounts VALUES(?,0,?,?)", (qq_id, now, now))
             cursor = await db.execute("INSERT OR IGNORE INTO checkins VALUES(?,?,?,?)", (qq_id, local_date, points, now))
@@ -166,22 +306,32 @@ class PalPanelStore:
             return awarded, int(row[0])
 
     async def balance(self, qq_id: str) -> int:
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             row = await _fetchone(db, "SELECT balance FROM accounts WHERE qq_id=?", (qq_id,))
             return int(row[0]) if row else 0
 
     async def reserve(self, qq_id: str, reference_id: str, amount: int, ttl: int = 900) -> tuple[bool, str, int]:
+        if amount < 0:
+            # A negative amount would credit the account instead of reserving.
+            raise ValueError("reservation amount must not be negative")
         await self.release_expired_reservations()
         now = int(time.time())
         reservation_id = secrets.token_hex(12)
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            existing = await _fetchone(db, "SELECT id,status FROM credit_reservations WHERE reference_id=?", (reference_id,))
+            existing = await _fetchone(db, "SELECT id,qq_id,status FROM credit_reservations WHERE reference_id=?", (reference_id,))
             if existing:
+                existing_id, existing_qq, existing_status = str(existing[0]), str(existing[1]), str(existing[2])
                 balance_row = await _fetchone(db, "SELECT balance FROM accounts WHERE qq_id=?", (qq_id,))
                 balance = int(balance_row[0]) if balance_row else 0
                 await db.rollback()
-                return True, str(existing[0]), balance
+                # Idempotent replay is only valid for the same account and only
+                # while the reservation is still open. Any other reuse of the
+                # reference id is rejected instead of handing out someone
+                # else's reservation.
+                if existing_qq == qq_id and existing_status == "reserved":
+                    return True, existing_id, balance
+                return False, "", balance
             row = await _fetchone(db, "SELECT balance FROM accounts WHERE qq_id=?", (qq_id,))
             balance = int(row[0]) if row else 0
             if balance < amount:
@@ -194,19 +344,23 @@ class PalPanelStore:
 
     async def admin_binding(self, actor: str, qq_id: str, player_uid: str, nickname: str) -> None:
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
             await db.execute("INSERT OR IGNORE INTO accounts VALUES(?,0,?,?)", (qq_id, now, now))
-            await db.execute(
-                "INSERT INTO bindings(qq_id,player_uid,nickname,source_fingerprint,status,verified_at,updated_at) VALUES(?,?,?,'','active',?,?) ON CONFLICT(qq_id) DO UPDATE SET player_uid=excluded.player_uid,nickname=excluded.nickname,status='active',verified_at=excluded.verified_at,updated_at=excluded.updated_at",
-                (qq_id, player_uid, nickname, now, now),
-            )
+            try:
+                await db.execute(
+                    "INSERT INTO bindings(qq_id,player_uid,nickname,source_fingerprint,status,verified_at,updated_at) VALUES(?,?,?,'','active',?,?) ON CONFLICT(qq_id) DO UPDATE SET player_uid=excluded.player_uid,nickname=excluded.nickname,status='active',verified_at=excluded.verified_at,updated_at=excluded.updated_at",
+                    (qq_id, player_uid, nickname, now, now),
+                )
+            except sqlite3.IntegrityError as exc:
+                await db.rollback()
+                raise CatalogConflict(str(player_uid), str(nickname), "player_uid is already bound to another QQ account") from exc
             await db.execute("INSERT INTO audit_logs VALUES(?,?,?,?,?,?)", (secrets.token_hex(12), actor, "binding.manual", qq_id, player_uid, now))
             await db.commit()
 
     async def set_binding_status(self, actor: str, qq_id: str, status: str) -> bool:
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             cursor = await db.execute("UPDATE bindings SET status=?,updated_at=? WHERE qq_id=?", (status, now, qq_id))
             changed = cursor.rowcount == 1
             if changed:
@@ -216,7 +370,7 @@ class PalPanelStore:
 
     async def adjust_points(self, actor: str, qq_id: str, delta: int, reason: str) -> int:
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
             await db.execute("INSERT OR IGNORE INTO accounts VALUES(?,0,?,?)", (qq_id, now, now))
             row = await _fetchone(db, "SELECT balance FROM accounts WHERE qq_id=?", (qq_id,))
@@ -229,7 +383,7 @@ class PalPanelStore:
             return next_balance
 
     async def ledger(self, qq_id: str, limit: int = 10) -> list[dict]:
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             db.row_factory = aiosqlite.Row
             rows = await db.execute_fetchall(
                 "SELECT delta,reason,reference_id,created_at FROM credit_ledger WHERE qq_id=? ORDER BY created_at DESC LIMIT ?",
@@ -239,7 +393,7 @@ class PalPanelStore:
 
     async def settle(self, reservation_id: str, commit: bool) -> bool:
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("BEGIN IMMEDIATE")
             row = await _fetchone(db, "SELECT qq_id,amount,reference_id,status FROM credit_reservations WHERE id=?", (reservation_id,))
             if not row or row[3] != "reserved":
@@ -258,7 +412,7 @@ class PalPanelStore:
         token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             await db.execute("INSERT INTO login_tickets VALUES(?,?,?,?,?)", (token_hash, qq_id, now + ttl, 0, now))
             await db.commit()
         return token
@@ -266,7 +420,7 @@ class PalPanelStore:
     async def exchange_ticket(self, token: str) -> dict | None:
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         now = int(time.time())
-        async with aiosqlite.connect(self.path) as db:
+        async with _connect(self.path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             row = await _fetchone(db, "SELECT qq_id FROM login_tickets WHERE token_hash=? AND used_at=0 AND expires_at>=?", (token_hash, now))

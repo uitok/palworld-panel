@@ -275,7 +275,10 @@ func (r *Reader) Property(typeName string, size int64, path string, nestedCustom
 		if err != nil {
 			return nil, err
 		}
-		values := make([]any, 0, count)
+		if err := r.checkCount("set", count); err != nil {
+			return nil, err
+		}
+		values := make([]any, 0, min(count, maxPreallocCount))
 		for range count {
 			v, err := r.PropValue(elemType, "", path+".Value")
 			if err != nil {
@@ -406,6 +409,9 @@ func (r *Reader) ArrayProperty(arrayType string, size int64, path string) (map[s
 	if count > 10_000_000 {
 		return nil, fmt.Errorf("array count is unreasonable: %d", count)
 	}
+	if err := r.checkCount("array", count); err != nil {
+		return nil, err
+	}
 	if arrayType == "StructProperty" {
 		propName, err := r.FString()
 		if err != nil {
@@ -429,7 +435,7 @@ func (r *Reader) ArrayProperty(arrayType string, size int64, path string) (map[s
 		if err := r.Skip(1); err != nil {
 			return nil, err
 		}
-		values := make([]any, 0, count)
+		values := make([]any, 0, min(count, maxPreallocCount))
 		for range count {
 			v, err := r.StructValue(typeName, path+"."+propName)
 			if err != nil {
@@ -448,7 +454,7 @@ func (r *Reader) ArrayProperty(arrayType string, size int64, path string) (map[s
 
 func (r *Reader) ArrayValue(arrayType string, count uint32, size int64, path string) ([]any, error) {
 	if arrayType == "ByteProperty" && size == int64(count) {
-		values := make([]any, 0, count)
+		values := make([]any, 0, min(count, maxPreallocCount))
 		for range count {
 			b, err := r.Byte()
 			if err != nil {
@@ -458,7 +464,7 @@ func (r *Reader) ArrayValue(arrayType string, count uint32, size int64, path str
 		}
 		return values, nil
 	}
-	values := make([]any, 0, count)
+	values := make([]any, 0, min(count, maxPreallocCount))
 	for range count {
 		var v any
 		var err error
@@ -515,6 +521,9 @@ func (r *Reader) MapProperty(path string) (map[string]any, error) {
 	if count > 10_000_000 {
 		return nil, fmt.Errorf("map count is unreasonable: %d", count)
 	}
+	if err := r.checkCount("map", count); err != nil {
+		return nil, err
+	}
 	keyStructType := ""
 	valueStructType := ""
 	if keyType == "StructProperty" {
@@ -523,7 +532,7 @@ func (r *Reader) MapProperty(path string) (map[string]any, error) {
 	if valueType == "StructProperty" {
 		valueStructType = hintOr(path+".Value", "StructProperty")
 	}
-	values := make([]any, 0, count)
+	values := make([]any, 0, min(count, maxPreallocCount))
 	for range count {
 		key, err := r.PropValue(keyType, keyStructType, path+".Key")
 		if err != nil {

@@ -108,7 +108,9 @@ func (c *Client) post(ctx context.Context, path string, payload any) (json.RawMe
 	}
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	nonceBytes := make([]byte, 18)
-	_, _ = rand.Read(nonceBytes)
+	if _, err := rand.Read(nonceBytes); err != nil {
+		return nil, fmt.Errorf("generate astrbot nonce: %w", err)
+	}
 	nonce := base64.RawURLEncoding.EncodeToString(nonceBytes)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-PalPanel-Id", c.cfg.AstrBotPanelID)

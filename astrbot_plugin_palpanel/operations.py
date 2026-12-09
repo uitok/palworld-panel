@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
+
+# AstrBot's MessageType value for a one-to-one chat.
+PRIVATE_MESSAGE_TYPE = "FriendMessage"
 
 
 def unwrap(payload: dict[str, Any]) -> Any:
@@ -30,6 +35,39 @@ def admin_allowed(admin_qq_ids: str | list[str] | tuple[str, ...] | set[str] | N
     else:
         admins = {str(item).strip() for item in (admin_qq_ids or []) if str(item).strip()}
     return str(sender_id or "").strip() in admins
+
+
+def ticket_ttl_minutes(ticket_ttl_seconds: Any) -> int:
+    """Render the configured ticket TTL in whole minutes, never below one."""
+    try:
+        seconds = int(ticket_ttl_seconds)
+    except (TypeError, ValueError):
+        seconds = 300
+    return max(1, math.ceil(seconds / 60))
+
+
+def private_session(unified_msg_origin: Any, sender_id: Any) -> str:
+    """Build the private-chat session for the sender of an event.
+
+    AstrBot encodes a session as ``<platform_id>:<MessageType>:<session_id>``
+    and a private chat is addressed by the sender's own id. Returns an empty
+    string when the origin is malformed or the sender is unknown, so callers
+    must never fall back to posting the link somewhere public.
+    """
+    origin = str(unified_msg_origin or "")
+    sender = str(sender_id or "").strip()
+    parts = origin.split(":", 2)
+    if len(parts) != 3 or not parts[0].strip() or not sender:
+        return ""
+    return f"{parts[0].strip()}:{PRIVATE_MESSAGE_TYPE}:{sender}"
+
+
+def breeding_link(panel_public_url: Any, panel_url: Any, token: str, query: str = "") -> str:
+    base = str(panel_public_url or panel_url or "").rstrip("/")
+    link = f"{base}/breeding?ticket={quote(token)}"
+    if query.strip():
+        link += f"&quick={quote(query.strip())}"
+    return link
 
 
 @dataclass

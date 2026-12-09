@@ -1,9 +1,11 @@
 package sidecar
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -13,8 +15,30 @@ import (
 	"palpanel/sav-cli/internal/sav"
 )
 
+// maxRequestBody bounds the JSON sent to /index. A request only names a
+// save directory, so anything larger is not a legitimate request.
+const maxRequestBody = 1 << 20
+
+const (
+	defaultIndexTimeout = 120 * time.Second
+	minIndexTimeout     = 1 * time.Second
+	maxIndexTimeout     = 600 * time.Second
+
+	defaultMaxConcurrency = 2
+	minMaxConcurrency     = 1
+	maxMaxConcurrency     = 8
+)
+
+// indexTimeout and maxConcurrency are read when a server is created. They are
+// variables so tests can exercise the limits without waiting real minutes.
+var (
+	indexTimeout   = defaultIndexTimeout
+	maxConcurrency = envMaxConcurrency()
+)
+
 type Server struct {
-	mux *http.ServeMux
+	mux       *http.ServeMux
+	semaphore chan struct{}
 }
 
 type indexRequest struct {
@@ -35,8 +59,36 @@ type errorPayload struct {
 	Message string `json:"message"`
 }
 
+// envMaxConcurrency reads SAV_CLI_MAX_CONCURRENCY and clamps it to
+// [minMaxConcurrency, maxMaxConcurrency]. An unset or malformed value falls
+// back to the default instead of failing startup.
+func envMaxConcurrency() int {
+	raw := strings.TrimSpace(os.Getenv("SAV_CLI_MAX_CONCURRENCY"))
+	if raw == "" {
+		return defaultMaxConcurrency
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return defaultMaxConcurrency
+	}
+	return clampInt(value, minMaxConcurrency, maxMaxConcurrency)
+}
+
+func clampInt(value, low, high int) int {
+	if value < low {
+		return low
+	}
+	if value > high {
+		return high
+	}
+	return value
+}
+
 func New() *Server {
-	s := &Server{mux: http.NewServeMux()}
+	s := &Server{
+		mux:       http.NewServeMux(),
+		semaphore: make(chan struct{}, maxConcurrency),
+	}
 	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc("/index", s.index)
 	return s
@@ -69,8 +121,14 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.Body.Close()
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 	var req indexRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, envelope{OK: false, Error: &errorPayload{Code: "request_too_large", Message: "request body exceeds the limit of " + strconv.Itoa(maxRequestBody) + " bytes"}})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, envelope{OK: false, Error: &errorPayload{Code: "bad_request", Message: err.Error()}})
 		return
 	}
@@ -79,7 +137,20 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, envelope{OK: false, Error: &errorPayload{Code: "save_path_required", Message: "save_dir is required"}})
 		return
 	}
-	idx, err := indexer.Build(savePath)
+
+	// Requests above the concurrency limit are refused instead of queued, so a
+	// burst cannot pile up waiting handlers and their memory.
+	select {
+	case s.semaphore <- struct{}{}:
+	default:
+		writeJSON(w, http.StatusTooManyRequests, envelope{OK: false, Error: &errorPayload{Code: "too_many_requests", Message: "too many index requests are in progress"}})
+		return
+	}
+	defer func() { <-s.semaphore }()
+
+	ctx, cancel := context.WithTimeout(r.Context(), indexTimeoutDuration(req.TimeoutSeconds))
+	defer cancel()
+	idx, err := indexer.BuildContext(ctx, savePath)
 	if err != nil {
 		status := http.StatusUnprocessableEntity
 		payload := errorPayload{Code: indexer.CodeIndexFailed, Message: err.Error()}
@@ -87,14 +158,30 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &indexed) {
 			payload.Code = indexed.Code
 			payload.Message = indexed.Message
-			if indexed.Code == indexer.CodeSavePathNotFound || indexed.Code == indexer.CodeLevelSavNotFound {
+			switch indexed.Code {
+			case indexer.CodeSavePathNotFound, indexer.CodeLevelSavNotFound:
 				status = http.StatusNotFound
+			case indexer.CodeIndexCanceled:
+				// 499 is the conventional status for a client that went away.
+				status, payload.Code = http.StatusGatewayTimeout, "index_timeout"
+				if !indexer.IsTimeout(err) {
+					status, payload.Code = 499, "index_canceled"
+				}
 			}
 		}
 		writeJSON(w, status, envelope{OK: false, Error: &payload, Warnings: idx.Warnings})
 		return
 	}
 	writeJSON(w, http.StatusOK, envelope{OK: true, Data: idx})
+}
+
+// indexTimeoutDuration converts the requested seconds into a duration inside
+// [minIndexTimeout, maxIndexTimeout]. Zero or missing means the default.
+func indexTimeoutDuration(seconds int) time.Duration {
+	if seconds <= 0 {
+		return indexTimeout
+	}
+	return time.Duration(clampInt(seconds, int(minIndexTimeout/time.Second), int(maxIndexTimeout/time.Second))) * time.Second
 }
 
 func ListenAndServe(addr string) error {

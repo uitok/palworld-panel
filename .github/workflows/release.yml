@@ -164,13 +164,21 @@ jobs:
               -f target_commitish="$GITHUB_SHA" \
               --jq .body > "$notes"
           fi
+      - name: Detect prerelease tag
+        id: release_kind
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           name: PalPanel ${{ github.ref_name }}
           body_path: docs/release-${{ github.ref_name }}.md
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.release_kind.outputs.prerelease }}
           fail_on_unmatched_files: true
           files: |
             dist/release/palpanel_${{ github.ref_name }}_linux_amd64.tar.gz

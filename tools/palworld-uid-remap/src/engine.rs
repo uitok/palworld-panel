@@ -397,7 +397,11 @@ fn collect_unrelated_baseline(
         if relative == "Level.sav" || mapped_source_relative(&relative, mapping) {
             continue;
         }
-        let save = parse_save(&input.join(relative.replace('/', "\\")))?;
+        let save = parse_save(
+            &relative
+                .split('/')
+                .fold(input.to_path_buf(), |path, segment| path.join(segment)),
+        )?;
         collect_target_baseline(&save, mapping, &relative, target_counts)?;
         semantic.insert(relative, semantic_fingerprint(&save, mapping)?);
     }

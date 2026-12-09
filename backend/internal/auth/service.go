@@ -97,8 +97,14 @@ func (s *Service) Login(ctx context.Context, username, password string) (db.User
 	if user.Disabled {
 		return db.User{}, "", ErrUserDisabled
 	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
+	if !VerifyPassword(user.PasswordHash, password) {
 		return db.User{}, "", ErrInvalidLogin
+	}
+	if !strings.HasPrefix(user.PasswordHash, sha256BcryptPrefix) {
+		if upgraded, hashErr := HashPassword(password); hashErr == nil {
+			_ = s.store.ResetUserPassword(ctx, user.Username, upgraded)
+			user.PasswordHash = upgraded
+		}
 	}
 	token, err := s.newSession(ctx, user.ID)
 	return user, token, err
@@ -192,7 +198,7 @@ func (s *Service) ChangePassword(ctx context.Context, username, currentPassword,
 	if err != nil {
 		return err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(currentPassword)) != nil {
+	if !VerifyPassword(user.PasswordHash, currentPassword) {
 		return ErrInvalidCurrentPassword
 	}
 	hash, err := HashPassword(newPassword)
@@ -209,15 +215,35 @@ func ValidateUsername(username string) error {
 	return nil
 }
 
+const sha256BcryptPrefix = "sha256-bcrypt$"
+
+func prehashPassword(password string) []byte {
+	digest := sha256.Sum256([]byte(password))
+	encoded := make([]byte, hex.EncodedLen(len(digest)))
+	hex.Encode(encoded, digest[:])
+	return encoded
+}
+
 func HashPassword(password string) (string, error) {
 	if len(password) < 12 || len(password) > 128 {
 		return "", ErrInvalidPassword
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), PasswordCost)
+	hash, err := bcrypt.GenerateFromPassword(prehashPassword(password), PasswordCost)
 	if err != nil {
 		return "", fmt.Errorf("hash password: %w", err)
 	}
-	return string(hash), nil
+	return sha256BcryptPrefix + string(hash), nil
+}
+
+func VerifyPassword(storedHash, password string) bool {
+	if strings.HasPrefix(storedHash, sha256BcryptPrefix) {
+		rawHash := strings.TrimPrefix(storedHash, sha256BcryptPrefix)
+		return bcrypt.CompareHashAndPassword([]byte(rawHash), prehashPassword(password)) == nil
+	}
+	if len(password) > 72 {
+		return false
+	}
+	return bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(password)) == nil
 }
 
 func TokenHash(token string) string {

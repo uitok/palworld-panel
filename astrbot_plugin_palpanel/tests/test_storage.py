@@ -46,7 +46,11 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
 
         await self.store.sync_catalog([{"player_uid": "uid-2", "nickname": "玩家", "online": False}], "save-b")
         binding = await self.store.binding("10001")
-        self.assertEqual(binding["status"], "frozen")
+        self.assertEqual(binding["status"], "missing")
+
+        await self.store.set_binding_status("admin", "10001", "unbound")
+        await self.store.sync_catalog([{"player_uid": "uid-1", "nickname": "玩家", "online": True}], "save-c")
+        self.assertEqual((await self.store.binding("10001"))["status"], "unbound")
 
 
 if __name__ == "__main__":

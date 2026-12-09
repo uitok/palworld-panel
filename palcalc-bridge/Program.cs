@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using PalCalc.Model;
 using PalCalc.Solver;
@@ -19,8 +20,13 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("PALCALC_BRIDGE_URLS") ?? "http://127.0.0.1:8091");
 
 var app = builder.Build();
-var jobs = new ConcurrentDictionary<string, SolverJob>();
+var jobs = new JobBook(
+    finishedRetention: TimeSpan.FromMinutes(Math.Clamp(IntEnv("PALCALC_BRIDGE_JOB_RETENTION_MINUTES", 30), 1, 24 * 60)),
+    clock: () => DateTimeOffset.UtcNow
+);
 var gate = new SemaphoreSlim(Math.Max(1, IntEnv("PALCALC_BRIDGE_CONCURRENCY", 1)));
+
+app.Lifetime.ApplicationStopping.Register(() => jobs.CancelAll());
 
 app.MapGet("/health", () => Results.Ok(new
 {
@@ -53,7 +59,11 @@ app.MapPost("/v1/jobs", (SolveRequest request) =>
     if (jobs.TryGetValue(id, out var existing)) return Results.Ok(existing.Snapshot());
 
     var job = new SolverJob(id, request);
-    if (!jobs.TryAdd(id, job)) return Results.Conflict(new { code = "job_exists", message = "job id already exists" });
+    if (!jobs.TryAdd(job))
+    {
+        job.Dispose();
+        return Results.Conflict(new { code = "job_exists", message = "job id already exists" });
+    }
     _ = RunJob(job, palDb, gate);
     return Results.Accepted($"/v1/jobs/{id}", job.Snapshot());
 });
@@ -64,47 +74,45 @@ app.MapGet("/v1/jobs/{id}", (string id) =>
 app.MapGet("/v1/jobs/{id}/result", (string id) =>
 {
     if (!jobs.TryGetValue(id, out var job)) return Results.NotFound(new { code = "job_not_found" });
-    if (job.Status != "completed") return Results.Conflict(new { code = "job_not_completed", status = job.Status });
+    var snapshot = job.Snapshot();
+    if (snapshot.Status != "completed") return Results.Conflict(new { code = "job_not_completed", status = snapshot.Status });
     return Results.Ok(job.Result);
 });
 
 app.MapPost("/v1/jobs/{id}/pause", (string id) =>
 {
     if (!jobs.TryGetValue(id, out var job)) return Results.NotFound(new { code = "job_not_found" });
-    job.Controller.Pause();
-    job.Status = "paused";
-    job.UpdatedAt = DateTimeOffset.UtcNow;
-    return Results.Ok(job.Snapshot());
+    return job.TryPause(out var snapshot)
+        ? Results.Ok(snapshot)
+        : Results.Conflict(new { code = "job_not_pausable", status = snapshot.Status });
 });
 
 app.MapPost("/v1/jobs/{id}/resume", (string id) =>
 {
     if (!jobs.TryGetValue(id, out var job)) return Results.NotFound(new { code = "job_not_found" });
-    job.Controller.Resume();
-    if (job.Status == "paused") job.Status = "running";
-    job.UpdatedAt = DateTimeOffset.UtcNow;
-    return Results.Ok(job.Snapshot());
+    return job.TryResume(out var snapshot)
+        ? Results.Ok(snapshot)
+        : Results.Conflict(new { code = "job_not_resumable", status = snapshot.Status });
 });
 
 app.MapDelete("/v1/jobs/{id}", (string id) =>
 {
     if (!jobs.TryGetValue(id, out var job)) return Results.NotFound(new { code = "job_not_found" });
-    job.Cancellation.Cancel();
-    job.Controller.Resume();
-    job.Status = "canceling";
-    job.UpdatedAt = DateTimeOffset.UtcNow;
-    return Results.Accepted($"/v1/jobs/{id}", job.Snapshot());
+    // Canceling a finished job is a no-op so a retried DELETE never resurrects it as "canceling".
+    job.TryCancel(out var snapshot);
+    return Results.Accepted($"/v1/jobs/{id}", snapshot);
 });
 
 app.Run();
 
 static async Task RunJob(SolverJob job, PalDB db, SemaphoreSlim gate)
 {
+    var entered = false;
     try
     {
-        await gate.WaitAsync(job.Cancellation.Token);
-        job.Status = "running";
-        job.StartedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
+        await gate.WaitAsync(job.Token);
+        entered = true;
+        if (!job.MarkStarted()) return;
 
         var request = job.Request;
         var ownedPals = request.OwnedPals.Select(input => ToPalInstance(input, db)).ToList();
@@ -123,13 +131,13 @@ static async Task RunJob(SolverJob job, PalDB db, SemaphoreSlim gate)
             pruningBuilder: PruningRulesBuilder.Default,
             maxBreedingSteps: Math.Clamp(settings.MaxBreedingSteps, 1, 99),
             maxSolverIterations: Math.Clamp(settings.MaxSolverIterations, 1, 99),
-            maxWildPals: Math.Max(0, settings.MaxWildPals),
+            maxWildPals: Math.Clamp(settings.MaxWildPals, 0, SolverJob.MaxWildPalsLimit),
             allowedWildPals: SelectPals(db, settings.AllowedWildPals, settings.BannedWildPals),
             bannedBredPals: LookupPals(db, settings.BannedBredPals),
             maxInputIrrelevantPassives: Math.Clamp(settings.MaxInputIrrelevantPassives, 0, 4),
             maxBredIrrelevantPassives: Math.Clamp(settings.MaxBredIrrelevantPassives, 0, 4),
             maxEffort: TimeSpan.FromDays(3650),
-            maxThreads: settings.MaxThreads,
+            maxThreads: Math.Clamp(settings.MaxThreads, 0, Environment.ProcessorCount),
             maxSurgeryCost: Math.Max(0, settings.MaxGoldCost),
             allowedSurgeryPassives: SelectPassives(db, settings.AllowedSurgeryPassives, settings.BannedSurgeryPassives),
             useGenderReversers: settings.UseGenderReversers
@@ -137,15 +145,10 @@ static async Task RunJob(SolverJob job, PalDB db, SemaphoreSlim gate)
         solver.SolverStateUpdateInterval = TimeSpan.FromMilliseconds(250);
         solver.SolverStateUpdated += state =>
         {
-            job.Phase = state.CurrentPhase.ToString().ToLowerInvariant();
-            job.Step = state.CurrentStepIndex;
-            job.TargetSteps = state.TargetSteps;
-            job.WorkProcessed = state.WorkProcessedCount;
-            job.WorkTotal = state.CurrentWorkSize;
-            job.UpdatedAt = DateTimeOffset.UtcNow;
+            job.ReportProgress(state.CurrentPhase.ToString().ToLowerInvariant(), state.CurrentStepIndex, state.TargetSteps, state.WorkProcessedCount, state.CurrentWorkSize);
         };
 
-        job.Controller.CancellationToken = job.Cancellation.Token;
+        job.Controller.CancellationToken = job.Token;
         var target = request.Target;
         var specifier = new PalSpecifier
         {
@@ -163,34 +166,28 @@ static async Task RunJob(SolverJob job, PalDB db, SemaphoreSlim gate)
         // cancellation requests while a solve is active.
         var matches = await Task.Factory.StartNew(
             () => solver.SolveFor(specifier, job.Controller),
-            job.Cancellation.Token,
+            job.Token,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default
         );
         var limit = Math.Clamp(request.ResultLimit, 1, 100);
-        job.Result = new SolveResponse(
+        var result = new SolveResponse(
             request.SaveFingerprint,
             matches.OrderBy(m => m.BreedingEffort).Take(limit).Select(ToResult).ToList()
         );
-        job.Status = "completed";
-        job.Phase = "finished";
+        job.TryComplete(result);
     }
     catch (OperationCanceledException)
     {
-        job.Status = "canceled";
-        job.ErrorCode = "canceled";
-        job.Error = "solver job was canceled";
+        job.TryMarkCanceled("canceled", "solver job was canceled");
     }
     catch (Exception ex)
     {
-        job.Status = "failed";
-        job.ErrorCode = "solver_failed";
-        job.Error = ex.Message;
+        job.TryFail("solver_failed", ex.Message);
     }
     finally
     {
-        job.FinishedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
-        if (job.StartedAt != null) gate.Release();
+        if (entered) gate.Release();
     }
 }
 
@@ -349,62 +346,293 @@ static void ValidateRequest(SolveRequest request, PalDB db)
     _ = LookupPassives(db, request.Target.OptionalPassives);
     if (request.OwnedPals == null) throw new ArgumentException("owned_pals is required");
     foreach (var pal in request.OwnedPals) _ = FindPal(db, pal.PalId);
+    if (request.Settings is { } solverSettings)
+    {
+        if (solverSettings.MaxWildPals > SolverJob.MaxWildPalsLimit) throw new ArgumentException($"max_wild_pals must be at most {SolverJob.MaxWildPalsLimit}");
+        if (solverSettings.MaxThreads < 0 || solverSettings.MaxThreads > Environment.ProcessorCount) throw new ArgumentException($"max_threads must be between 0 and {Environment.ProcessorCount}");
+    }
 }
 
 static int IntEnv(string name, int fallback) => int.TryParse(Environment.GetEnvironmentVariable(name), out var value) ? value : fallback;
 
-sealed class SolverJob(string id, SolveRequest request)
+/// <summary>
+/// Registry of solver jobs. Finished jobs are evicted after the configured retention window so the
+/// process does not accumulate cancellation sources and result trees forever.
+/// </summary>
+public sealed class JobBook
 {
-    public string Id { get; } = id;
-    public SolveRequest Request { get; } = request;
-    public string Status { get; set; } = "queued";
-    public string Phase { get; set; } = "queued";
-    public int Step { get; set; }
-    public int TargetSteps { get; set; }
-    public long WorkProcessed { get; set; }
-    public long WorkTotal { get; set; }
-    public string? ErrorCode { get; set; }
-    public string? Error { get; set; }
-    public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset? StartedAt { get; set; }
-    public DateTimeOffset? FinishedAt { get; set; }
-    public SolveResponse? Result { get; set; }
-    public CancellationTokenSource Cancellation { get; } = new(TimeSpan.FromMinutes(Math.Max(1, ReadTimeoutMinutes())));
-    public SolverStateController Controller { get; } = new();
+    private readonly ConcurrentDictionary<string, SolverJob> jobs = new();
 
-    public object Snapshot() => new
+    public JobBook(TimeSpan finishedRetention, Func<DateTimeOffset>? clock = null)
     {
-        id = Id, status = Status, phase = Phase, step = Step, target_steps = TargetSteps,
-        work_processed = WorkProcessed, work_total = WorkTotal, error_code = ErrorCode, error = Error,
-        created_at = CreatedAt, updated_at = UpdatedAt, started_at = StartedAt, finished_at = FinishedAt,
-        result_count = Result?.Results.Count ?? 0,
-    };
+        FinishedRetention = finishedRetention;
+        Clock = clock ?? (() => DateTimeOffset.UtcNow);
+    }
+
+    public TimeSpan FinishedRetention { get; }
+    public Func<DateTimeOffset> Clock { get; }
+
+    public bool TryGetValue(string id, [MaybeNullWhen(false)] out SolverJob job) => jobs.TryGetValue(id, out job);
+
+    public bool TryAdd(SolverJob job)
+    {
+        _ = Sweep();
+        return jobs.TryAdd(job.Id, job);
+    }
+
+    public int Count => jobs.Count;
+
+    /// <summary>Removes finished jobs older than the retention window. Returns the number evicted.</summary>
+    public int Sweep()
+    {
+        var cutoff = Clock() - FinishedRetention;
+        var evicted = 0;
+        foreach (var pair in jobs)
+        {
+            if (pair.Value.Snapshot().FinishedAt is { } finished && finished < cutoff && jobs.TryRemove(pair.Key, out var removed))
+            {
+                removed.Dispose();
+                evicted++;
+            }
+        }
+        return evicted;
+    }
+
+    public void CancelAll()
+    {
+        foreach (var job in jobs.Values) job.TryCancel(out _);
+    }
+}
+
+public sealed class SolverJob : IDisposable
+{
+    public const int MaxWildPalsLimit = 20;
+
+    private static readonly string[] TerminalStates = ["completed", "failed", "canceled"];
+    private readonly object sync = new();
+    private readonly SolverStateController controller = new();
+    private SolveResponse? result;
+
+    public SolverJob(string id, SolveRequest request)
+    {
+        Id = id;
+        Request = request;
+        Cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Max(1, ReadTimeoutMinutes())));
+        Token = Cancellation.Token;
+        Cancellation.Token.Register(static state => ((SolverJob)state!).OnCanceled(), this);
+    }
+
+    public string Id { get; }
+    public SolveRequest Request { get; }
+    public string Status { get; private set; } = "queued";
+    public string Phase { get; private set; } = "queued";
+    public int Step { get; private set; }
+    public int TargetSteps { get; private set; }
+    public long WorkProcessed { get; private set; }
+    public long WorkTotal { get; private set; }
+    public string? ErrorCode { get; private set; }
+    public string? Error { get; private set; }
+    public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? StartedAt { get; private set; }
+    public DateTimeOffset? FinishedAt { get; private set; }
+    public CancellationTokenSource Cancellation { get; }
+    public CancellationToken Token { get; }
+    public SolverStateController Controller => controller;
+    public SolveResponse? Result => result;
+
+    public JobSnapshot Snapshot()
+    {
+        lock (sync)
+        {
+            return new JobSnapshot(
+                Id, Status, Phase, Step, TargetSteps, WorkProcessed, WorkTotal, ErrorCode, Error,
+                CreatedAt, UpdatedAt, StartedAt, FinishedAt, result?.Results.Count ?? 0
+            );
+        }
+    }
+
+    public bool MarkStarted()
+    {
+        lock (sync)
+        {
+            if (IsTerminal(Status)) return false;
+            Status = "running";
+            StartedAt = UpdatedAt = DateTimeOffset.UtcNow;
+            return true;
+        }
+    }
+
+    public bool TryPause(out JobSnapshot snapshot)
+    {
+        lock (sync)
+        {
+            if (Status != "running")
+            {
+                snapshot = Snapshot();
+                return false;
+            }
+            controller.Pause();
+            Status = "paused";
+            UpdatedAt = DateTimeOffset.UtcNow;
+            snapshot = Snapshot();
+            return true;
+        }
+    }
+
+    public bool TryResume(out JobSnapshot snapshot)
+    {
+        lock (sync)
+        {
+            if (Status != "paused")
+            {
+                snapshot = Snapshot();
+                return false;
+            }
+            controller.Resume();
+            Status = "running";
+            UpdatedAt = DateTimeOffset.UtcNow;
+            snapshot = Snapshot();
+            return true;
+        }
+    }
+
+    public bool TryCancel(out JobSnapshot snapshot)
+    {
+        lock (sync)
+        {
+            if (IsTerminal(Status)) { snapshot = Snapshot(); return false; }
+            if (Status == "queued")
+            {
+                // Finalized here because RunJob is still parked on the gate and has no completion path yet.
+                // The token must still fire so that wait is released instead of occupying the gate later.
+                Status = "canceled";
+                ErrorCode = "canceled";
+                Error = "solver job was canceled";
+                FinishedAt = UpdatedAt = DateTimeOffset.UtcNow;
+                snapshot = Snapshot();
+            }
+            else
+            {
+                // The solver polls IsPaused, so a paused job must be resumed before it can observe cancellation.
+                controller.Resume();
+                Status = "canceling";
+                UpdatedAt = DateTimeOffset.UtcNow;
+                snapshot = Snapshot();
+            }
+        }
+        // Cancel() runs registered callbacks synchronously; keep it off the lock and the request thread.
+        _ = Task.Run(() =>
+        {
+            try { Cancellation.Cancel(); } catch (ObjectDisposedException) { }
+        });
+        return true;
+    }
+
+    public bool TryComplete(SolveResponse completed)
+    {
+        lock (sync)
+        {
+            if (IsTerminal(Status)) return false;
+            result = completed;
+            Status = "completed";
+            Phase = "finished";
+            FinishedAt = UpdatedAt = DateTimeOffset.UtcNow;
+            return true;
+        }
+    }
+
+    public bool TryFail(string code, string message)
+    {
+        lock (sync)
+        {
+            if (IsTerminal(Status)) return false;
+            Status = "failed";
+            ErrorCode = code;
+            Error = message;
+            FinishedAt = UpdatedAt = DateTimeOffset.UtcNow;
+            return true;
+        }
+    }
+
+    public bool TryMarkCanceled(string code, string message)
+    {
+        lock (sync)
+        {
+            if (IsTerminal(Status)) return false;
+            Status = "canceled";
+            ErrorCode = code;
+            Error = message;
+            FinishedAt = UpdatedAt = DateTimeOffset.UtcNow;
+            return true;
+        }
+    }
+
+    public void ReportProgress(string phase, int step, int targetSteps, long workProcessed, long workTotal)
+    {
+        lock (sync)
+        {
+            if (IsTerminal(Status)) return;
+            Phase = phase;
+            Step = step;
+            TargetSteps = targetSteps;
+            WorkProcessed = workProcessed;
+            WorkTotal = workTotal;
+            UpdatedAt = DateTimeOffset.UtcNow;
+        }
+    }
+
+    // The cancellation token fires on the cancelling thread; keep this lock-bound and non-blocking.
+    private void OnCanceled() => TryMarkCanceled("canceled", "solver job was canceled");
+
+    private static bool IsTerminal(string status) => TerminalStates.Contains(status);
 
     private static int ReadTimeoutMinutes() =>
         int.TryParse(Environment.GetEnvironmentVariable("PALCALC_BRIDGE_TIMEOUT_MINUTES"), out var value) ? value : 5;
+
+    public void Dispose()
+    {
+        try { Cancellation.Cancel(); } catch (ObjectDisposedException) { }
+        Cancellation.Dispose();
+    }
 }
 
 record CatalogResponse(string Version, List<PalCatalogItem> Pals, List<PassiveCatalogItem> Passives, List<SkillCatalogItem> ActiveSkills);
+public record JobSnapshot(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("phase")] string Phase,
+    [property: JsonPropertyName("step")] int Step,
+    [property: JsonPropertyName("target_steps")] int TargetSteps,
+    [property: JsonPropertyName("work_processed")] long WorkProcessed,
+    [property: JsonPropertyName("work_total")] long WorkTotal,
+    [property: JsonPropertyName("error_code")] string? ErrorCode,
+    [property: JsonPropertyName("error")] string? Error,
+    [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt,
+    [property: JsonPropertyName("updated_at")] DateTimeOffset UpdatedAt,
+    [property: JsonPropertyName("started_at")] DateTimeOffset? StartedAt,
+    [property: JsonPropertyName("finished_at")] DateTimeOffset? FinishedAt,
+    [property: JsonPropertyName("result_count")] int ResultCount
+);
 record PalCatalogItem(string Id, string Name, string RawName);
 record PassiveCatalogItem(string Id, string Name, string RawName, bool SupportsSurgery, int SurgeryCost);
 record SkillCatalogItem(string Id, string Name, string RawName);
-record SolveRequest(string? RequestId, string SaveFingerprint, List<OwnedPalInput> OwnedPals, TargetInput Target, SolverSettingsInput? Settings, GameSettingsInput? GameSettings, int ResultLimit = 20);
-record OwnedPalInput(string InstanceId, string PalId, string? Nickname, int Level, string OwnerPlayerId, string Gender, List<string> Passives, int Rank, int IvHp, int IvAttack, int IvDefense, string ContainerId, int SlotIndex, string LocationType);
-record TargetInput(string PalId, string? Gender, List<string>? RequiredPassives, List<string>? OptionalPassives, int IvHp, int IvAttack, int IvDefense);
-record SolverSettingsInput(
+public record SolveRequest(string? RequestId, string SaveFingerprint, List<OwnedPalInput> OwnedPals, TargetInput Target, SolverSettingsInput? Settings, GameSettingsInput? GameSettings, int ResultLimit = 20);
+public record OwnedPalInput(string InstanceId, string PalId, string? Nickname, int Level, string OwnerPlayerId, string Gender, List<string> Passives, int Rank, int IvHp, int IvAttack, int IvDefense, string ContainerId, int SlotIndex, string LocationType);
+public record TargetInput(string PalId, string? Gender, List<string>? RequiredPassives, List<string>? OptionalPassives, int IvHp, int IvAttack, int IvDefense);
+public record SolverSettingsInput(
     int MaxBreedingSteps = 6, int MaxSolverIterations = 20, int MaxWildPals = 1,
     int MaxInputIrrelevantPassives = 2, int MaxBredIrrelevantPassives = 1, int MaxThreads = 0,
     int MaxGoldCost = 0, bool UseGenderReversers = false, List<string>? AllowedWildPals = null,
     List<string>? BannedWildPals = null, List<string>? BannedBredPals = null,
     List<string>? AllowedSurgeryPassives = null, List<string>? BannedSurgeryPassives = null);
-record GameSettingsInput(int BreedingTimeSeconds = 300, int MassiveEggIncubationMinutes = 120, bool MultipleBreedingFarms = true, bool MultipleIncubators = true);
-record SolveResponse(string SaveFingerprint, List<SolveResult> Results);
-record SolveResult(string PalId, string PalName, string RawPalName, string Gender, List<string> Passives, List<string> RawPassives, IvRangeDto Ivs, double EffortSeconds, int BreedingSteps, int Eggs, int WildPals, int GoldCost, TreeNodeDto Tree);
-record IvValueDto(bool Relevant, int Min, int Max);
-record IvRangeDto(IvValueDto Hp, IvValueDto Attack, IvValueDto Defense);
+public record GameSettingsInput(int BreedingTimeSeconds = 300, int MassiveEggIncubationMinutes = 120, bool MultipleBreedingFarms = true, bool MultipleIncubators = true);
+public record SolveResponse(string SaveFingerprint, List<SolveResult> Results);
+public record SolveResult(string PalId, string PalName, string RawPalName, string Gender, List<string> Passives, List<string> RawPassives, IvRangeDto Ivs, double EffortSeconds, int BreedingSteps, int Eggs, int WildPals, int GoldCost, TreeNodeDto Tree);
+public record IvValueDto(bool Relevant, int Min, int Max);
+public record IvRangeDto(IvValueDto Hp, IvValueDto Attack, IvValueDto Defense);
 
-sealed class TreeNodeDto
+public sealed class TreeNodeDto
 {
     public string Type { get; set; } = "unknown";
     public string PalId { get; set; } = "";

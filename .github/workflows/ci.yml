@@ -41,11 +41,13 @@ jobs:
           sudo apt-get install -y shellcheck
           GOBIN="$RUNNER_TEMP/bin" go install github.com/zricethezav/gitleaks/v8@v8.27.2
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Go tests
+      - name: Go, Rust, .NET and Python tests
         run: |
           (cd backend && go test -p=1 ./...)
           (cd sav-cli && CGO_ENABLED=1 go test -p=1 ./...)
           (cd tools/palworld-uid-remap && cargo test --locked)
+          dotnet test palcalc-bridge.tests -c Release
+          python3 -m unittest discover -s astrbot_plugin_palpanel/tests -v
           (cd backend && go test -p=1 -race ./...)
           scripts/check-go-coverage.sh
       - name: Frontend checks
@@ -57,7 +59,7 @@ jobs:
           npm run test:e2e
       - name: Source and shell checks
         run: |
-          shellcheck install.sh scripts/package.sh scripts/palpanelctl scripts/start.sh scripts/scan-secrets.sh scripts/verify-release-contents.sh scripts/smoke-linux.sh scripts/smoke-palcalc-no-icu.sh scripts/test-install.sh scripts/test-bootstrap-install.sh scripts/test-upgrade.sh scripts/check-go-coverage.sh
+          shellcheck install.sh backend/deployments/wine-runner/entrypoint.sh scripts/package.sh scripts/palpanelctl scripts/start.sh scripts/scan-secrets.sh scripts/verify-release-contents.sh scripts/smoke-linux.sh scripts/smoke-palcalc-no-icu.sh scripts/test-install.sh scripts/test-bootstrap-install.sh scripts/test-upgrade.sh scripts/check-go-coverage.sh
           scripts/scan-secrets.sh
           gitleaks dir . --config .gitleaks.toml --redact --no-banner
           git diff --check
@@ -173,10 +175,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
       - name: Dependency vulnerability checks
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@latest
           (cd backend && "$RUNNER_TEMP/bin/govulncheck" ./...)
           (cd sav-cli && "$RUNNER_TEMP/bin/govulncheck" ./...)
+          cargo install --locked cargo-audit
+          (cd tools/palworld-uid-remap && cargo audit)
           cd frontend
           npm run audit:ci

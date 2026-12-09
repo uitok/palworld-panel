@@ -188,10 +188,13 @@ export const Mods: React.FC = () => {
     }
   };
 
+  const storeRequestIdRef = useRef(0);
+
   const loadStore = useCallback(async (
     reset = true,
     overrides: { sort?: string } = {},
   ) => {
+    const requestId = ++storeRequestIdRef.current;
     setStoreLoading(true);
     setStoreError(null);
     try {
@@ -205,10 +208,12 @@ export const Mods: React.FC = () => {
           .map((tag) => tag.trim())
           .filter(Boolean),
       });
+      if (storeRequestIdRef.current !== requestId) return;
       setStoreItems((current) => (reset ? response.items : [...current, ...response.items]));
       setStoreNextCursor(response.next_cursor);
       setStoreTotal(response.total);
     } catch (error) {
+      if (storeRequestIdRef.current !== requestId) return;
       if (!handleWorkshopAuthFailure(error)) {
         setStoreError(getErrorMessage(error));
       }
@@ -218,7 +223,9 @@ export const Mods: React.FC = () => {
         setStoreTotal(0);
       }
     } finally {
-      setStoreLoading(false);
+      if (storeRequestIdRef.current === requestId) {
+        setStoreLoading(false);
+      }
     }
   }, [handleWorkshopAuthFailure, storeNextCursor, storeQuery, storeSort, tagText]);
 

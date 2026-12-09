@@ -61,7 +61,7 @@ func (s Server) exchangeBreedSession(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "breed_session_failed", err.Error())
 		return
 	}
-	secureCookie := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	secureCookie := requestIsHTTPS(c.Request, s.cfg.TrustedProxies)
 	http.SetCookie(c.Writer, &http.Cookie{Name: breedSessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secureCookie, Expires: expires})
 	balance := identity.Balance
 	ok(c, breedPrincipal{Subject: "qq:" + identity.QQID, QQID: identity.QQID, PlayerUID: identity.PlayerUID, Nickname: identity.Nickname, Balance: &balance})
@@ -389,6 +389,8 @@ func (s Server) syncAstrBotCatalog(ctx context.Context) error {
 
 func randomToken(size int) string {
 	value := make([]byte, size)
-	_, _ = rand.Read(value)
+	if _, err := rand.Read(value); err != nil {
+		panic("crypto/rand failed: " + err.Error())
+	}
 	return base64.RawURLEncoding.EncodeToString(value)
 }

@@ -128,12 +128,16 @@ export const TaskQueue: React.FC = () => {
     setSearchParams(tab === 'jobs' ? {} : { tab });
   };
 
+  const hasActiveJobs = useMemo(
+    () => jobs.some((job) => job.status === 'running' || job.status === 'waiting'),
+    [jobs],
+  );
+
   useEffect(() => {
-    const hasRunning = jobs.some((job) => job.status === 'running');
-    if (!hasRunning) return;
+    if (!hasActiveJobs) return;
     const interval = window.setInterval(fetchJobs, 1000);
     return () => window.clearInterval(interval);
-  }, [jobs]);
+  }, [hasActiveJobs]);
 
   const openAlerts = useMemo(() => alerts.filter((alert) => alert.status !== 'acked'), [alerts]);
 

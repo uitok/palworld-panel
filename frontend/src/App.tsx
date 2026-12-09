@@ -19,9 +19,15 @@ export const AppContent: React.FC = () => {
   const location = useLocation();
   const { authState, completeAuthentication, refreshAuthentication } = useServerStore();
   const breedTicket = new URLSearchParams(location.search).has('ticket');
+  // A ticket in the URL is the only way in for everyone. A stale sessionStorage
+  // entry may only resume a portal session for someone who is NOT signed in to
+  // the panel: the portal strips the ticket from the address bar, so a QQ
+  // visitor needs this to survive a reload. A signed-in administrator must keep
+  // their own breeding lab, so the stored entry is ignored once authenticated.
   const hasBreedSession = typeof window !== 'undefined' && Boolean(sessionStorage.getItem(breedSessionStorageKey));
+  const resumableBreedSession = authState !== 'authenticated' && authState !== 'loading' && hasBreedSession;
 
-  if (location.pathname === '/breeding' && (breedTicket || hasBreedSession)) {
+  if (location.pathname === '/breeding' && (breedTicket || resumableBreedSession)) {
     return <QueryProvider><BreedPortal /></QueryProvider>;
   }
 
