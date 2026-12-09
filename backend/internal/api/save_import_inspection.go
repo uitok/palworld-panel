@@ -354,7 +354,7 @@ func redactSaveImportMessages(messages []string, privatePaths ...string) []strin
 	return redacted
 }
 
-func (s Server) inspectSaveSourceImport(c *gin.Context) {
+func (s *Server) inspectSaveSourceImport(c *gin.Context) {
 	inspection, status, code, err := s.prepareSaveSourceImportInspection(c)
 	if err != nil {
 		fail(c, status, code, err.Error())
@@ -363,7 +363,7 @@ func (s Server) inspectSaveSourceImport(c *gin.Context) {
 	ok(c, inspection)
 }
 
-func (s Server) selectSaveSourceImportCandidate(c *gin.Context) {
+func (s *Server) selectSaveSourceImportCandidate(c *gin.Context) {
 	var input struct {
 		CandidateID string `json:"candidate_id" binding:"required"`
 	}
@@ -380,7 +380,7 @@ func (s Server) selectSaveSourceImportCandidate(c *gin.Context) {
 	ok(c, inspection)
 }
 
-func (s Server) handleSaveSourceImport(c *gin.Context) {
+func (s *Server) handleSaveSourceImport(c *gin.Context) {
 	mediaType, _, _ := mime.ParseMediaType(c.GetHeader("Content-Type"))
 	if mediaType == "multipart/form-data" {
 		inspection, status, code, err := s.prepareSaveSourceImportInspection(c)
@@ -423,7 +423,7 @@ func (s Server) handleSaveSourceImport(c *gin.Context) {
 	s.importClaimedSaveSource(c, input.InspectionID, input.Name, "")
 }
 
-func (s Server) prepareSaveSourceImportInspection(c *gin.Context) (*saveImportInspection, int, string, error) {
+func (s *Server) prepareSaveSourceImportInspection(c *gin.Context) (*saveImportInspection, int, string, error) {
 	if s.saveImports == nil {
 		return nil, http.StatusInternalServerError, "save_import_unavailable", errors.New("save import inspection is unavailable")
 	}
@@ -507,7 +507,7 @@ func (s Server) prepareSaveSourceImportInspection(c *gin.Context) (*saveImportIn
 	return inspection, http.StatusOK, "", nil
 }
 
-func (s Server) importClaimedSaveSource(c *gin.Context, inspectionID, requestedName, _ string) {
+func (s *Server) importClaimedSaveSource(c *gin.Context, inspectionID, requestedName, _ string) {
 	inspection, err := s.saveImports.claim(inspectionID)
 	if err != nil {
 		status, code, message := saveImportInspectionError(err)

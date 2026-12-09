@@ -23,7 +23,7 @@ type workshopAuthRequest struct {
 	SteamGuardCode string `json:"steam_guard_code"`
 }
 
-func (s Server) workshopAuthStatus(c *gin.Context) {
+func (s *Server) workshopAuthStatus(c *gin.Context) {
 	status, err := s.mods.WorkshopAuthStatus(c.Request.Context())
 	if err != nil {
 		failSteamAuth(c, "status", err)
@@ -32,7 +32,7 @@ func (s Server) workshopAuthStatus(c *gin.Context) {
 	ok(c, status)
 }
 
-func (s Server) startWorkshopAuth(c *gin.Context) {
+func (s *Server) startWorkshopAuth(c *gin.Context) {
 	if !requireLoopbackSteamAuth(c) {
 		return
 	}
@@ -52,7 +52,7 @@ func (s Server) startWorkshopAuth(c *gin.Context) {
 	ok(c, status)
 }
 
-func (s Server) verifyWorkshopAuth(c *gin.Context) {
+func (s *Server) verifyWorkshopAuth(c *gin.Context) {
 	if !requireLoopbackSteamAuth(c) {
 		return
 	}
@@ -68,7 +68,7 @@ func (s Server) verifyWorkshopAuth(c *gin.Context) {
 	ok(c, status)
 }
 
-func (s Server) clearWorkshopAuth(c *gin.Context) {
+func (s *Server) clearWorkshopAuth(c *gin.Context) {
 	if !requireLoopbackSteamAuth(c) {
 		return
 	}
@@ -94,7 +94,7 @@ func requireLoopbackSteamAuth(c *gin.Context) bool {
 	return false
 }
 
-func (s Server) requireWorkshopLogin(c *gin.Context) bool {
+func (s *Server) requireWorkshopLogin(c *gin.Context) bool {
 	_, err := s.mods.RequireWorkshopLogin(c.Request.Context())
 	if err == nil {
 		return true

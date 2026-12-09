@@ -84,7 +84,7 @@ func mergePalworldConfigUpdate(current palconfig.Document, request palworldConfi
 	return palconfig.Merge(current.Settings, updates), modified, nil
 }
 
-func (s Server) createPalworldConfigDraft(ctx context.Context, document palconfig.Document, modified map[string]bool, revision string) (db.ConfigDraft, error) {
+func (s *Server) createPalworldConfigDraft(ctx context.Context, document palconfig.Document, modified map[string]bool, revision string) (db.ConfigDraft, error) {
 	draftDir := filepath.Join(s.cfg.DataDir, "config-drafts")
 	if err := os.MkdirAll(draftDir, 0o700); err != nil {
 		return db.ConfigDraft{}, err
@@ -136,11 +136,11 @@ func (s Server) createPalworldConfigDraft(ctx context.Context, document palconfi
 	return s.store.GetConfigDraft(ctx, draft.ID)
 }
 
-func (s Server) cleanupExpiredConfigDrafts(ctx context.Context) error {
+func (s *Server) cleanupExpiredConfigDrafts(ctx context.Context) error {
 	return s.server.MaintainConfigDrafts(ctx)
 }
 
-func (s Server) palworldConfigResponse(ctx context.Context, document palconfig.Document, revision string, createdDraft *db.ConfigDraft) gin.H {
+func (s *Server) palworldConfigResponse(ctx context.Context, document palconfig.Document, revision string, createdDraft *db.ConfigDraft) gin.H {
 	settings := palconfig.Settings{}
 	for key, value := range document.Settings {
 		if !isPalworldSecret(key) {
@@ -173,7 +173,7 @@ func (s Server) palworldConfigResponse(ctx context.Context, document palconfig.D
 	return response
 }
 
-func (s Server) applyPalworldConfig(c *gin.Context) {
+func (s *Server) applyPalworldConfig(c *gin.Context) {
 	var request struct {
 		DraftID string `json:"draft_id"`
 	}
@@ -227,7 +227,7 @@ func (s Server) applyPalworldConfig(c *gin.Context) {
 	accepted(c, job)
 }
 
-func (s Server) verifyPalworldConfigReadiness(ctx context.Context, settings palconfig.Settings, modifiedFields []string) error {
+func (s *Server) verifyPalworldConfigReadiness(ctx context.Context, settings palconfig.Settings, modifiedFields []string) error {
 	if !strings.EqualFold(strings.TrimSpace(settings["RESTAPIEnabled"]), "True") {
 		return nil
 	}

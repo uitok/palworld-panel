@@ -59,7 +59,7 @@ type saveMigrationPreview struct {
 
 var migrationUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-func (s Server) saveMigrationPlayers(c *gin.Context) {
+func (s *Server) saveMigrationPlayers(c *gin.Context) {
 	source, index, _, err := s.loadMigrationSource(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		failSaveMigration(c, err)
@@ -78,7 +78,7 @@ func (s Server) saveMigrationPlayers(c *gin.Context) {
 	ok(c, gin.H{"source": source, "source_fingerprint": index.Snapshot.Fingerprint, "players": players})
 }
 
-func (s Server) previewSaveMigration(c *gin.Context) {
+func (s *Server) previewSaveMigration(c *gin.Context) {
 	var input saveMigrationInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		fail(c, http.StatusBadRequest, "migration_request_invalid", err.Error())
@@ -92,7 +92,7 @@ func (s Server) previewSaveMigration(c *gin.Context) {
 	ok(c, preview)
 }
 
-func (s Server) startSaveMigration(c *gin.Context) {
+func (s *Server) startSaveMigration(c *gin.Context) {
 	var input saveMigrationInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		fail(c, http.StatusBadRequest, "migration_request_invalid", err.Error())
@@ -155,7 +155,7 @@ func (s Server) startSaveMigration(c *gin.Context) {
 	accepted(c, job)
 }
 
-func (s Server) buildSaveMigrationPreview(ctx context.Context, input saveMigrationInput) (saveMigrationPreview, error) {
+func (s *Server) buildSaveMigrationPreview(ctx context.Context, input saveMigrationInput) (saveMigrationPreview, error) {
 	source, sourceIndex, sourcePath, err := s.loadMigrationSource(ctx, strings.TrimSpace(input.SourceID))
 	if err != nil {
 		return saveMigrationPreview{}, err
@@ -231,7 +231,7 @@ func (s Server) buildSaveMigrationPreview(ctx context.Context, input saveMigrati
 	return preview, nil
 }
 
-func (s Server) loadMigrationSource(ctx context.Context, sourceID string) (db.SaveSource, saveindex.Index, string, error) {
+func (s *Server) loadMigrationSource(ctx context.Context, sourceID string) (db.SaveSource, saveindex.Index, string, error) {
 	if sourceID == "" {
 		return db.SaveSource{}, saveindex.EmptyIndex(), "", migrationError{"migration_source_required", "source_id is required"}
 	}
@@ -260,7 +260,7 @@ func (s Server) loadMigrationSource(ctx context.Context, sourceID string) (db.Sa
 	return source, index, sourcePath, nil
 }
 
-func (s Server) detectServerUIDMode(ctx context.Context) (playeruid.Detection, string, map[string]saveindex.Player) {
+func (s *Server) detectServerUIDMode(ctx context.Context) (playeruid.Detection, string, map[string]saveindex.Player) {
 	index, _, err := s.serverSaveIndex.Current(ctx)
 	if err != nil || len(index.Players) == 0 {
 		index, _, err = s.serverSaveIndex.Rebuild(ctx)

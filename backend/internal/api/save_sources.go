@@ -36,7 +36,7 @@ func initializeSaveSources(cfg appconfig.Config, store *db.Store, manager *savei
 	}
 }
 
-func (s Server) listSaveSources(c *gin.Context) {
+func (s *Server) listSaveSources(c *gin.Context) {
 	items, err := s.store.ListSaveSources(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "save_sources_list_failed", err.Error())
@@ -46,11 +46,11 @@ func (s Server) listSaveSources(c *gin.Context) {
 	ok(c, gin.H{"items": items, "active_status": status})
 }
 
-func (s Server) importSaveSource(c *gin.Context) {
+func (s *Server) importSaveSource(c *gin.Context) {
 	s.handleSaveSourceImport(c)
 }
 
-func (s Server) activateSaveSource(c *gin.Context) {
+func (s *Server) activateSaveSource(c *gin.Context) {
 	source, err := s.store.GetSaveSource(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		fail(c, http.StatusNotFound, "save_source_not_found", "save source was not found")
@@ -90,7 +90,7 @@ func (s Server) activateSaveSource(c *gin.Context) {
 	ok(c, gin.H{"source": source, "status": status, "counts": index.Counts})
 }
 
-func (s Server) renameSaveSource(c *gin.Context) {
+func (s *Server) renameSaveSource(c *gin.Context) {
 	source, err := s.store.GetSaveSource(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		fail(c, http.StatusNotFound, "save_source_not_found", "save source was not found")
@@ -115,7 +115,7 @@ func (s Server) renameSaveSource(c *gin.Context) {
 	ok(c, source)
 }
 
-func (s Server) rebuildSaveSource(c *gin.Context) {
+func (s *Server) rebuildSaveSource(c *gin.Context) {
 	source, err := s.store.GetSaveSource(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		fail(c, http.StatusNotFound, "save_source_not_found", "save source was not found")
@@ -136,7 +136,7 @@ func (s Server) rebuildSaveSource(c *gin.Context) {
 	ok(c, gin.H{"status": status, "counts": index.Counts})
 }
 
-func (s Server) deleteSaveSource(c *gin.Context) {
+func (s *Server) deleteSaveSource(c *gin.Context) {
 	source, err := s.store.GetSaveSource(c.Request.Context(), c.Param("id"))
 	if err != nil || source.Kind == "server" || source.Active {
 		fail(c, http.StatusConflict, "save_source_delete_rejected", "active and server save sources cannot be deleted")
@@ -152,7 +152,7 @@ func (s Server) deleteSaveSource(c *gin.Context) {
 	ok(c, gin.H{"deleted": true})
 }
 
-func (s Server) breedingCatalog(c *gin.Context) {
+func (s *Server) breedingCatalog(c *gin.Context) {
 	raw, err := s.breeding.Catalog(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusServiceUnavailable, "palcalc_unavailable", err.Error())
@@ -161,7 +161,7 @@ func (s Server) breedingCatalog(c *gin.Context) {
 	c.Data(http.StatusOK, "application/json", raw)
 }
 
-func (s Server) submitBreedingJob(c *gin.Context) {
+func (s *Server) submitBreedingJob(c *gin.Context) {
 	var input breeding.SubmitInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		fail(c, http.StatusBadRequest, "breeding_request_invalid", err.Error())
@@ -176,7 +176,7 @@ func (s Server) submitBreedingJob(c *gin.Context) {
 	accepted(c, job)
 }
 
-func (s Server) breedingHistory(c *gin.Context) {
+func (s *Server) breedingHistory(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "30"))
 	items, err := s.breeding.History(c.Request.Context(), breedingSubject(CurrentPrincipal(c)), limit)
 	if err != nil {
@@ -190,7 +190,7 @@ func (s Server) breedingHistory(c *gin.Context) {
 	ok(c, items)
 }
 
-func (s Server) breedingResult(c *gin.Context) {
+func (s *Server) breedingResult(c *gin.Context) {
 	item, raw, err := s.breeding.Result(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		fail(c, http.StatusNotFound, "breeding_result_not_found", "breeding result was not found")
@@ -212,12 +212,12 @@ func (s Server) breedingResult(c *gin.Context) {
 	ok(c, gin.H{"job_id": item.JobID, "status": item.Status, "fingerprint": item.Fingerprint, "stale": s.breedingResultStale(c.Request.Context(), item.Fingerprint), "result": result})
 }
 
-func (s Server) breedingResultStale(ctx context.Context, fingerprint string) bool {
+func (s *Server) breedingResultStale(ctx context.Context, fingerprint string) bool {
 	index, status, err := s.saveIndex.Current(ctx)
 	return err == nil && status.State == "ready" && fingerprint != "" && index.Snapshot.Fingerprint != "" && fingerprint != index.Snapshot.Fingerprint
 }
 
-func (s Server) controlBreedingJob(action string) gin.HandlerFunc {
+func (s *Server) controlBreedingJob(action string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		raw, err := s.breeding.Control(c.Request.Context(), c.Param("id"), action)
 		if err != nil {

@@ -14,7 +14,7 @@ import (
 
 const defaultSSEHeartbeat = 20 * time.Second
 
-func (s Server) adminEventStream(c *gin.Context) {
+func (s *Server) adminEventStream(c *gin.Context) {
 	rawTopics := strings.TrimSpace(c.Query("topics"))
 	var topics []string
 	if rawTopics != "" {
@@ -27,7 +27,7 @@ func (s Server) adminEventStream(c *gin.Context) {
 	s.serveSSE(c, topics, "")
 }
 
-func (s Server) breedEventStream(c *gin.Context) {
+func (s *Server) breedEventStream(c *gin.Context) {
 	principal := currentBreedPrincipal(c)
 	scope := strings.TrimSpace(principal.Subject)
 	if scope == "" {
@@ -37,7 +37,7 @@ func (s Server) breedEventStream(c *gin.Context) {
 	s.serveSSE(c, []string{events.TopicBreeding}, scope)
 }
 
-func (s Server) serveSSE(c *gin.Context, topics []string, scope string) {
+func (s *Server) serveSSE(c *gin.Context, topics []string, scope string) {
 	bus := s.events
 	if bus == nil {
 		fail(c, http.StatusServiceUnavailable, "events_unavailable", "event stream is not initialized")

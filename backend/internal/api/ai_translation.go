@@ -9,7 +9,7 @@ import (
 	"palpanel/internal/aitranslation"
 )
 
-func (s Server) getAITranslationConfig(c *gin.Context) {
+func (s *Server) getAITranslationConfig(c *gin.Context) {
 	config, err := s.ai.Config(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "ai_config_read_failed", err.Error())
@@ -18,7 +18,7 @@ func (s Server) getAITranslationConfig(c *gin.Context) {
 	ok(c, config)
 }
 
-func (s Server) putAITranslationConfig(c *gin.Context) {
+func (s *Server) putAITranslationConfig(c *gin.Context) {
 	var request aitranslation.ConfigUpdate
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -32,7 +32,7 @@ func (s Server) putAITranslationConfig(c *gin.Context) {
 	ok(c, config)
 }
 
-func (s Server) testAITranslationConfig(c *gin.Context) {
+func (s *Server) testAITranslationConfig(c *gin.Context) {
 	var request aitranslation.ConfigUpdate
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -46,7 +46,7 @@ func (s Server) testAITranslationConfig(c *gin.Context) {
 	ok(c, result)
 }
 
-func (s Server) translateWorkshopMod(c *gin.Context) {
+func (s *Server) translateWorkshopMod(c *gin.Context) {
 	var request struct {
 		Force bool `json:"force"`
 	}

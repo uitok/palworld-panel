@@ -67,7 +67,7 @@ func (l *authRateLimiter) clear(key string) {
 	l.mu.Unlock()
 }
 
-func (s Server) authStatus(c *gin.Context) {
+func (s *Server) authStatus(c *gin.Context) {
 	initialized, err := s.auth.Initialized(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "auth_status_failed", "could not read authentication status")
@@ -93,7 +93,7 @@ func (s Server) authStatus(c *gin.Context) {
 	ok(c, data)
 }
 
-func (s Server) registerAdmin(c *gin.Context) {
+func (s *Server) registerAdmin(c *gin.Context) {
 	key := "register:" + c.ClientIP()
 	if !s.authLimiter.allow(key) {
 		fail(c, http.StatusTooManyRequests, "rate_limited", "too many registration attempts; try again later")
@@ -125,7 +125,7 @@ func (s Server) registerAdmin(c *gin.Context) {
 	created(c, sessionPayload(Principal{UserID: user.ID, Name: user.Username, Role: Role(user.Role), Credential: panelauth.CredentialSession}))
 }
 
-func (s Server) login(c *gin.Context) {
+func (s *Server) login(c *gin.Context) {
 	key := "login:" + c.ClientIP()
 	if !s.authLimiter.allow(key) {
 		fail(c, http.StatusTooManyRequests, "rate_limited", "too many login attempts; try again later")
@@ -153,7 +153,7 @@ func (s Server) login(c *gin.Context) {
 	ok(c, sessionPayload(Principal{UserID: user.ID, Name: user.Username, Role: Role(user.Role), Credential: panelauth.CredentialSession}))
 }
 
-func (s Server) logout(c *gin.Context) {
+func (s *Server) logout(c *gin.Context) {
 	if token, err := c.Cookie(panelauth.SessionCookieName); err == nil {
 		_ = s.auth.Logout(c.Request.Context(), token)
 	}
@@ -161,11 +161,11 @@ func (s Server) logout(c *gin.Context) {
 	ok(c, gin.H{"logged_out": true})
 }
 
-func (s Server) authMe(c *gin.Context) {
+func (s *Server) authMe(c *gin.Context) {
 	ok(c, sessionPayload(CurrentPrincipal(c)))
 }
 
-func (s Server) changePassword(c *gin.Context) {
+func (s *Server) changePassword(c *gin.Context) {
 	principal := CurrentPrincipal(c)
 	if principal.Credential != panelauth.CredentialSession {
 		fail(c, http.StatusForbidden, "password_change_session_required", "password changes require an authenticated browser session")
@@ -202,7 +202,7 @@ func (s Server) changePassword(c *gin.Context) {
 	ok(c, gin.H{"password_changed": true, "sessions_revoked": true, "api_keys_revoked": true})
 }
 
-func (s Server) listAPIKeys(c *gin.Context) {
+func (s *Server) listAPIKeys(c *gin.Context) {
 	principal := CurrentPrincipal(c)
 	items, err := s.auth.ListAPIKeys(c.Request.Context(), principal.UserID)
 	if err != nil {
@@ -212,7 +212,7 @@ func (s Server) listAPIKeys(c *gin.Context) {
 	ok(c, items)
 }
 
-func (s Server) createAPIKey(c *gin.Context) {
+func (s *Server) createAPIKey(c *gin.Context) {
 	var request struct {
 		Name string `json:"name"`
 	}
@@ -232,7 +232,7 @@ func (s Server) createAPIKey(c *gin.Context) {
 	created(c, key)
 }
 
-func (s Server) revokeAPIKey(c *gin.Context) {
+func (s *Server) revokeAPIKey(c *gin.Context) {
 	err := s.auth.RevokeAPIKey(c.Request.Context(), CurrentPrincipal(c).UserID, strings.TrimSpace(c.Param("id")))
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(c, http.StatusNotFound, "api_key_not_found", "development key not found or already revoked")

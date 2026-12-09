@@ -9,7 +9,7 @@ import (
 	"palpanel/internal/communityservers"
 )
 
-func (s Server) listCommunityServers(c *gin.Context) {
+func (s *Server) listCommunityServers(c *gin.Context) {
 	if s.communityAPI == nil {
 		fail(c, http.StatusServiceUnavailable, "community_servers_disabled", "community server discovery is disabled")
 		return
@@ -17,7 +17,7 @@ func (s Server) listCommunityServers(c *gin.Context) {
 	s.communityAPI.List(c)
 }
 
-func (s Server) refreshCommunityServers(c *gin.Context) {
+func (s *Server) refreshCommunityServers(c *gin.Context) {
 	if s.communityAPI == nil {
 		fail(c, http.StatusServiceUnavailable, "community_servers_disabled", "community server discovery is disabled")
 		return
@@ -25,7 +25,7 @@ func (s Server) refreshCommunityServers(c *gin.Context) {
 	s.communityAPI.Refresh(c)
 }
 
-func (s Server) communityServersSourceStatus(c *gin.Context) {
+func (s *Server) communityServersSourceStatus(c *gin.Context) {
 	if s.communityAPI == nil {
 		proxyConfigured := strings.TrimSpace(s.cfg.CommunityServersProxyURL) != ""
 		if s.networkProxy != nil {
@@ -44,7 +44,7 @@ func (s Server) communityServersSourceStatus(c *gin.Context) {
 	s.communityAPI.SourceStatus(c)
 }
 
-func (s Server) astrBotCommunityServers(c *gin.Context) {
+func (s *Server) astrBotCommunityServers(c *gin.Context) {
 	if s.community == nil {
 		fail(c, http.StatusServiceUnavailable, "community_servers_disabled", "community server discovery is disabled")
 		return

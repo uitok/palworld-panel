@@ -9,7 +9,7 @@ import (
 	"palpanel/internal/server"
 )
 
-func (s Server) serverWorld(c *gin.Context) {
+func (s *Server) serverWorld(c *gin.Context) {
 	info, err := s.server.WorldInfo(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "world_read_failed", err.Error())
@@ -18,7 +18,7 @@ func (s Server) serverWorld(c *gin.Context) {
 	ok(c, info)
 }
 
-func (s Server) serverWorldReset(c *gin.Context) {
+func (s *Server) serverWorldReset(c *gin.Context) {
 	var request struct {
 		WorldID      string `json:"world_id"`
 		Confirmation string `json:"confirmation"`

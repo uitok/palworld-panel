@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (s Server) registerRoutes(router *gin.Engine) {
+func (s *Server) registerRoutes(router *gin.Engine) {
 	router.GET("/api/health", s.health)
 	router.GET("/api/ready", s.ready)
 	authPublic := router.Group("/api/auth")
@@ -56,7 +56,7 @@ func (s Server) registerRoutes(router *gin.Engine) {
 	s.registerFrontendRoutes(router)
 }
 
-func (s Server) registerSystemRoutes(api *gin.RouterGroup) {
+func (s *Server) registerSystemRoutes(api *gin.RouterGroup) {
 	api.GET("/auth/me", s.authMe)
 	api.POST("/auth/logout", s.logout)
 	api.PUT("/auth/password", s.changePassword)
@@ -81,7 +81,7 @@ func (s Server) registerSystemRoutes(api *gin.RouterGroup) {
 	api.POST("/schedules/:id/run", Require(PermServerControl), s.runSchedule)
 }
 
-func (s Server) registerServerRoutes(api *gin.RouterGroup) {
+func (s *Server) registerServerRoutes(api *gin.RouterGroup) {
 	api.GET("/community-servers", s.listCommunityServers)
 	api.GET("/community-servers/source-status", s.communityServersSourceStatus)
 	api.POST("/community-servers/refresh", Require(PermOpsTrigger), s.refreshCommunityServers)
@@ -135,7 +135,7 @@ func (s Server) registerServerRoutes(api *gin.RouterGroup) {
 	api.POST("/server/shutdown", Require(PermServerControl), s.palPost("shutdown"))
 }
 
-func (s Server) registerContentRoutes(api *gin.RouterGroup) {
+func (s *Server) registerContentRoutes(api *gin.RouterGroup) {
 	api.GET("/config/palworld", Require(PermConfigWrite), s.getPalworldConfig)
 	api.PUT("/config/palworld", Require(PermConfigWrite), s.updatePalworldConfig)
 	api.POST("/config/palworld/apply", Require(PermConfigWrite), Require(PermServerControl), s.applyPalworldConfig)
@@ -166,7 +166,7 @@ func (s Server) registerContentRoutes(api *gin.RouterGroup) {
 	api.POST("/ai/translation/test", Require(PermAIConfig), s.testAITranslationConfig)
 }
 
-func (s Server) registerSecurityRoutes(api *gin.RouterGroup) {
+func (s *Server) registerSecurityRoutes(api *gin.RouterGroup) {
 	api.GET("/security/paldefender/releases", s.palDefenderReleases)
 	api.GET("/security/paldefender/status", s.palDefenderStatus)
 	api.GET("/security/paldefender/capabilities", s.palDefenderCapabilities)
@@ -226,7 +226,7 @@ func (s Server) registerSecurityRoutes(api *gin.RouterGroup) {
 	api.POST("/security/paldefender/admins/:id/toggle", Require(PermSecurityWrite), s.palDefenderSetAdmin)
 }
 
-func (s Server) registerWorldRoutes(api *gin.RouterGroup) {
+func (s *Server) registerWorldRoutes(api *gin.RouterGroup) {
 	api.GET("/save-sources", s.listSaveSources)
 	api.POST("/save-sources/import/inspect", Require(PermServerControl), s.inspectSaveSourceImport)
 	api.POST("/save-sources/import/inspect/:id/select", Require(PermServerControl), s.selectSaveSourceImportCandidate)
@@ -276,7 +276,7 @@ func (s Server) registerWorldRoutes(api *gin.RouterGroup) {
 	api.GET("/players/:id", s.getSavePlayer)
 }
 
-func (s Server) registerFrontendRoutes(router *gin.Engine) {
+func (s *Server) registerFrontendRoutes(router *gin.Engine) {
 	registerFrontendFilesystem(router, s.webUI)
 }
 

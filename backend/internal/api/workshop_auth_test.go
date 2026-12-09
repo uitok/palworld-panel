@@ -85,7 +85,7 @@ func TestWorkshopAuthInvalidAccountHasStableErrorCode(t *testing.T) {
 
 func TestSteamAuthPostsRejectRemoteClientsEvenWithSpoofedForwardedIP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, handler := range []gin.HandlerFunc{Server{}.startWorkshopAuth, Server{}.verifyWorkshopAuth} {
+	for _, handler := range []gin.HandlerFunc{(&Server{}).startWorkshopAuth, (&Server{}).verifyWorkshopAuth} {
 		router := gin.New()
 		router.POST("/auth", handler)
 		recorder := httptest.NewRecorder()
@@ -108,7 +108,7 @@ func TestSteamAuthPostsRequireAdminOnlyPermission(t *testing.T) {
 		router.Use(func(c *gin.Context) {
 			c.Set(principalKey, Principal{Name: string(role), Role: role})
 		})
-		router.POST("/auth", Require(PermSecurityWrite), Server{}.startWorkshopAuth)
+		router.POST("/auth", Require(PermSecurityWrite), (&Server{}).startWorkshopAuth)
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodPost, "/auth", strings.NewReader(`{"account_name":"fixture_user"}`))
 		request.RemoteAddr = "127.0.0.1:41234"
@@ -153,7 +153,7 @@ func TestSteamAuthCredentialErrorsHaveStableCodes(t *testing.T) {
 	}
 }
 
-func newWorkshopAuthTestServer(t *testing.T) (Server, func()) {
+func newWorkshopAuthTestServer(t *testing.T) (*Server, func()) {
 	t.Helper()
 	root := t.TempDir()
 	cfg := appconfig.Config{
@@ -170,7 +170,7 @@ func newWorkshopAuthTestServer(t *testing.T) (Server, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := Server{cfg: cfg, store: store, mods: mods.NewManager(cfg, store, docker.NewRunner(cfg))}
+	server := &Server{cfg: cfg, store: store, mods: mods.NewManager(cfg, store, docker.NewRunner(cfg))}
 	if err := store.SetKV(t.Context(), "runtime_mode", "windows_steamcmd"); err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 	"palpanel/internal/pallocalize"
 )
 
-func (s Server) palDefenderGMProgression(c *gin.Context) {
+func (s *Server) palDefenderGMProgression(c *gin.Context) {
 	response, err := s.defender.RESTProgression(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -22,7 +22,7 @@ func (s Server) palDefenderGMProgression(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderGMGiveProgression(c *gin.Context) {
+func (s *Server) palDefenderGMGiveProgression(c *gin.Context) {
 	var request paldefender.GiveProgressionRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -33,7 +33,7 @@ func (s Server) palDefenderGMGiveProgression(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMTechs(c *gin.Context) {
+func (s *Server) palDefenderGMTechs(c *gin.Context) {
 	response, err := s.defender.RESTTechs(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -42,7 +42,7 @@ func (s Server) palDefenderGMTechs(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderGMLearnTech(c *gin.Context) {
+func (s *Server) palDefenderGMLearnTech(c *gin.Context) {
 	var request paldefender.TechnologyRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -53,7 +53,7 @@ func (s Server) palDefenderGMLearnTech(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMForgetTech(c *gin.Context) {
+func (s *Server) palDefenderGMForgetTech(c *gin.Context) {
 	var request paldefender.TechnologyRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -64,7 +64,7 @@ func (s Server) palDefenderGMForgetTech(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMPals(c *gin.Context) {
+func (s *Server) palDefenderGMPals(c *gin.Context) {
 	response, err := s.defender.RESTPals(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -73,7 +73,7 @@ func (s Server) palDefenderGMPals(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderGMGivePals(c *gin.Context) {
+func (s *Server) palDefenderGMGivePals(c *gin.Context) {
 	var request paldefender.GivePalsRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -84,7 +84,7 @@ func (s Server) palDefenderGMGivePals(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMGiveCustomPal(c *gin.Context) {
+func (s *Server) palDefenderGMGiveCustomPal(c *gin.Context) {
 	var request paldefender.PalTemplate
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -95,7 +95,7 @@ func (s Server) palDefenderGMGiveCustomPal(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMGiveCustomPals(c *gin.Context) {
+func (s *Server) palDefenderGMGiveCustomPals(c *gin.Context) {
 	var request paldefender.GiveCustomPalsRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -106,7 +106,7 @@ func (s Server) palDefenderGMGiveCustomPals(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMReleasePal(c *gin.Context) {
+func (s *Server) palDefenderGMReleasePal(c *gin.Context) {
 	var request paldefender.ReleasePalRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -117,7 +117,7 @@ func (s Server) palDefenderGMReleasePal(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMGivePalTemplates(c *gin.Context) {
+func (s *Server) palDefenderGMGivePalTemplates(c *gin.Context) {
 	var request paldefender.GivePalTemplatesRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -128,13 +128,13 @@ func (s Server) palDefenderGMGivePalTemplates(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMExportPals(c *gin.Context) {
+func (s *Server) palDefenderGMExportPals(c *gin.Context) {
 	s.runPalDefenderGMWrite(c, gin.H{"player": c.Param("id")}, func(ctx context.Context) (any, error) {
 		return s.defender.ExportPals(ctx, c.Param("id"))
 	})
 }
 
-func (s Server) palDefenderGMExportedPalTemplates(c *gin.Context) {
+func (s *Server) palDefenderGMExportedPalTemplates(c *gin.Context) {
 	templates, err := s.defender.ListExportedPalTemplates(c.Param("id"))
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -147,7 +147,7 @@ func (s Server) palDefenderGMExportedPalTemplates(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMExportedPalTemplate(c *gin.Context) {
+func (s *Server) palDefenderGMExportedPalTemplate(c *gin.Context) {
 	template, err := s.defender.ReadExportedPalTemplate(c.Param("id"), c.Param("name"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -160,14 +160,14 @@ func (s Server) palDefenderGMExportedPalTemplate(c *gin.Context) {
 	ok(c, template)
 }
 
-func (s Server) palDefenderGMCommandCatalog(c *gin.Context) {
+func (s *Server) palDefenderGMCommandCatalog(c *gin.Context) {
 	ok(c, gin.H{
 		"commands":      paldefender.PalDefenderCommandCatalog(),
 		"reference_url": "https://github.com/Ultimeit/PalDefender/blob/main/docs/zh/Commands/index.md",
 	})
 }
 
-func (s Server) palDefenderGMRCONCommands(c *gin.Context) {
+func (s *Server) palDefenderGMRCONCommands(c *gin.Context) {
 	response, err := s.defender.RCONCommands(c.Request.Context())
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -176,7 +176,7 @@ func (s Server) palDefenderGMRCONCommands(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderGMTechnologyCatalog(c *gin.Context) {
+func (s *Server) palDefenderGMTechnologyCatalog(c *gin.Context) {
 	response, err := s.defender.RCONTechnologyCatalog(c.Request.Context())
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -185,7 +185,7 @@ func (s Server) palDefenderGMTechnologyCatalog(c *gin.Context) {
 	ok(c, gin.H{"catalog": response, "reference_url": "https://paldeck.cc/technology"})
 }
 
-func (s Server) palDefenderGMLocalTechnologyCatalog(c *gin.Context) {
+func (s *Server) palDefenderGMLocalTechnologyCatalog(c *gin.Context) {
 	limit, err := parseGMCatalogLimit(c)
 	if err != nil {
 		fail(c, http.StatusBadRequest, "invalid_limit", err.Error())
@@ -195,7 +195,7 @@ func (s Server) palDefenderGMLocalTechnologyCatalog(c *gin.Context) {
 	ok(c, gin.H{"items": items, "returned": len(items)})
 }
 
-func (s Server) palDefenderGMPalCatalog(c *gin.Context) {
+func (s *Server) palDefenderGMPalCatalog(c *gin.Context) {
 	limit, err := parseGMCatalogLimit(c)
 	if err != nil {
 		fail(c, http.StatusBadRequest, "invalid_limit", err.Error())
@@ -205,7 +205,7 @@ func (s Server) palDefenderGMPalCatalog(c *gin.Context) {
 	ok(c, gin.H{"items": items, "returned": len(items)})
 }
 
-func (s Server) palDefenderGMPassiveCatalog(c *gin.Context) {
+func (s *Server) palDefenderGMPassiveCatalog(c *gin.Context) {
 	limit, err := parseGMCatalogLimit(c)
 	if err != nil {
 		fail(c, http.StatusBadRequest, "invalid_limit", err.Error())
@@ -223,7 +223,7 @@ func parseGMCatalogLimit(c *gin.Context) (int, error) {
 	return limit, nil
 }
 
-func (s Server) palDefenderGMSkinCatalog(c *gin.Context) {
+func (s *Server) palDefenderGMSkinCatalog(c *gin.Context) {
 	response, err := s.defender.RCONSkinCatalog(c.Request.Context())
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -232,7 +232,7 @@ func (s Server) palDefenderGMSkinCatalog(c *gin.Context) {
 	ok(c, gin.H{"catalog": response, "reference_url": "https://paldeck.cc/pals"})
 }
 
-func (s Server) palDefenderGMReferences(c *gin.Context) {
+func (s *Server) palDefenderGMReferences(c *gin.Context) {
 	ok(c, gin.H{
 		"pals":        "https://paldeck.cc/pals",
 		"pal_creator": "https://paldeck.cc/creator",
@@ -243,7 +243,7 @@ func (s Server) palDefenderGMReferences(c *gin.Context) {
 	})
 }
 
-func (s Server) palDefenderGMListTemplates(c *gin.Context) {
+func (s *Server) palDefenderGMListTemplates(c *gin.Context) {
 	templates, err := s.defender.ListPalTemplates()
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -252,7 +252,7 @@ func (s Server) palDefenderGMListTemplates(c *gin.Context) {
 	ok(c, gin.H{"templates": templates, "reference_url": "https://paldeck.cc/creator"})
 }
 
-func (s Server) palDefenderGMGetTemplate(c *gin.Context) {
+func (s *Server) palDefenderGMGetTemplate(c *gin.Context) {
 	template, err := s.defender.ReadPalTemplate(c.Param("name"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -265,7 +265,7 @@ func (s Server) palDefenderGMGetTemplate(c *gin.Context) {
 	ok(c, template)
 }
 
-func (s Server) palDefenderGMPutTemplate(c *gin.Context) {
+func (s *Server) palDefenderGMPutTemplate(c *gin.Context) {
 	var template paldefender.PalTemplate
 	if err := bindPalDefenderGMJSON(c, &template); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -279,7 +279,7 @@ func (s Server) palDefenderGMPutTemplate(c *gin.Context) {
 	ok(c, gin.H{"template": info, "reload_required": false})
 }
 
-func (s Server) palDefenderGMDeleteTemplate(c *gin.Context) {
+func (s *Server) palDefenderGMDeleteTemplate(c *gin.Context) {
 	if err := s.defender.DeletePalTemplate(c.Param("name")); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			fail(c, http.StatusNotFound, "pal_template_not_found", "Pal template was not found")
@@ -291,7 +291,7 @@ func (s Server) palDefenderGMDeleteTemplate(c *gin.Context) {
 	ok(c, gin.H{"deleted": true})
 }
 
-func (s Server) palDefenderAccessSettings(c *gin.Context) {
+func (s *Server) palDefenderAccessSettings(c *gin.Context) {
 	settings, err := s.defender.ReadAccessSettings()
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -300,7 +300,7 @@ func (s Server) palDefenderAccessSettings(c *gin.Context) {
 	ok(c, settings)
 }
 
-func (s Server) palDefenderPutAccessSettings(c *gin.Context) {
+func (s *Server) palDefenderPutAccessSettings(c *gin.Context) {
 	var request paldefender.AccessSettingsUpdate
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
@@ -314,7 +314,7 @@ func (s Server) palDefenderPutAccessSettings(c *gin.Context) {
 	ok(c, settings)
 }
 
-func (s Server) palDefenderWhitelist(c *gin.Context) {
+func (s *Server) palDefenderWhitelist(c *gin.Context) {
 	response, err := s.defender.RCONWhitelist(c.Request.Context())
 	if err != nil {
 		failPalDefenderGM(c, err)
@@ -323,19 +323,19 @@ func (s Server) palDefenderWhitelist(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) palDefenderWhitelistAdd(c *gin.Context) {
+func (s *Server) palDefenderWhitelistAdd(c *gin.Context) {
 	s.runPalDefenderGMWrite(c, gin.H{"player": c.Param("id")}, func(ctx context.Context) (any, error) {
 		return s.defender.RCONWhitelistAdd(ctx, c.Param("id"))
 	})
 }
 
-func (s Server) palDefenderWhitelistRemove(c *gin.Context) {
+func (s *Server) palDefenderWhitelistRemove(c *gin.Context) {
 	s.runPalDefenderGMWrite(c, gin.H{"player": c.Param("id")}, func(ctx context.Context) (any, error) {
 		return s.defender.RCONWhitelistRemove(ctx, c.Param("id"))
 	})
 }
 
-func (s Server) palDefenderSetAdmin(c *gin.Context) {
+func (s *Server) palDefenderSetAdmin(c *gin.Context) {
 	s.runPalDefenderGMWrite(c, gin.H{"player": c.Param("id")}, func(ctx context.Context) (any, error) {
 		return s.defender.RCONSetAdmin(ctx, c.Param("id"))
 	})
