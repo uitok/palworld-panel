@@ -17,6 +17,7 @@ import type {
   SudoCapability,
   StartupConfig,
   StartupResponse,
+  StartupUpdate,
   ValidationIssue,
 } from '../types';
 import { createFallbackJob, mapJob } from './tasks';
@@ -221,10 +222,14 @@ export const mapDockerMirrorPlan = (raw: unknown): DockerMirrorPlan => {
 
 export const mapStartup = (raw: unknown): StartupResponse => {
   const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const { server_name, server_password_configured, pending_restart, server_password: _password, ...flags } = data;
   return {
-    startup: { ...defaultStartup, ...((data.startup as Partial<StartupConfig>) || data) },
+    startup: { ...defaultStartup, ...((data.startup as Partial<StartupConfig>) || flags) },
     args: Array.isArray(data.args) ? data.args.map(String) : [],
     issues: mapIssues(data.issues),
+    server_name: typeof server_name === 'string' ? server_name : 'Default Palworld Server',
+    server_password_configured: server_password_configured === true,
+    pending_restart: pending_restart === true,
   };
 };
 
@@ -324,14 +329,14 @@ export const setupApi = {
   getStartup: () =>
     handleRequest<unknown, StartupResponse>(
       () => apiClient.get('/server/startup'),
-      { startup: defaultStartup, args: [], issues: [] },
+      mapStartup(null),
       { map: mapStartup, quiet: true },
     ),
 
-  setStartup: (startup: StartupConfig) =>
+  setStartup: (startup: StartupUpdate) =>
     handleRequest<unknown, StartupResponse>(
       () => apiClient.put('/server/startup', startup),
-      { startup, args: [], issues: [] },
+      mapStartup(null),
       { map: mapStartup, quiet: true, fallbackOnError: false },
     ),
 

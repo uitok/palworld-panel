@@ -75,3 +75,46 @@ func TestInitializeConfigEnablesRESTForPanelOverview(t *testing.T) {
 		t.Fatalf("RCON settings = enabled %q, port %q", settings["RCONEnabled"], settings["RCONPort"])
 	}
 }
+
+func TestSaveStartupConfigMarksRestartOnlyWhenRunningRoomChanges(t *testing.T) {
+	root := t.TempDir()
+	cfg := appconfig.Config{DataDir: root, DBPath: filepath.Join(root, "test.db"), ServerDir: filepath.Join(root, "server"), GamePort: 8211}
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	manager := NewManager(cfg, store, docker.NewRunner(cfg))
+	ctx := t.Context()
+	if err := manager.InitializeConfig(ctx); err != nil {
+		t.Fatal(err)
+	}
+	manager.configApplyStatus = func(context.Context) (Status, error) {
+		return Status{Container: docker.ContainerStatus{Exists: true, Status: "running"}}, nil
+	}
+
+	startup := DefaultStartupConfig(cfg)
+	name := "Default Palworld Server"
+	_, room, err := manager.SaveStartupConfig(ctx, startup, StartupRoomUpdate{ServerName: &name})
+	if err != nil || room.PendingRestart {
+		t.Fatalf("unchanged room: pending_restart=%t, err=%v", room.PendingRestart, err)
+	}
+	name = "New room"
+	_, room, err = manager.SaveStartupConfig(ctx, startup, StartupRoomUpdate{ServerName: &name})
+	if err != nil || !room.PendingRestart {
+		t.Fatalf("changed name: pending_restart=%t, err=%v", room.PendingRestart, err)
+	}
+
+	if err := store.DeleteKV(ctx, "pending_restart"); err != nil {
+		t.Fatal(err)
+	}
+	password := "example"
+	_, room, err = manager.SaveStartupConfig(ctx, startup, StartupRoomUpdate{ServerPassword: &password})
+	if err != nil || !room.PendingRestart || !room.ServerPasswordConfigured {
+		t.Fatalf("changed password: room=%+v, err=%v", room, err)
+	}
+	pending, _, err := store.GetKV(ctx, "pending_restart")
+	if err != nil || pending != "true" {
+		t.Fatalf("persisted pending_restart=%q, err=%v", pending, err)
+	}
+}

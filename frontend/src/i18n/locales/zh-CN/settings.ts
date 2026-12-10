@@ -18,6 +18,7 @@ export default {
   'settings.proxyKeepExisting': '留空以保留现有代理',
   'settings.proxyClear': '清除已保存代理',
   'settings.proxyTest': '测试已保存代理',
+  'settings.proxySaveAndTest': '保存并测试',
   'settings.proxySecurityNote': '代理密码不会回显或写入日志。Windows SteamCMD 会临时使用当前用户代理；Linux Docker/Wine 使用仅监听宿主机回环地址的临时无凭据桥接器。Docker 基础镜像拉取仍需单独配置 daemon proxy 或镜像加速。',
   'settings.proxySaved': '网络代理设置已保存，将用于后续任务和查询',
   'settings.proxyTestPassed': '代理测试通过：HTTP {status}，延迟 {latency} ms',

@@ -4,7 +4,7 @@ import { getErrorMessage } from '../../api/client';
 import { setupApi } from '../../api/setup';
 import { serverApi } from '../../api/server';
 import { isJobDone, tasksApi } from '../../api/tasks';
-import type { HostCapabilities, Job, Prerequisite, RuntimeMode, ServerStatus, ServerVersionInfo, StartupConfig, StartupResponse } from '../../types';
+import type { HostCapabilities, Job, Prerequisite, RuntimeMode, ServerStatus, ServerVersionInfo, StartupConfig, StartupResponse, StartupRoomUpdate } from '../../types';
 import { settledErrorMessage, settledValue } from './settledResult';
 
 const recoverableSetupJobTypes = new Set([
@@ -182,14 +182,17 @@ export function useSetupServer() {
     setStartup({ ...startup, startup: { ...startup.startup, [key]: value } });
   };
 
-  const saveStartup = async () => {
-    if (!startup) return;
+  const saveStartup = async (room: StartupRoomUpdate) => {
+    if (!startup) return false;
     try {
-      const saved = await setupApi.setStartup(startup.startup);
+      const saved = await setupApi.setStartup({ ...startup.startup, ...room });
       setStartup(saved);
+      setStatus((previous) => previous && { ...previous, pending_restart: saved.pending_restart });
       setMessage(t('setupComponents.startupArgumentsSaved'));
+      return true;
     } catch (error) {
       setMessage(getErrorMessage(error));
+      return false;
     }
   };
 
