@@ -1,7 +1,9 @@
 package steamcmd
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -37,7 +39,7 @@ func TestAuthenticatePersistsPasswordWithoutSteamGuardAndCleansScript(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !status.LoggedIn || !status.PasswordConfigured || status.SteamGuardRequired || status.LoginInProgress {
+	if !status.LoggedIn || !status.PasswordConfigured || !status.CredentialsSecure || status.SteamGuardRequired || status.LoginInProgress {
 		t.Fatalf("status = %#v", status)
 	}
 	if !strings.Contains(scriptBody, steamScriptArg(password)) || !strings.Contains(scriptBody, steamScriptArg(guard)) {
@@ -49,19 +51,14 @@ func TestAuthenticatePersistsPasswordWithoutSteamGuardAndCleansScript(t *testing
 	if _, err := os.Stat(staleScript); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale credential script remains: %v", err)
 	}
-	body, err := os.ReadFile(cfg.SteamWorkshopCredentialsPath())
-	if err != nil {
-		t.Fatal(err)
+	encryption := "local-keyfile-aes256gcm"
+	if runtime.GOOS == "windows" {
+		encryption = "windows-dpapi"
 	}
-	if strings.Contains(string(body), guard) {
-		t.Fatalf("Steam Guard code was persisted: %s", body)
-	}
-	var stored storedCredentials
-	if err := json.Unmarshal(body, &stored); err != nil {
-		t.Fatal(err)
-	}
-	if stored.AccountName != "fixture_user" || stored.Password != password || stored.LastVerifiedAt == "" {
-		t.Fatalf("stored credentials = %#v", stored)
+	readEncryptedFixture(t, cfg.SteamWorkshopCredentialsPath(), password, encryption)
+	saved, configured, err := client.readCredentials()
+	if err != nil || !configured || saved.AccountName != "fixture_user" || saved.Password != password || saved.LastVerifiedAt == "" {
+		t.Fatalf("saved credentials did not round-trip: configured=%t, err=%v", configured, err)
 	}
 }
 
@@ -85,24 +82,217 @@ func TestAuthenticateUsesManagedLinuxLoginRunnerAndPersistsCredentials(t *testin
 	if received.Password != "linux fixture password" || received.SteamGuardCode != "654321" {
 		t.Fatalf("managed login request = %#v", received)
 	}
-	if !status.Supported || !status.SteamCMDInstalled || !status.LoggedIn || !status.PasswordConfigured {
+	if !status.Supported || !status.SteamCMDInstalled || !status.LoggedIn || !status.PasswordConfigured || !status.CredentialsSecure {
 		t.Fatalf("managed Linux credential status = %#v", status)
 	}
-	body, err := os.ReadFile(cfg.SteamWorkshopCredentialsPath())
+	path := cfg.SteamWorkshopCredentialsPath()
+	readEncryptedFixture(t, path, received.Password, "local-keyfile-aes256gcm")
+	reopened := New(cfg)
+	saved, configured, err := reopened.readCredentials()
+	if err != nil || !configured || saved.Password != received.Password || saved.LastVerifiedAt != status.LastVerifiedAt {
+		t.Fatalf("fresh client could not read encrypted file: configured=%t, err=%v", configured, err)
+	}
+	keyPath := filepath.Join(filepath.Dir(path), "steam-workshop-master.key")
+	key, err := os.ReadFile(keyPath)
+	if err != nil || len(key) != 32 {
+		t.Fatalf("read 32-byte key: length=%d, err=%v", len(key), err)
+	}
+	if runtime.GOOS != "windows" {
+		for _, privatePath := range []string{path, keyPath} {
+			info, err := os.Stat(privatePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Fatalf("%s permissions = %v", filepath.Base(privatePath), info.Mode().Perm())
+			}
+		}
+	}
+}
+
+type encryptedCredentialFixture struct {
+	Version        int    `json:"version"`
+	AccountName    string `json:"account_name"`
+	Encryption     string `json:"encryption"`
+	Ciphertext     []byte `json:"ciphertext"`
+	LastVerifiedAt string `json:"last_verified_at,omitempty"`
+}
+
+func readEncryptedFixture(t *testing.T, path, password, encryption string) encryptedCredentialFixture {
+	t.Helper()
+	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(body), "654321") || !strings.Contains(string(body), "linux fixture password") {
-		t.Fatalf("persisted Linux credentials contain the wrong fields: %s", body)
+	if bytes.Contains(body, []byte(password)) {
+		t.Fatal("plaintext password found on disk")
 	}
-	if runtime.GOOS != "windows" {
-		info, statErr := os.Stat(cfg.SteamWorkshopCredentialsPath())
-		if statErr != nil {
-			t.Fatal(statErr)
-		}
-		if info.Mode().Perm() != 0o600 {
-			t.Fatalf("Linux credential permissions = %v", info.Mode().Perm())
-		}
+	var record encryptedCredentialFixture
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&record); err != nil {
+		t.Fatalf("decode encrypted schema: %v", err)
+	}
+	if record.Version != 2 || record.AccountName != "fixture_user" || record.Encryption != encryption ||
+		len(record.Ciphertext) == 0 || bytes.Contains(record.Ciphertext, []byte(password)) {
+		t.Fatal("invalid encrypted credential record")
+	}
+	return record
+}
+
+func TestLegacyCredentialsMigrateOnStatusRead(t *testing.T) {
+	client, cfg := newTestClient(t)
+	client.goos = "linux"
+	client.SetCredentialLoginRunner(func(context.Context, LoginRequest) ([]byte, error) {
+		t.Fatal("status must not contact Steam")
+		return nil, nil
+	})
+	path := cfg.SteamWorkshopCredentialsPath()
+	const verifiedAt = "2025-04-12T10:11:12Z"
+	if err := os.WriteFile(path, []byte(`{"version":1,"account_name":"fixture_user","password":"fixture password","last_verified_at":"`+verifiedAt+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := client.CredentialStatus("")
+	if err != nil || !status.CredentialsSecure || !status.PasswordConfigured || !status.LoggedIn || status.LastVerifiedAt != verifiedAt {
+		t.Fatalf("migrated status = %#v, %v", status, err)
+	}
+	record := readEncryptedFixture(t, path, "fixture password", "local-keyfile-aes256gcm")
+	if record.LastVerifiedAt != verifiedAt {
+		t.Fatalf("migrated verification time = %q", record.LastVerifiedAt)
+	}
+	saved, configured, err := client.readCredentials()
+	if err != nil || !configured || saved.Password != "fixture password" {
+		t.Fatalf("read migrated credentials: configured=%t, err=%v", configured, err)
+	}
+}
+
+func TestLegacyCredentialsMigrateWithInvalidVerificationTime(t *testing.T) {
+	client, cfg := newTestClient(t)
+	client.goos = "linux"
+	path := cfg.SteamWorkshopCredentialsPath()
+	if err := os.WriteFile(path, []byte(`{"version":1,"account_name":"fixture_user","password":"fixture password","last_verified_at":"invalid timestamp"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved, configured, err := client.readCredentials()
+	if err != nil || !configured || saved.Password != "fixture password" || saved.LastVerifiedAt != "" {
+		t.Fatalf("invalid legacy verification time: configured=%t, last_verified_at=%q, err=%v", configured, saved.LastVerifiedAt, err)
+	}
+	if record := readEncryptedFixture(t, path, "fixture password", "local-keyfile-aes256gcm"); record.LastVerifiedAt != "" {
+		t.Fatalf("invalid verification time persisted: %q", record.LastVerifiedAt)
+	}
+}
+
+func TestLegacyCredentialsRemainUsableIfMigrationFails(t *testing.T) {
+	client, cfg := newTestClient(t)
+	client.goos = "linux"
+	client.SetCredentialLoginRunner(func(context.Context, LoginRequest) ([]byte, error) {
+		t.Fatal("status must not contact Steam")
+		return nil, nil
+	})
+	path := cfg.SteamWorkshopCredentialsPath()
+	keyPath := filepath.Join(filepath.Dir(path), "steam-workshop-master.key")
+	if err := os.WriteFile(keyPath, []byte("invalid key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := client.CredentialStatus("")
+	if err != nil || !status.PasswordConfigured || status.CredentialsSecure {
+		t.Fatalf("legacy fallback status = %#v, %v", status, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(legacy, after) {
+		t.Fatalf("failed migration changed the legacy file: %v", err)
+	}
+	if err := os.Remove(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	status, err = client.CredentialStatus("")
+	if err != nil || !status.CredentialsSecure {
+		t.Fatalf("migration retry status = %#v, %v", status, err)
+	}
+}
+
+func TestEncryptedCredentialsRejectInvalidRecords(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, record map[string]any, keyPath string)
+	}{
+		{"tampered ciphertext", func(t *testing.T, record map[string]any, _ string) {
+			ciphertext, err := base64.StdEncoding.DecodeString(record["ciphertext"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ciphertext[len(ciphertext)-1] ^= 1
+			record["ciphertext"] = base64.StdEncoding.EncodeToString(ciphertext)
+		}},
+		{"wrong account", func(_ *testing.T, record map[string]any, _ string) {
+			record["account_name"] = "different_user"
+		}},
+		{"missing key", func(t *testing.T, _ map[string]any, keyPath string) {
+			if err := os.Remove(keyPath); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"short ciphertext", func(_ *testing.T, record map[string]any, _ string) {
+			record["ciphertext"] = "AA=="
+		}},
+		{"unknown encryption", func(_ *testing.T, record map[string]any, _ string) {
+			record["encryption"] = "unknown"
+		}},
+		{"v2 with plaintext", func(_ *testing.T, record map[string]any, _ string) {
+			record["password"] = "fixture password"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, cfg := newTestClient(t)
+			client.goos = "linux"
+			client.SetCredentialLoginRunner(func(context.Context, LoginRequest) ([]byte, error) {
+				t.Fatal("status must not contact Steam")
+				return nil, nil
+			})
+			path := cfg.SteamWorkshopCredentialsPath()
+			keyPath := filepath.Join(t.TempDir(), "override.key")
+			t.Setenv("PALPANEL_CREDENTIALS_KEY_FILE", keyPath)
+			saved, configured, err := client.readCredentials()
+			if err != nil || !configured || saved.Password != "fixture password" {
+				t.Fatalf("set up encrypted credentials: configured=%t, err=%v", configured, err)
+			}
+			readEncryptedFixture(t, path, "fixture password", "local-keyfile-aes256gcm")
+			if _, err := os.Stat(filepath.Join(filepath.Dir(path), "steam-workshop-master.key")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("default key path used despite override: %v", err)
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record map[string]any
+			if err := json.Unmarshal(body, &record); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(t, record, keyPath)
+			body, err = json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, body, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			status, err := client.CredentialStatus("")
+			if err == nil || status.CredentialsSecure || status.PasswordConfigured {
+				t.Fatalf("invalid credentials accepted: status=%#v, err=%v", status, err)
+			}
+			if tc.name == "missing key" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expected missing key error, got %v", err)
+				}
+				if _, err := os.Stat(keyPath); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("credential read recreated missing key: %v", err)
+				}
+			}
+		})
 	}
 }
 
@@ -199,11 +389,14 @@ func TestExplicitCredentialErrorsAreRedacted(t *testing.T) {
 
 func TestClearCredentialsRemovesSavedFile(t *testing.T) {
 	client, cfg := newTestClient(t)
+	if _, _, err := client.readCredentials(); err != nil {
+		t.Fatal(err)
+	}
 	status, err := client.ClearCredentials(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.PasswordConfigured || status.LoggedIn || !status.VerificationRequired {
+	if status.PasswordConfigured || status.CredentialsSecure || status.LoggedIn || !status.VerificationRequired {
 		t.Fatalf("status = %#v", status)
 	}
 	if _, err := os.Stat(cfg.SteamWorkshopCredentialsPath()); !errors.Is(err, os.ErrNotExist) {
