@@ -3,12 +3,14 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 )
 
 type SaveSource struct {
 	ID            string   `json:"id"`
+	InstanceID    string   `json:"instance_id"`
 	Name          string   `json:"name"`
 	Kind          string   `json:"kind"`
 	Path          string   `json:"path,omitempty"`
@@ -19,6 +21,25 @@ type SaveSource struct {
 	IndexedAt     string   `json:"indexed_at,omitempty"`
 	CreatedAt     string   `json:"created_at"`
 	UpdatedAt     string   `json:"updated_at"`
+}
+
+// MarshalJSON derives access metadata from the source kind so freshly imported
+// sources have the same response shape as sources read back from SQLite.
+func (source SaveSource) MarshalJSON() ([]byte, error) {
+	type storedSource SaveSource
+	readOnly := source.Kind != "server"
+	mode := "live"
+	if readOnly {
+		mode = "archive"
+	}
+	if source.InstanceID == "" {
+		source.InstanceID = DefaultInstanceID
+	}
+	return json.Marshal(struct {
+		storedSource
+		WorldMode string `json:"world_mode"`
+		ReadOnly  bool   `json:"read_only"`
+	}{storedSource(source), mode, readOnly})
 }
 
 func (s *Store) UpsertSaveSource(ctx context.Context, source SaveSource) error {
@@ -37,7 +58,7 @@ func (s *Store) UpsertSaveSource(ctx context.Context, source SaveSource) error {
 }
 
 func (s *Store) ListSaveSources(ctx context.Context) ([]SaveSource, error) {
-	rows, err := s.reader().QueryContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources ORDER BY active DESC,created_at`)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,instance_id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources ORDER BY active DESC,created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +68,7 @@ func (s *Store) ListSaveSources(ctx context.Context) ([]SaveSource, error) {
 		var item SaveSource
 		var active int
 		var warningsJSON string
-		if err := rows.Scan(&item.ID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.InstanceID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
 		item.Active = active == 1
@@ -61,8 +82,8 @@ func (s *Store) GetSaveSource(ctx context.Context, id string) (SaveSource, error
 	var item SaveSource
 	var active int
 	var warningsJSON string
-	err := s.reader().QueryRowContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE id=?`, id).
-		Scan(&item.ID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt)
+	err := s.reader().QueryRowContext(ctx, `SELECT id,instance_id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE id=?`, id).
+		Scan(&item.ID, &item.InstanceID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt)
 	item.Active = active == 1
 	item.Warnings = decodeTags(warningsJSON)
 	return item, err
@@ -72,8 +93,8 @@ func (s *Store) ActiveSaveSource(ctx context.Context) (SaveSource, error) {
 	var item SaveSource
 	var active int
 	var warningsJSON string
-	err := s.reader().QueryRowContext(ctx, `SELECT id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE active=1 LIMIT 1`).
-		Scan(&item.ID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt)
+	err := s.reader().QueryRowContext(ctx, `SELECT id,instance_id,name,kind,path,active,fingerprint,parser_version,warnings_json,indexed_at,created_at,updated_at FROM save_sources WHERE active=1 LIMIT 1`).
+		Scan(&item.ID, &item.InstanceID, &item.Name, &item.Kind, &item.Path, &active, &item.Fingerprint, &item.ParserVersion, &warningsJSON, &item.IndexedAt, &item.CreatedAt, &item.UpdatedAt)
 	item.Active = active == 1
 	item.Warnings = decodeTags(warningsJSON)
 	return item, err

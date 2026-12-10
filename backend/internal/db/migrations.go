@@ -6,6 +6,9 @@ import (
 	"fmt"
 )
 
+// DefaultInstanceID is the instance managed by the single-instance panel.
+const DefaultInstanceID = "default"
+
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	var version int
 	err := s.reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version)
@@ -63,7 +66,17 @@ func migrations() []schemaMigration {
 		{version: 8, apply: migrateConfigDraftSafety},
 		{version: 9, apply: migrateMonitorDiagnostics},
 		{version: 10, apply: migrateMonitorLifecycleAvailability},
+		{version: 11, apply: migrateDefaultInstance},
 	}
+}
+
+func migrateDefaultInstance(ctx context.Context, tx *sql.Tx) error {
+	for _, table := range []string{"monitor_samples", "schedules", "mods", "save_sources"} {
+		if err := ensureColumn(ctx, tx, table, "instance_id", "TEXT NOT NULL DEFAULT '"+DefaultInstanceID+"'"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func migrateMonitorLifecycleAvailability(ctx context.Context, tx *sql.Tx) error {

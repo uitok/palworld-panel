@@ -14,6 +14,7 @@ import (
 type Store struct {
 	db     *sql.DB
 	readDB *sql.DB
+	live   liveObservers
 }
 
 func Open(path string) (*Store, error) {

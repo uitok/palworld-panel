@@ -5,7 +5,9 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -19,6 +21,7 @@ import (
 	"palpanel/internal/db"
 	"palpanel/internal/events"
 	"palpanel/internal/id"
+	"palpanel/internal/jobs"
 	"palpanel/internal/mods"
 	"palpanel/internal/monitor"
 	"palpanel/internal/networkproxy"
@@ -88,6 +91,12 @@ func NewRouter(cfg appconfig.Config, store *db.Store, serverManager server.Manag
 		}
 	}
 	s := &Server{cfg: cfg, store: store, server: serverManager, mods: modsManager, defender: defenderManager, palrest: restClient, monitor: monitorManager, scheduler: schedulerManager, saveIndex: saveManager, serverSaveIndex: serverSaveManager, breeding: breeding.New(cfg, store, saveManager), community: communityService, communityAPI: communityAPI, astrbot: astrbotclient.New(cfg), ai: aitranslation.New(cfg, store), networkProxy: networkProxyService, auth: panelauth.New(store), authLimiter: newAuthRateLimiter(), cache: newTTLCache(), gmIdempotency: newGMIdempotencyStore(), saveImports: newSaveImportInspectionStore(defaultSaveImportInspectionTTL), events: events.NewBus(), webUI: webFiles}
+	jobs.BindEvents(store, s.events)
+	var observeSaveIndex func()
+	if cfg.SaveIndexerEnabled {
+		observeSaveIndex = saveIndexEvents(s.events, cfg.SaveIndexCacheDir, liveCfg.SaveIndexCacheDir)
+	}
+	monitorManager.SetEventBus(s.events, observeSaveIndex)
 	r := gin.New()
 	trustedProxies := cfg.TrustedProxies
 	if len(trustedProxies) == 0 {
@@ -101,11 +110,72 @@ func NewRouter(cfg appconfig.Config, store *db.Store, serverManager server.Manag
 	r.Use(PerformanceMiddleware(cfg))
 	r.Use(GzipMiddleware())
 	r.Use(CORSMiddleware(cfg.CORSOrigins))
+	if observeSaveIndex != nil {
+		r.Use(func(c *gin.Context) {
+			c.Next()
+			if c.Request.Method != http.MethodPost {
+				return
+			}
+			switch c.FullPath() {
+			case "/api/save/index/rebuild", "/api/save-sources/:id/activate", "/api/save-sources/:id/rebuild", "/api/bases/:id/clean":
+				observeSaveIndex()
+			}
+		})
+	}
 	s.registerRoutes(r)
 	if s.astrbot.Enabled() {
 		go s.runAstrBotCatalogSync()
 	}
 	return r
+}
+
+func requireEventStreamAdmin(c *gin.Context) {
+	if CurrentPrincipal(c).Role != RoleAdmin {
+		fail(c, http.StatusForbidden, "forbidden", "administrator role required")
+		c.Abort()
+	}
+}
+
+// saveIndexEvents observes the atomically committed cache of both managers.
+// Explicit rebuild routes check immediately. The existing monitor sampler
+// also checks for cache changes made by background rebuilds. A notification
+// invalidates cached API data, including when an error leaves a stale index.
+func saveIndexEvents(bus *events.Bus, activeDir, liveDir string) func() {
+	type cache struct {
+		source string
+		path   string
+		last   os.FileInfo
+	}
+	caches := []cache{
+		{source: "active", path: filepath.Join(activeDir, "index-cache.json")},
+		{source: "server", path: filepath.Join(liveDir, "index-cache.json")},
+	}
+	for index := range caches {
+		caches[index].last, _ = os.Stat(caches[index].path)
+	}
+	var mu sync.Mutex
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for index := range caches {
+			cache := &caches[index]
+			current, err := os.Stat(cache.path)
+			if err != nil {
+				if os.IsNotExist(err) {
+					cache.last = nil
+				}
+				continue
+			}
+			if cache.last != nil && current.ModTime().Equal(cache.last.ModTime()) && current.Size() == cache.last.Size() && os.SameFile(cache.last, current) {
+				continue
+			}
+			cache.last = current
+			bus.Publish(events.TopicSaveIndex, struct {
+				Source    string    `json:"source"`
+				UpdatedAt time.Time `json:"updated_at"`
+			}{Source: cache.source, UpdatedAt: current.ModTime().UTC()})
+		}
+	}
 }
 
 func AuditMiddleware(store *db.Store) gin.HandlerFunc {

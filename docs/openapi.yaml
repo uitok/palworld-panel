@@ -356,6 +356,61 @@ paths:
   /system/debug:
     get: {operationId: getDebugLogging, tags: [system], x-palpanel-permission: read, responses: *readResponses}
     put: {operationId: updateDebugLogging, tags: [system], x-palpanel-permission: 'config:write', requestBody: *jsonRequest, responses: *writeResponses}
+  /system/update/check:
+    get:
+      operationId: checkSystemUpdate
+      tags: [system]
+      x-palpanel-permission: 'server:control'
+      description: |
+        Requires the administrator role. Revalidates the latest stable GitHub release through the configured
+        download proxy. The optional mirror is used for asset downloads and must match the host's
+        PALPANEL_UPDATE_MIRROR HTTPS prefix. Linux system service installations require a host-provisioned
+        PALPANEL_SYSTEM_UPDATE_HELPER that delegates validated arguments to the fixed palpanelctl self-update
+        entry point in a separate privileged unit. On Windows the packaged launcher and the interactive user's
+        permission to register scheduled tasks are required.
+      parameters:
+        - name: mirror
+          in: query
+          schema: {type: string}
+        - name: local_only
+          in: query
+          description: Return installed version, updater status, and rollback pre-flight without contacting GitHub.
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Release and local pre-flight status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemUpdateCheckEnvelope'}
+        '400': *error
+        '401': *error
+        '403': *error
+        '502': *error
+  /system/update/apply:
+    post:
+      operationId: applySystemUpdate
+      tags: [system]
+      x-palpanel-permission: 'server:control'
+      description: |
+        Requires the administrator role. Queues the requested stable release or the previous known release.
+        The accepted response confirms scheduling. Poll /health during the restart and verify that the
+        reported version matches target_version before treating the operation as successful.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SystemUpdateApply'}
+      responses:
+        '202':
+          description: An update or rollback was queued.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemUpdateApplyEnvelope'}
+        '400': *error
+        '401': *error
+        '403': *error
+        '409': *error
+        '502': *error
   /settings/network-proxy:
     get: {operationId: getNetworkProxyConfig, tags: [system], x-palpanel-permission: read, responses: {'200': *networkProxyConfig, '401': *error, '500': *error}}
     put:
@@ -1339,6 +1394,56 @@ components:
       bearerFormat: ppk_...
       description: 'Revocable development key supplied as Authorization: Bearer ppk_...'
   schemas:
+    SystemUpdateCheckItem:
+      type: object
+      required: [id, ok]
+      properties:
+        id: {type: string}
+        ok: {type: boolean}
+    SystemUpdateCheck:
+      type: object
+      required: [current_version, latest_tag, release_notes, platform, asset_name, asset_available, checksum_available, update_available, apply_available, rollback_available, configured_mirror, busy, checks]
+      properties:
+        current_version: {type: string}
+        latest_tag: {type: string}
+        release_notes: {type: string}
+        platform: {type: string}
+        asset_name: {type: string}
+        asset_available: {type: boolean}
+        checksum_available: {type: boolean}
+        update_available: {type: boolean}
+        apply_available: {type: boolean}
+        rollback_available: {type: boolean}
+        configured_mirror: {type: string}
+        busy: {type: boolean}
+        checks:
+          type: array
+          items: {$ref: '#/components/schemas/SystemUpdateCheckItem'}
+    SystemUpdateCheckEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {const: true}
+        data: {$ref: '#/components/schemas/SystemUpdateCheck'}
+    SystemUpdateApply:
+      type: object
+      description: Supply the checked latest tag and an optional mirror, or set rollback and omit both.
+      properties:
+        version: {type: string, maxLength: 100}
+        mirror: {type: string}
+        rollback: {type: boolean}
+    SystemUpdateApplyResult:
+      type: object
+      required: [target_version, rollback]
+      properties:
+        target_version: {type: string}
+        rollback: {type: boolean}
+    SystemUpdateApplyEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {const: true}
+        data: {$ref: '#/components/schemas/SystemUpdateApplyResult'}
     SaveIndexCounts:
       type: object
       required: [players, guilds, bases, pals, containers, map_entities]
