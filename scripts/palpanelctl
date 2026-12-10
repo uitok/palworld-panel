@@ -1377,8 +1377,9 @@ setup_docker() {
     [free_hubfast]=https://free.hubfast.cn
   )
   [[ "$source" =~ ^(auto|official|aliyun|tuna|azurecn)$ ]] || fail "unknown Docker source: $source"
-  [[ "$mirror" =~ ^[a-z_]+$ ]] && [[ "$mirror" == auto || "$mirror" == none || -n "${registry[$mirror]:-}" ]] ||
+  if ! [[ "$mirror" =~ ^[a-z_]+$ ]] || [[ "$mirror" != auto && "$mirror" != none && -z "${registry[$mirror]:-}" ]]; then
     fail "unknown Docker mirror: $mirror"
+  fi
   lock_docker_setup
   local DOCKER_REPO_DISTRO='' DOCKER_CODENAME='' DOCKER_RPM_RELEASE='' docker_pm=''
   local VERSION_ID='' VERSION_CODENAME='' UBUNTU_CODENAME='' ID_LIKE='' ID=''
