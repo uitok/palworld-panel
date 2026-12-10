@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -484,6 +485,18 @@ func (c Config) EffectivePalDefenderRESTBaseURL() string {
 
 func (c Config) SteamCMDBinaryPath() string {
 	return filepath.Join(c.SteamCMDDir, "steamcmd.exe")
+}
+
+func (c Config) DepotDownloaderDir() string {
+	return filepath.Join(c.ToolsDir, "depotdownloader")
+}
+
+func (c Config) DepotDownloaderBinaryPath() string {
+	name := "DepotDownloader"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(c.DepotDownloaderDir(), name)
 }
 
 func (c Config) ServerLogPath() string {

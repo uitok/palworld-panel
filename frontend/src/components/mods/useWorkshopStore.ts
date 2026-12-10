@@ -1,9 +1,10 @@
 import { useI18n } from '../../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, getErrorMessage } from '../../api/client';
-import { modsApi } from '../../api/mods';
+import { modsApi, type SteamWorkshopAuthStatus } from '../../api/mods';
 import { tasksApi } from '../../api/tasks';
-import type { Job, SteamWorkshopAuthStatus, WorkshopItem } from '../../types';
+import type { Job, WorkshopItem } from '../../types';
+import { localizeSteamAuthMessage } from './steamAuthMessage';
 
 export const isSteamLoginRequired = (error: unknown) => error instanceof ApiError && [
   'steam_login_required',
@@ -131,7 +132,9 @@ export function useWorkshopStore(
   const trackJob = async (job: Job) => {
     setActiveJob(job);
     const done = await tasksApi.waitForJob(job.id, setActiveJob);
-    setMessage(done.status === 'success' ? t('modsComponents.jobRestartRequired') : done.error || t('modsComponents.jobFailed'));
+    setMessage(done.status === 'success'
+      ? t('modsComponents.jobRestartRequired')
+      : localizeSteamAuthMessage(done.error, t, done.error_code) || t('modsComponents.jobFailed'));
     if (done.error_code && ['steam_login_required', 'steam_guard_required', 'steam_mobile_confirmation_required', 'invalid_steam_credentials'].includes(done.error_code)) {
       setWorkshopAuth((current) => current ? {
         ...current,
@@ -163,7 +166,9 @@ export function useWorkshopStore(
         await loadStore(true);
       }
     } catch (error) {
-      if (!handleWorkshopAuthFailure(error)) setMessage(getErrorMessage(error));
+      if (!handleWorkshopAuthFailure(error)) {
+        setMessage(localizeSteamAuthMessage(getErrorMessage(error), t, error instanceof ApiError ? error.code : undefined));
+      }
     }
   };
 

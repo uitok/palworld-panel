@@ -1,5 +1,10 @@
 import { type Translator } from '../../i18n';
-export const localizeSteamAuthMessage = (message: string | null | undefined, t: Translator) => {
+export const localizeSteamAuthMessage = (message: string | null | undefined, t: Translator, code?: string) => {
+  if (code === 'steam_rate_limited' || message?.includes('Steam rate limit exceeded')) return t('modsComponents.authRateLimited');
+  if (code === 'steam_ownership_required' || message?.includes('This Steam account must own Palworld')) return t('modsComponents.authOwnershipRequired');
+  if (code === 'steam_qr_setup_failed') return t('modsComponents.steamQRSetupFailed');
+  if (code === 'steam_qr_failed') return t('modsComponents.steamQRFailed');
+  if (code === 'steam_qr_unsupported') return t('modsComponents.steamQRUnsupported');
   if (!message) return '';
   if (message === 'Install or update the server before configuring Workshop credentials.') {
     return t('modsComponents.authInstallServerFirst');
@@ -30,9 +35,6 @@ export const localizeSteamAuthMessage = (message: string | null | undefined, t: 
   }
   if (message.startsWith('Steam login is required')) {
     return t('modsComponents.authRequired');
-  }
-  if (message === 'Steam login operations are available only from the server host') {
-    return t('modsComponents.authServerHostOnly');
   }
   if (message === 'Steam login operation was cancelled') return t('modsComponents.authCancelled');
   if (message === 'Steam login verification timed out') return t('modsComponents.authTimedOut');
