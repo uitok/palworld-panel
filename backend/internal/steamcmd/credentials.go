@@ -2,6 +2,7 @@ package steamcmd
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,21 +12,36 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	steamCredentialVersion  = 1
+	legacyCredentialVersion = 1
+	steamCredentialVersion  = 2
 	maximumCredentialBytes  = 16 << 10
 	maximumSteamPasswordLen = 512
 	maximumSteamGuardLen    = 64
 )
 
+// A status read can migrate a v1 file. Serialize credential file operations
+// even when multiple clients share a path, without holding the SteamCMD lock.
+var credentialFileMu sync.Mutex
+
 type storedCredentials struct {
-	Version        int    `json:"version"`
-	AccountName    string `json:"account_name"`
-	Password       string `json:"password"`
-	LastVerifiedAt string `json:"last_verified_at,omitempty"`
+	Version        int
+	AccountName    string
+	Password       string
+	LastVerifiedAt string
+}
+
+type credentialFile struct {
+	Version        int             `json:"version"`
+	AccountName    string          `json:"account_name"`
+	LegacyPassword json.RawMessage `json:"password,omitempty"`
+	Encryption     string          `json:"encryption,omitempty"`
+	Ciphertext     []byte          `json:"ciphertext,omitempty"`
+	LastVerifiedAt string          `json:"last_verified_at,omitempty"`
 }
 
 // CredentialStatus reports whether managed Workshop credentials are available.
@@ -53,7 +69,7 @@ func (c *Client) CredentialStatus(accountName string) (LoginStatus, error) {
 	if configured {
 		status.AccountName = credentials.AccountName
 		status.PasswordConfigured = credentials.Password != ""
-		status.CredentialsSecure = status.PasswordConfigured
+		status.CredentialsSecure = credentials.Version == steamCredentialVersion
 		status.LastVerifiedAt = credentials.LastVerifiedAt
 		status.LoggedIn = status.PasswordConfigured && credentials.LastVerifiedAt != ""
 	}
@@ -105,7 +121,6 @@ func (c *Client) Authenticate(ctx context.Context, request LoginRequest) (LoginS
 		return status, err
 	}
 	credentials := storedCredentials{
-		Version:        steamCredentialVersion,
 		AccountName:    request.AccountName,
 		Password:       request.Password,
 		LastVerifiedAt: c.now().UTC().Format(time.RFC3339),
@@ -168,10 +183,14 @@ func (c *Client) ClearCredentials(ctx context.Context) (LoginStatus, error) {
 	c.credentialMu.Lock()
 	defer c.credentialMu.Unlock()
 	path := c.cfg.SteamWorkshopCredentialsPath()
+	credentialFileMu.Lock()
 	if err := c.validateManaged(path); err != nil {
+		credentialFileMu.Unlock()
 		return LoginStatus{}, err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	err := os.Remove(path)
+	credentialFileMu.Unlock()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return LoginStatus{}, fmt.Errorf("remove Steam Workshop credentials: %w", err)
 	}
 	c.setSteamGuardRequired(false)
@@ -462,6 +481,8 @@ func CachedLoginFailure(output []byte) error {
 }
 
 func (c *Client) readCredentials() (storedCredentials, bool, error) {
+	credentialFileMu.Lock()
+	defer credentialFileMu.Unlock()
 	path := c.cfg.SteamWorkshopCredentialsPath()
 	if err := c.validateManaged(path); err != nil {
 		return storedCredentials{}, false, err
@@ -473,27 +494,80 @@ func (c *Client) readCredentials() (storedCredentials, bool, error) {
 	if err != nil {
 		return storedCredentials{}, false, fmt.Errorf("open Steam Workshop credentials: %w", err)
 	}
-	defer file.Close()
-	decoder := json.NewDecoder(io.LimitReader(file, maximumCredentialBytes+1))
+	body, err := io.ReadAll(io.LimitReader(file, maximumCredentialBytes+1))
+	// Close the original before migration so it can be replaced on Windows.
+	_ = file.Close()
+	if err != nil {
+		return storedCredentials{}, false, fmt.Errorf("read Steam Workshop credentials: %w", err)
+	}
+	if len(body) > maximumCredentialBytes {
+		return storedCredentials{}, false, errors.New("Steam Workshop credential file is too large")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	var credentials storedCredentials
-	if err := decoder.Decode(&credentials); err != nil {
+	var record credentialFile
+	if err := decoder.Decode(&record); err != nil {
 		return storedCredentials{}, false, fmt.Errorf("decode Steam Workshop credentials: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return storedCredentials{}, false, errors.New("Steam Workshop credential file contains trailing data")
 	}
-	if credentials.Version != steamCredentialVersion || credentials.Password == "" {
-		return storedCredentials{}, false, errors.New("Steam Workshop credential file is invalid")
-	}
-	if err := ValidateAccountName(credentials.AccountName); err != nil {
+	if err := ValidateAccountName(record.AccountName); err != nil {
 		return storedCredentials{}, false, err
+	}
+	credentials := storedCredentials{
+		Version:        record.Version,
+		AccountName:    record.AccountName,
+		LastVerifiedAt: record.LastVerifiedAt,
+	}
+	invalidFile := errors.New("Steam Workshop credential file is invalid")
+	switch record.Version {
+	case legacyCredentialVersion:
+		if record.Encryption != "" || len(record.Ciphertext) != 0 || len(record.LegacyPassword) == 0 ||
+			json.Unmarshal(record.LegacyPassword, &credentials.Password) != nil {
+			return storedCredentials{}, false, invalidFile
+		}
+	case steamCredentialVersion:
+		if len(record.LegacyPassword) != 0 || record.Encryption == "" || len(record.Ciphertext) == 0 {
+			return storedCredentials{}, false, invalidFile
+		}
+		password, err := c.decryptCredentialPassword(record)
+		if err != nil {
+			return storedCredentials{}, false, fmt.Errorf("decrypt Steam Workshop credentials: %w", err)
+		}
+		credentials.Password = password
+	default:
+		return storedCredentials{}, false, invalidFile
+	}
+	if err := validateLoginRequest(LoginRequest{AccountName: credentials.AccountName, Password: credentials.Password}, true); err != nil {
+		return storedCredentials{}, false, err
+	}
+	if credentials.LastVerifiedAt != "" {
+		if _, err := time.Parse(time.RFC3339, credentials.LastVerifiedAt); err != nil {
+			if credentials.Version != legacyCredentialVersion {
+				return storedCredentials{}, false, invalidFile
+			}
+			credentials.LastVerifiedAt = ""
+		}
+	}
+	if credentials.Version == legacyCredentialVersion {
+		// Keep the legacy password usable if migration fails. Status remains
+		// insecure and the next read retries the atomic replacement.
+		if err := c.writeCredentialsLocked(context.Background(), credentials); err == nil {
+			credentials.Version = steamCredentialVersion
+		}
 	}
 	return credentials, true, nil
 }
 
 func (c *Client) writeCredentials(ctx context.Context, credentials storedCredentials) error {
+	credentialFileMu.Lock()
+	defer credentialFileMu.Unlock()
+	return c.writeCredentialsLocked(ctx, credentials)
+}
+
+func (c *Client) writeCredentialsLocked(ctx context.Context, credentials storedCredentials) error {
 	path := c.cfg.SteamWorkshopCredentialsPath()
 	directory := filepath.Dir(path)
 	if err := c.validateManaged(path); err != nil {
@@ -502,7 +576,17 @@ func (c *Client) writeCredentials(ctx context.Context, credentials storedCredent
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("create Steam credential directory: %w", err)
 	}
-	body, err := json.MarshalIndent(credentials, "", "  ")
+	encryption, ciphertext, err := c.encryptCredentialPassword(ctx, credentials)
+	if err != nil {
+		return fmt.Errorf("encrypt Steam Workshop credentials: %w", err)
+	}
+	body, err := json.MarshalIndent(credentialFile{
+		Version:        steamCredentialVersion,
+		AccountName:    credentials.AccountName,
+		Encryption:     encryption,
+		Ciphertext:     ciphertext,
+		LastVerifiedAt: credentials.LastVerifiedAt,
+	}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -511,12 +595,9 @@ func (c *Client) writeCredentials(ctx context.Context, credentials storedCredent
 		return fmt.Errorf("create temporary Steam credential file: %w", err)
 	}
 	temporaryPath := temporary.Name()
-	complete := false
 	defer func() {
 		_ = temporary.Close()
-		if !complete {
-			_ = os.Remove(temporaryPath)
-		}
+		_ = os.Remove(temporaryPath)
 	}()
 	if err := temporary.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
 		return fmt.Errorf("secure temporary Steam credential file: %w", err)
@@ -534,20 +615,8 @@ func (c *Client) writeCredentials(ctx context.Context, credentials storedCredent
 		return fmt.Errorf("secure Steam credential file: %w", err)
 	}
 	if err := os.Rename(temporaryPath, path); err != nil {
-		if runtime.GOOS != "windows" {
-			return fmt.Errorf("replace Steam Workshop credentials: %w", err)
-		}
-		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			return fmt.Errorf("replace Steam Workshop credentials: %w", err)
-		}
-		if retryErr := os.Rename(temporaryPath, path); retryErr != nil {
-			return fmt.Errorf("replace Steam Workshop credentials: %w", retryErr)
-		}
+		return fmt.Errorf("replace Steam Workshop credentials: %w", err)
 	}
-	if err := securePrivatePath(ctx, path); err != nil {
-		return fmt.Errorf("secure Steam Workshop credentials: %w", err)
-	}
-	complete = true
 	return nil
 }
 

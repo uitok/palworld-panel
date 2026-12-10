@@ -360,6 +360,7 @@ func TestLiveCachedDownloadWorkshop(t *testing.T) {
 
 func newTestClient(t *testing.T) (*Client, appconfig.Config) {
 	t.Helper()
+	t.Setenv("PALPANEL_CREDENTIALS_KEY_FILE", "")
 	runtimeRoot := filepath.Join(t.TempDir(), "runtime with space \u4e2d\u6587")
 	cfg := appconfig.Config{
 		RuntimeRoot: runtimeRoot,
@@ -377,7 +378,10 @@ func newTestClient(t *testing.T) (*Client, appconfig.Config) {
 	}
 	client := New(cfg)
 	client.goos = "windows"
-	credentials := storedCredentials{Version: steamCredentialVersion, AccountName: "fixture_user", Password: "fixture password", LastVerifiedAt: time.Now().UTC().Format(time.RFC3339)}
+	credentials := map[string]any{
+		"version": 1, "account_name": "fixture_user", "password": "fixture password",
+		"last_verified_at": time.Now().UTC().Format(time.RFC3339),
+	}
 	body, err := json.Marshal(credentials)
 	if err != nil {
 		t.Fatal(err)
