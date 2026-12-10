@@ -84,4 +84,31 @@ describe('PalZones data model', () => {
     expect(codes).toContain('zone_overlap');
     expect(codes).toContain('zone_out_of_bounds');
   });
+
+  it('allows touching boundaries while identifying shared polygon area', () => {
+    const draft = parsePalZones(JSON.stringify(validConfig));
+    const square = (id: string, x: number, y: number) => ({
+      ...draft.zones[0],
+      id,
+      name: id,
+      points: [{ x, y }, { x: x + 10, y }, { x: x + 10, y: y + 10 }, { x, y: y + 10 }],
+    });
+    const origin = square('origin', 0, 0);
+    const edge = square('shared-edge', 10, 0);
+    const corner = square('shared-corner', 10, 10);
+    expect(validatePalZonesDraft({ ...draft, zones: [origin, edge, corner] })).toEqual([]);
+
+    const diamond = {
+      ...square('diamond', 0, 0),
+      points: [{ x: 5, y: 0 }, { x: 10, y: 5 }, { x: 5, y: 10 }, { x: 0, y: 5 }],
+    };
+    const touchingTriangle = {
+      ...square('triangle', 0, 0),
+      points: [{ x: 5, y: 0 }, { x: 1, y: 2 }, { x: 0, y: 3 }],
+    };
+    expect(validatePalZonesDraft({ ...draft, zones: [diamond, touchingTriangle] })).toEqual([]);
+    expect(validatePalZonesDraft({ ...draft, zones: [origin, square('overlap', 5, 0)] })).toEqual([
+      expect.objectContaining({ code: 'zone_overlap', zoneIndex: 1, relatedZoneIndex: 0 }),
+    ]);
+  });
 });
