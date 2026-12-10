@@ -38,17 +38,19 @@ type Endpoint struct {
 }
 
 type PublicConfig struct {
-	Install   Endpoint `json:"install"`
-	Community Endpoint `json:"community"`
+	Install       Endpoint `json:"install"`
+	Community     Endpoint `json:"community"`
+	SplitRequired bool     `json:"split_required"`
 }
 
 type ConfigUpdate struct {
-	InstallEnabled      *bool   `json:"install_enabled,omitempty"`
-	InstallProxyURL     *string `json:"install_proxy_url,omitempty"`
-	ClearInstallProxy   bool    `json:"clear_install_proxy,omitempty"`
-	CommunityEnabled    *bool   `json:"community_enabled,omitempty"`
-	CommunityProxyURL   *string `json:"community_proxy_url,omitempty"`
-	ClearCommunityProxy bool    `json:"clear_community_proxy,omitempty"`
+	RequireMatchingProxies bool    `json:"require_matching_proxies,omitempty"`
+	InstallEnabled         *bool   `json:"install_enabled,omitempty"`
+	InstallProxyURL        *string `json:"install_proxy_url,omitempty"`
+	ClearInstallProxy      bool    `json:"clear_install_proxy,omitempty"`
+	CommunityEnabled       *bool   `json:"community_enabled,omitempty"`
+	CommunityProxyURL      *string `json:"community_proxy_url,omitempty"`
+	ClearCommunityProxy    bool    `json:"clear_community_proxy,omitempty"`
 }
 
 type TestRequest struct {
@@ -56,22 +58,23 @@ type TestRequest struct {
 }
 
 type TestResult struct {
-	OK              bool   `json:"ok"`
-	Scope           string `json:"scope"`
-	Target          string `json:"target"`
-	LatencyMS       int64  `json:"latency_ms"`
-	HTTPStatus      int    `json:"http_status"`
-	ProxyScheme     string `json:"proxy_scheme"`
-	ProxyEnabled    bool   `json:"proxy_enabled"`
-	Message         string `json:"message"`
-	HostOK          bool   `json:"host_ok"`
-	HostLatencyMS   int64  `json:"host_latency_ms"`
-	DockerOK        bool   `json:"docker_ok,omitempty"`
-	DockerLatencyMS int64  `json:"docker_latency_ms,omitempty"`
-	FailureStage    string `json:"failure_stage,omitempty"`
-	Diagnostic      string `json:"diagnostic,omitempty"`
-	HostNetwork     bool   `json:"host_network,omitempty"`
-	BridgeEnabled   bool   `json:"bridge_enabled,omitempty"`
+	OK              bool         `json:"ok"`
+	Scope           string       `json:"scope"`
+	Target          string       `json:"target"`
+	LatencyMS       int64        `json:"latency_ms"`
+	HTTPStatus      int          `json:"http_status"`
+	ProxyScheme     string       `json:"proxy_scheme"`
+	ProxyEnabled    bool         `json:"proxy_enabled"`
+	Message         string       `json:"message"`
+	HostOK          bool         `json:"host_ok"`
+	HostLatencyMS   int64        `json:"host_latency_ms"`
+	DockerOK        bool         `json:"docker_ok,omitempty"`
+	DockerLatencyMS int64        `json:"docker_latency_ms,omitempty"`
+	FailureStage    string       `json:"failure_stage,omitempty"`
+	Diagnostic      string       `json:"diagnostic,omitempty"`
+	HostNetwork     bool         `json:"host_network,omitempty"`
+	BridgeEnabled   bool         `json:"bridge_enabled,omitempty"`
+	Checks          []TestResult `json:"checks,omitempty"`
 }
 
 type ValidationError struct{ Message string }
@@ -130,6 +133,9 @@ func (s *Service) Update(update ConfigUpdate) (PublicConfig, error) {
 
 func applyUpdate(next persistedConfig, update ConfigUpdate) (persistedConfig, error) {
 	var err error
+	if update.RequireMatchingProxies && next.Install != next.Community {
+		return persistedConfig{}, validation("install and community proxy settings differ; reload before applying a global change")
+	}
 	if update.ClearInstallProxy && update.InstallProxyURL != nil && strings.TrimSpace(*update.InstallProxyURL) != "" {
 		return persistedConfig{}, validation("install_proxy_url and clear_install_proxy cannot be used together")
 	}
@@ -192,38 +198,102 @@ func (s *Service) CommunityProxyConfigured() bool {
 
 func (s *Service) Test(ctx context.Context, scope string) (TestResult, error) {
 	scope = strings.ToLower(strings.TrimSpace(scope))
-	var rawProxy, target string
-	var err error
+	if scope != "install" && scope != "community" && scope != "all" && scope != "global" {
+		return TestResult{}, validation("scope must be install, community, or all")
+	}
+	config, err := s.readConfig()
+	if err != nil {
+		return TestResult{}, err
+	}
 	switch scope {
 	case "install":
-		rawProxy, err = s.InstallProxyURL()
+		return s.testEndpoint(ctx, scope, config.Install)
+	case "community":
+		return s.testEndpoint(ctx, scope, config.Community)
+	default:
+		started := time.Now()
+		var checks [2]TestResult
+		for i, check := range []struct {
+			scope    string
+			endpoint persistedEndpoint
+		}{{"install", config.Install}, {"community", config.Community}} {
+			result, err := s.testEndpoint(ctx, check.scope, check.endpoint)
+			if err != nil {
+				result.Message = err.Error()
+			}
+			checks[i] = result
+		}
+		return AggregateTestResults(checks[0], checks[1], time.Since(started)), nil
+	}
+}
+
+// AggregateTestResults combines the host checks and any install container check.
+func AggregateTestResults(install, community TestResult, elapsed time.Duration) TestResult {
+	result := TestResult{
+		OK: install.OK && community.OK, Scope: "all",
+		LatencyMS: elapsed.Milliseconds(), HTTPStatus: community.HTTPStatus,
+		ProxyEnabled: install.ProxyEnabled && community.ProxyEnabled,
+		HostOK:       install.HostOK && community.HostOK, HostLatencyMS: install.HostLatencyMS + community.HostLatencyMS,
+		DockerOK: install.DockerOK, DockerLatencyMS: install.DockerLatencyMS,
+		HostNetwork: install.HostNetwork, BridgeEnabled: install.BridgeEnabled,
+		Checks: []TestResult{install, community},
+	}
+	if install.ProxyScheme == community.ProxyScheme {
+		result.ProxyScheme = install.ProxyScheme
+	}
+	if result.OK {
+		result.Message = "install and community proxy tests passed"
+		return result
+	}
+	var failures []string
+	for _, check := range result.Checks {
+		if check.OK {
+			continue
+		}
+		failures = append(failures, check.Scope+": "+check.Message)
+		if result.FailureStage == "" {
+			result.FailureStage = check.Scope + "." + check.FailureStage
+			result.HTTPStatus = check.HTTPStatus
+			result.Diagnostic = check.Diagnostic
+		}
+	}
+	result.Message = strings.Join(failures, "; ")
+	return result
+}
+
+func (s *Service) testEndpoint(ctx context.Context, scope string, endpoint persistedEndpoint) (TestResult, error) {
+	var target string
+	switch scope {
+	case "install":
 		target = strings.TrimSpace(s.cfg.SteamCMDDownloadURL)
 		if target == "" {
 			target = appconfig.DefaultSteamCMDDownloadURL
 		}
 	case "community":
-		rawProxy, err = s.CommunityProxyURL()
 		baseURL := strings.TrimSpace(s.cfg.CommunityServersAPIBaseURL)
 		if baseURL == "" {
 			baseURL = appconfig.DefaultCommunityServersAPIBaseURL
 		}
 		target = strings.TrimRight(baseURL, "/") + "/servers?filter%5Bgame%5D=palworld&page%5Bsize%5D=1"
-	default:
-		return TestResult{}, validation("scope must be install or community")
 	}
+	result := TestResult{Scope: scope, Target: publicURL(target)}
+	if !endpoint.Enabled || endpoint.URL == "" {
+		result.FailureStage = "proxy_disabled"
+		return result, validation(scope + " proxy is not enabled")
+	}
+	result.ProxyEnabled = true
+	client, err := HTTPClient(nil, endpoint.URL, 12*time.Second)
 	if err != nil {
-		return TestResult{}, err
+		result.FailureStage = "proxy_configuration"
+		return result, err
 	}
-	if rawProxy == "" {
-		return TestResult{}, validation(scope + " proxy is not enabled")
-	}
-	client, err := HTTPClient(nil, rawProxy, 12*time.Second)
-	if err != nil {
-		return TestResult{}, err
-	}
+	defer client.CloseIdleConnections()
+	parsed, _ := url.Parse(endpoint.URL)
+	result.ProxyScheme = strings.ToLower(parsed.Scheme)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return TestResult{}, errors.New("cannot build proxy test request")
+		result.FailureStage = "host_request"
+		return result, errors.New("cannot build proxy test request")
 	}
 	req.Header.Set("User-Agent", "PalPanel/network-proxy-test")
 	if scope == "install" {
@@ -233,9 +303,8 @@ func (s *Service) Test(ctx context.Context, scope string) (TestResult, error) {
 	}
 	started := time.Now()
 	resp, err := client.Do(req)
-	latency := time.Since(started).Milliseconds()
-	parsed, _ := url.Parse(rawProxy)
-	result := TestResult{Scope: scope, Target: publicURL(target), LatencyMS: latency, HostLatencyMS: latency, ProxyScheme: strings.ToLower(parsed.Scheme), ProxyEnabled: true}
+	result.LatencyMS = time.Since(started).Milliseconds()
+	result.HostLatencyMS = result.LatencyMS
 	if err != nil {
 		result.FailureStage = "host_upstream_proxy"
 		result.Diagnostic = "proxy=" + result.ProxyScheme + " stage=" + result.FailureStage
@@ -412,8 +481,9 @@ func Transport(rawProxy string) (*http.Transport, error) {
 
 func publicConfig(config resolvedConfig) PublicConfig {
 	return PublicConfig{
-		Install:   publicEndpoint(config.Install, config.InstallSource),
-		Community: publicEndpoint(config.Community, config.CommunitySource),
+		Install:       publicEndpoint(config.Install, config.InstallSource),
+		Community:     publicEndpoint(config.Community, config.CommunitySource),
+		SplitRequired: config.Install != config.Community,
 	}
 }
 

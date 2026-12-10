@@ -67,6 +67,40 @@ func TestServicePersistsAndRedactsIndependentProxyCredentials(t *testing.T) {
 	}
 }
 
+func TestNetworkProxySplitRequiredUsesUnredactedSettings(t *testing.T) {
+	service := New(appconfig.Config{DataDir: t.TempDir()})
+	empty, err := service.Config()
+	if err != nil || empty.SplitRequired {
+		t.Fatalf("empty config should be unified: %#v, %v", empty, err)
+	}
+	enabled := true
+	install := "http://user:install-secret@127.0.0.1:7890"
+	community := "http://user:community-secret@127.0.0.1:7890"
+	split, err := service.Update(ConfigUpdate{
+		InstallEnabled: &enabled, InstallProxyURL: &install,
+		CommunityEnabled: &enabled, CommunityProxyURL: &community,
+	})
+	if err != nil || !split.SplitRequired || split.Install != split.Community {
+		t.Fatalf("different credentials should require split mode with identical public endpoints: %#v, %v", split, err)
+	}
+	if _, err := service.Update(ConfigUpdate{RequireMatchingProxies: true, ClearInstallProxy: true, ClearCommunityProxy: true}); err == nil {
+		t.Fatal("a global update based on previously matching settings must not overwrite split settings")
+	}
+	afterRejectedUpdate, err := service.Config()
+	if err != nil || afterRejectedUpdate != split {
+		t.Fatalf("rejected global update changed config: %#v, %v", afterRejectedUpdate, err)
+	}
+	unified, err := service.Update(ConfigUpdate{CommunityProxyURL: &install})
+	if err != nil || unified.SplitRequired {
+		t.Fatalf("matching settings should be unified: %#v, %v", unified, err)
+	}
+	disabled := false
+	split, err = service.Update(ConfigUpdate{CommunityEnabled: &disabled})
+	if err != nil || !split.SplitRequired {
+		t.Fatalf("different enabled states should require split mode: %#v, %v", split, err)
+	}
+}
+
 func TestValidateURLRejectsUnsafeShapes(t *testing.T) {
 	for _, raw := range []string{"", "ftp://127.0.0.1:21", "http://127.0.0.1:7890/path", "socks5://", "http://127.0.0.1:7890?secret=value"} {
 		if _, err := ValidateURL(raw); err == nil {
