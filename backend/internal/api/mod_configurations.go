@@ -19,6 +19,7 @@ type configRestoreRequest struct {
 // enable/disable routes.
 func (s *Server) registerModConfigurationRoutes(api *gin.RouterGroup) {
 	api.GET("/mods/configurations", s.listModConfigurations)
+	api.POST("/mods/configurations/preview", s.previewModConfiguration)
 	api.GET("/mods/configurations/:adapter", s.getModConfiguration)
 	api.PUT("/mods/configurations/:adapter", Require(PermModsWrite), s.updateModConfiguration)
 	api.POST("/mods/configurations/:adapter/actions", Require(PermModsWrite), s.runModConfigurationAction)
@@ -43,6 +44,29 @@ func (s *Server) runModConfigurationAction(c *gin.Context) {
 		return
 	}
 	ok(c, result)
+}
+
+func (s *Server) previewModConfiguration(c *gin.Context) {
+	// Allow for escaping inside the JSON envelope while bounding reads.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 6*mods.MaxConfigFileBytes+1024)
+	var request struct {
+		Format  string  `json:"format"`
+		Content *string `json:"content"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_configuration_request", err.Error())
+		return
+	}
+	if request.Content == nil {
+		fail(c, http.StatusBadRequest, "invalid_configuration_request", "content is required")
+		return
+	}
+	fields, err := mods.PreviewConfigurationFields(request.Format, *request.Content)
+	if err != nil {
+		failModConfiguration(c, err)
+		return
+	}
+	ok(c, fields)
 }
 
 func (s *Server) listModConfigurations(c *gin.Context) {
