@@ -1,0 +1,90 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { securityApi } from '../api/security';
+import { I18nProvider } from '../i18n';
+import { Security } from './Security';
+
+const confirm = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../components/ui/useDialogs', () => ({ useDialogs: () => ({ confirm }) }));
+vi.mock('../api/security', () => ({
+  palDefenderPanelPermissions: [],
+  securityApi: {
+    status: vi.fn(),
+    releases: vi.fn(),
+    getConfig: vi.fn(),
+    putConfig: vi.fn(),
+    capabilities: vi.fn(),
+    installArchive: vi.fn(),
+    revokeToken: vi.fn(),
+  },
+}));
+
+const status = {
+  installed: true, needs_first_start: false, release_source: 'github_latest',
+  rest_api_enabled: true, load_verified: true, warnings: [], files: {}, paths: {},
+  ue4ss: { state: 'installed', compatible: true, installed: true, load_verified: true, files: {}, path: '', message: '' },
+} as const;
+
+describe('PalDefender security center', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.setItem('palpanel.locale', 'en-US');
+    vi.mocked(securityApi.status).mockResolvedValue({ ...status, warnings: [] });
+    vi.mocked(securityApi.releases).mockResolvedValue([]);
+    vi.mocked(securityApi.getConfig).mockResolvedValue({ shouldWarnCheaters: true, extension: { count: 7 } });
+    vi.mocked(securityApi.putConfig).mockImplementation(async (config) => config);
+    vi.mocked(securityApi.capabilities).mockResolvedValue({
+      installed: true, load_verified: true, rest_enabled: true, rest_reachable: true,
+      features: { items: true }, rest_permissions: ['REST.Items.Give'], missing_permissions: [], warnings: [],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  function renderSecurity() {
+    return render(<MemoryRouter><I18nProvider><Security /></I18nProvider></MemoryRouter>);
+  }
+
+  it('keeps structured editing and JSON diff in sync and saves untouched settings', async () => {
+    renderSecurity();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'shouldWarnCheaters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'JSON & diff' }));
+    expect((screen.getByRole('textbox', { name: 'Config.json draft' }) as HTMLTextAreaElement).value).toContain('"shouldWarnCheaters": false');
+    expect(screen.getByRole('region', { name: 'Unsaved JSON changes' })).toHaveTextContent('shouldWarnCheaters');
+    fireEvent.click(screen.getByRole('button', { name: 'Save config' }));
+    await waitFor(() => expect(securityApi.putConfig).toHaveBeenCalledWith({ shouldWarnCheaters: false, extension: { count: 7 } }));
+  });
+
+  it('uploads a selected offline ZIP, displays capabilities, and reports a pending restart for revocation', async () => {
+    vi.mocked(securityApi.installArchive).mockResolvedValue({ ...status, warnings: [] });
+    vi.mocked(securityApi.revokeToken).mockResolvedValue({ name: 'AdminPanel', revoked: true, reload_required: true });
+    renderSecurity();
+    expect(await screen.findByText('REST.Items.Give')).toBeInTheDocument();
+    const zip = new File(['PK test fixture'], 'PalDefender.zip', { type: 'application/zip' });
+    fireEvent.change(screen.getByLabelText('Offline ZIP package'), { target: { files: [zip] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Install ZIP' }));
+    await waitFor(() => expect(securityApi.installArchive).toHaveBeenCalledWith(zip));
+    expect(await screen.findByText('Offline package installed.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke token' }));
+    await waitFor(() => expect(securityApi.revokeToken).toHaveBeenCalledWith('AdminPanel'));
+    expect(await screen.findByText('Token removed. Restart the game server to complete revocation.')).toBeInTheDocument();
+  });
+
+  it('disables saving when the JSON draft is not an object and rejects a non-ZIP package locally', async () => {
+    renderSecurity();
+    expect(await screen.findByRole('checkbox', { name: 'shouldWarnCheaters' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'JSON & diff' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Config.json draft' }), { target: { value: '[]' } });
+    expect(screen.getByRole('button', { name: 'Save config' })).toBeDisabled();
+    expect(screen.getByText('The draft must be a JSON object.')).toBeInTheDocument();
+    const nonZip = new File(['fixture'], 'PalDefender.dll');
+    fireEvent.change(screen.getByLabelText('Offline ZIP package'), { target: { files: [nonZip] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Install ZIP' }));
+    expect(await screen.findByText('Select a non-empty ZIP file up to 64 MiB.')).toBeInTheDocument();
+    expect(securityApi.installArchive).not.toHaveBeenCalled();
+  });
+});

@@ -69,3 +69,27 @@ func TestInstallArchiveAndCapabilities(t *testing.T) {
 		t.Fatalf("unexpected capabilities report: %+v", report)
 	}
 }
+
+func TestInstallArchiveRejectsTraversalBeforeReplacingBinaries(t *testing.T) {
+	mgr, cleanup := testManager(t)
+	defer cleanup()
+
+	dll := filepath.Join(mgr.cfg.Win64Dir(), "PalDefender.dll")
+	if err := os.MkdirAll(filepath.Dir(dll), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dll, []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archive := buildTestZip(t, map[string]string{
+		"release/Win64/d3d9.dll":        "loader-bytes",
+		"release/Win64/PalDefender.dll": "replacement",
+		"../outside-stage":              "must not escape staging",
+	})
+	if _, err := mgr.InstallArchive(context.Background(), "PalDefender.zip", archive); err == nil {
+		t.Fatal("accepted an archive with an unsafe path")
+	}
+	if current, err := os.ReadFile(dll); err != nil || string(current) != "existing" {
+		t.Fatalf("installed DLL changed after archive rejection: %q, %v", current, err)
+	}
+}

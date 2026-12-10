@@ -160,25 +160,8 @@ func (m Manager) RESTGiveProgression(ctx context.Context, identifier string, req
 	if err != nil {
 		return GiveProgressionResponse{}, err
 	}
-	if request.EXP == nil && request.TechnologyPoints == nil && request.AncientTechnologyPoints == nil && len(request.Relics) == 0 {
-		return GiveProgressionResponse{}, invalidRESTRequest("at least one progression grant is required")
-	}
-	for name, value := range map[string]*int64{
-		"EXP":                     request.EXP,
-		"TechnologyPoints":        request.TechnologyPoints,
-		"AncientTechnologyPoints": request.AncientTechnologyPoints,
-	} {
-		if value != nil && (*value <= 0 || *value > maxProgressionGrant) {
-			return GiveProgressionResponse{}, invalidRESTRequest("%s must be between 1 and %d", name, maxProgressionGrant)
-		}
-	}
-	for relicType, value := range request.Relics {
-		if !progressionRelicTypes[relicType] {
-			return GiveProgressionResponse{}, invalidRESTRequest("unsupported relic type %q", relicType)
-		}
-		if value <= 0 || value > maxProgressionGrant {
-			return GiveProgressionResponse{}, invalidRESTRequest("relic %s must be between 1 and %d", relicType, maxProgressionGrant)
-		}
+	if err := ValidateProgressionGrants(request); err != nil {
+		return GiveProgressionResponse{}, err
 	}
 	var response GiveProgressionResponse
 	path := "/v1/pdapi/give/progression/" + url.PathEscape(identifier)
@@ -189,6 +172,31 @@ func (m Manager) RESTGiveProgression(ctx context.Context, identifier string, req
 		return GiveProgressionResponse{}, invalidRESTResponse("progression grant payload did not contain Granted")
 	}
 	return response, nil
+}
+
+// ValidateProgressionGrants checks a progression grant without contacting PalDefender.
+func ValidateProgressionGrants(request GiveProgressionRequest) error {
+	if request.EXP == nil && request.TechnologyPoints == nil && request.AncientTechnologyPoints == nil && len(request.Relics) == 0 {
+		return invalidRESTRequest("at least one progression grant is required")
+	}
+	for name, value := range map[string]*int64{
+		"EXP":                     request.EXP,
+		"TechnologyPoints":        request.TechnologyPoints,
+		"AncientTechnologyPoints": request.AncientTechnologyPoints,
+	} {
+		if value != nil && (*value <= 0 || *value > maxProgressionGrant) {
+			return invalidRESTRequest("%s must be between 1 and %d", name, maxProgressionGrant)
+		}
+	}
+	for relicType, value := range request.Relics {
+		if !progressionRelicTypes[relicType] {
+			return invalidRESTRequest("unsupported relic type %q", relicType)
+		}
+		if value <= 0 || value > maxProgressionGrant {
+			return invalidRESTRequest("relic %s must be between 1 and %d", relicType, maxProgressionGrant)
+		}
+	}
+	return nil
 }
 
 func (m Manager) RESTTechs(ctx context.Context, identifier string) (RESTTechsResponse, error) {
@@ -323,17 +331,8 @@ func (m Manager) RESTGivePals(ctx context.Context, identifier string, request Gi
 	if err != nil {
 		return GivePalsResponse{}, err
 	}
-	if len(request.Pals) == 0 || len(request.Pals) > maxPalGrants {
-		return GivePalsResponse{}, invalidRESTRequest("Pals must contain between 1 and %d grants", maxPalGrants)
-	}
-	for index := range request.Pals {
-		request.Pals[index].PalID = strings.TrimSpace(request.Pals[index].PalID)
-		if !itemIdentifierPattern.MatchString(request.Pals[index].PalID) {
-			return GivePalsResponse{}, invalidRESTRequest("Pal %d has an invalid PalID", index+1)
-		}
-		if request.Pals[index].Level < 1 || request.Pals[index].Level > 255 {
-			return GivePalsResponse{}, invalidRESTRequest("Pal %d Level must be between 1 and 255", index+1)
-		}
+	if err := validatePalGrants(request.Pals); err != nil {
+		return GivePalsResponse{}, err
 	}
 	var response GivePalsResponse
 	path := "/v1/pdapi/give/pals/" + url.PathEscape(identifier)
@@ -344,6 +343,22 @@ func (m Manager) RESTGivePals(ctx context.Context, identifier string, request Gi
 		return GivePalsResponse{}, invalidRESTResponse("Pal grant payload contained a negative result")
 	}
 	return response, nil
+}
+
+func validatePalGrants(pals []PalGrant) error {
+	if len(pals) == 0 || len(pals) > maxPalGrants {
+		return invalidRESTRequest("Pals must contain between 1 and %d grants", maxPalGrants)
+	}
+	for index := range pals {
+		pals[index].PalID = strings.TrimSpace(pals[index].PalID)
+		if !itemIdentifierPattern.MatchString(pals[index].PalID) {
+			return invalidRESTRequest("Pal %d has an invalid PalID", index+1)
+		}
+		if pals[index].Level < 1 || pals[index].Level > 255 {
+			return invalidRESTRequest("Pal %d Level must be between 1 and 255", index+1)
+		}
+	}
+	return nil
 }
 
 func (m Manager) RESTGivePalTemplates(ctx context.Context, identifier string, request GivePalTemplatesRequest) (GivePalTemplatesResponse, error) {

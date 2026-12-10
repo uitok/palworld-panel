@@ -31,23 +31,30 @@ func (m Manager) Capabilities(ctx context.Context) (CapabilitiesReport, error) {
 		return CapabilitiesReport{}, err
 	}
 	gm := m.GMStatus(ctx)
-	configuredPerms := m.configuredPanelPermissions()
+	configuredPerms := m.configuredPanelPermissions(ctx)
 	missingPerms := diffPermissions(PanelRESTPermissions(), configuredPerms)
 	reachable := gm.Available && gm.Version != nil
 	features := map[string]bool{
-		"rest_version":  reachable,
-		"players":       reachable,
-		"inventory":     reachable,
-		"items":         reachable,
-		"pals":          reachable,
-		"teleport":      reachable,
-		"messages":      reachable,
-		"punishments":   reachable,
-		"templates":     status.Installed,
-		"whitelist":     status.Installed,
-		"rcon_commands": status.Installed,
+		"rest_version":     reachable,
+		"players":          reachable && hasRESTPermission(configuredPerms, "REST.Players.Read"),
+		"inventory":        reachable && hasRESTPermission(configuredPerms, "REST.Items.Read"),
+		"items":            reachable && hasRESTPermission(configuredPerms, "REST.Items.Give"),
+		"pals":             reachable && hasRESTPermission(configuredPerms, "REST.Pals.Give"),
+		"progression":      reachable && hasRESTPermission(configuredPerms, "REST.Progression.Give"),
+		"messages":         reachable && hasRESTPermission(configuredPerms, "REST.Messages.Send.PlayerChat"),
+		"punishments":      reachable && hasRESTPermission(configuredPerms, "REST.Punishments.Ban"),
+		"ip_bans":          reachable && hasRESTPermission(configuredPerms, "REST.Punishments.BanIP") && hasRESTPermission(configuredPerms, "REST.Punishments.UnbanIP"),
+		"guild_detail":     reachable && hasRESTPermission(configuredPerms, "REST.Guild.Read"),
+		"guild_chat":       reachable && hasRESTPermission(configuredPerms, "REST.Messages.Send.GuildChat"),
+		"base_delete_rest": reachable && hasRESTPermission(configuredPerms, "REST.Base.Delete"),
+		"summon_pal_rest":  reachable && hasRESTPermission(configuredPerms, "REST.Summon.Pal"),
+		"summon_npc_rest":  reachable && hasRESTPermission(configuredPerms, "REST.Summon.NPC"),
+		"templates":        status.Installed,
+		"whitelist":        status.Installed,
+		"teleport":         status.Installed,
+		"rcon_commands":    status.Installed,
 	}
-	warnings := append([]string(nil), status.Warnings...)
+	warnings := append([]string{}, status.Warnings...)
 	if gm.Error != "" {
 		warnings = append(warnings, gm.Error)
 	}
@@ -67,22 +74,28 @@ func (m Manager) Capabilities(ctx context.Context) (CapabilitiesReport, error) {
 	}, nil
 }
 
-func (m Manager) configuredPanelPermissions() []string {
-	raw, err := os.ReadFile(filepath.Join(m.cfg.PalDefenderDir(), "RESTAPI", "RESTConfig.json"))
+func (m Manager) configuredPanelPermissions(ctx context.Context) []string {
+	active, _, err := m.store.GetKV(ctx, kvRESTToken)
+	if err != nil || strings.TrimSpace(active) == "" {
+		return []string{}
+	}
+	tokens, err := m.readRESTTokenFiles()
 	if err != nil {
 		return []string{}
 	}
-	var doc struct {
-		Tokens []struct {
-			Permissions []string `json:"Permissions"`
-		} `json:"Tokens"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return []string{}
-	}
 	seen := map[string]struct{}{}
-	for _, token := range doc.Tokens {
-		for _, perm := range token.Permissions {
+	for _, token := range tokens {
+		if strings.TrimSpace(token.Token) != strings.TrimSpace(active) {
+			continue
+		}
+		var permissions []string
+		if json.Unmarshal(token.Permissions, &permissions) != nil {
+			var permission string
+			if json.Unmarshal(token.Permissions, &permission) == nil {
+				permissions = []string{permission}
+			}
+		}
+		for _, perm := range permissions {
 			trimmed := strings.TrimSpace(perm)
 			if trimmed != "" {
 				seen[trimmed] = struct{}{}
@@ -98,17 +111,25 @@ func (m Manager) configuredPanelPermissions() []string {
 }
 
 func diffPermissions(required, configured []string) []string {
-	have := make(map[string]struct{}, len(configured))
-	for _, perm := range configured {
-		have[strings.ToLower(strings.TrimSpace(perm))] = struct{}{}
-	}
 	missing := make([]string, 0)
 	for _, perm := range required {
-		if _, ok := have[strings.ToLower(strings.TrimSpace(perm))]; !ok {
+		if !hasRESTPermission(configured, perm) {
 			missing = append(missing, perm)
 		}
 	}
 	return missing
+}
+
+func hasRESTPermission(configured []string, required string) bool {
+	required = strings.ToLower(strings.TrimSpace(required))
+	for _, permission := range configured {
+		permission = strings.ToLower(strings.TrimSpace(permission))
+		if permission == "*" || permission == required ||
+			strings.HasSuffix(permission, ".*") && strings.HasPrefix(required, strings.TrimSuffix(permission, "*")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m Manager) InstallArchive(ctx context.Context, filename string, data []byte) (Status, error) {

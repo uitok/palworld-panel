@@ -2,6 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Boxes, LoaderCircle, PackagePlus, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import type { PalDefenderInventory, PalDefenderInventoryContainer, PalDefenderItemCatalogEntry, PalDefenderItemGrant } from '../../types';
 import { useModalFocus } from '../ui/useModalFocus';
+import { useI18n } from '../../i18n';
+import { CatalogFilterControls } from './CatalogFilterControls';
+import { matchesCatalogEntry, useCatalogFacets } from './catalogFacets';
 
 type ContainerKey = keyof PalDefenderInventory;
 type GrantRow = PalDefenderItemGrant & { key: number; name?: string; icon?: string };
@@ -26,6 +29,11 @@ export const ItemWorkspace: React.FC<{
   onAdjust: (itemID: string, currentCount: number, targetCount: number) => Promise<boolean>;
 }> = ({ catalog, inventory, inventoryLoading, canWrite, online, busy, pending, onRefresh, onGive, onAdjust }) => {
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [rarity, setRarity] = useState('');
+  const { locale } = useI18n();
+  const facets = useCatalogFacets('items');
+  const searchLabel = locale === 'en-US' ? 'Search items' : '搜索物品';
   const [catalogMode, setCatalogMode] = useState<'all' | 'collaboration' | 'terraria' | 'ultrakill'>('all');
   const [selected, setSelected] = useState<PalDefenderItemCatalogEntry | null>(null);
   const [count, setCount] = useState('1');
@@ -36,13 +44,12 @@ export const ItemWorkspace: React.FC<{
   const adjustmentDialog = useModalFocus(() => { if (!busy) setAdjustment(null); }, Boolean(adjustment));
 
   const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
     return catalog.filter((item) => {
       if (catalogMode === 'collaboration' && !item.collaboration) return false;
       if ((catalogMode === 'terraria' || catalogMode === 'ultrakill') && item.collaboration !== catalogMode) return false;
-      return !needle || item.id.toLowerCase().includes(needle) || item.name.toLowerCase().includes(needle);
-    }).slice(0, needle ? 80 : 48);
-  }, [catalog, catalogMode, search]);
+      return matchesCatalogEntry('items', facets, item, search, category, rarity);
+    }).slice(0, search.trim() || category || rarity ? 80 : 48);
+  }, [catalog, facets, catalogMode, category, rarity, search]);
 
   const addSelected = () => {
     const amount = Number(count);
@@ -90,14 +97,15 @@ export const ItemWorkspace: React.FC<{
       <section className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <div><h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><PackagePlus size={16} className="text-sky-500" />选择并发放物品</h3><p className="mt-1 text-[11px] font-semibold text-slate-400">先选物品，再加入发放列表；所有操作都发送给当前玩家。</p></div>
         <label className="relative mt-4 block">
-          <span className="sr-only">搜索物品</span><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input aria-label="搜索物品" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索中文名或 ItemID" className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none" />
+          <span className="sr-only">{searchLabel}</span><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={locale === 'en-US' ? 'Chinese or English name or ItemID' : '搜索中英文名称或 ItemID'} className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none" />
         </label>
         <div className="mt-3 flex flex-wrap gap-1.5" aria-label="物品目录筛选">
           {([['all', '全部物品'], ['collaboration', '联动物品'], ['terraria', '泰拉瑞亚'], ['ultrakill', 'ULTRAKILL']] as const).map(([mode, label]) => (
             <button type="button" key={mode} onClick={() => setCatalogMode(mode)} aria-pressed={catalogMode === mode} className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition-colors ${catalogMode === mode ? 'border-sky-200 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'}`}>{label}</button>
           ))}
         </div>
+        <CatalogFilterControls kind="items" facets={facets} entries={catalog} category={category} setCategory={setCategory} rarity={rarity} setRarity={setRarity} />
         <div className="mt-3 grid max-h-80 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-3 2xl:grid-cols-4">
           {filtered.map((item) => (
             <button type="button" key={item.id} onClick={() => setSelected(item)} aria-pressed={selected?.id === item.id} className={`flex min-w-0 flex-col items-center rounded-xl border p-2 text-center transition-colors ${selected?.id === item.id ? 'border-sky-300 bg-sky-50 ring-2 ring-sky-100' : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'}`}>

@@ -31,7 +31,7 @@ func TestInstanceMigrationPreservesExistingDataAndLegacyWrites(t *testing.T) {
 	defer store.Close()
 	ctx := t.Context()
 	version, err := store.SchemaVersion(ctx)
-	if err != nil || version != 11 {
+	if err != nil || version != 12 {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
 	if err := store.Migrate(ctx); err != nil {

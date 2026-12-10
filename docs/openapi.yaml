@@ -210,6 +210,11 @@ x-idempotency-key: &idempotencyKey
   required: true
   description: Unique key for one GM write intent. Reusing it with the same payload replays the result; a different payload returns HTTP 409.
   schema: {type: string, minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$'}
+x-gm-transport-parameter: &gmTransportParameter
+  name: transport
+  in: query
+  description: Chooses a single upstream transport. An operation is never retried on another transport.
+  schema: {type: string, enum: [rest, rcon], default: rest}
 x-name-parameter: &nameParameter
   name: name
   in: path
@@ -915,11 +920,38 @@ paths:
   /security/paldefender/status:
     get: {operationId: getPalDefenderStatus, tags: [security], x-palpanel-permission: read, responses: *readResponses}
   /security/paldefender/capabilities:
-    get: {operationId: getPalDefenderCapabilities, tags: [security], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: getPalDefenderCapabilities
+      tags: [security]
+      x-palpanel-permission: 'read'
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderCapabilities'}}}}}}
+        '401': *error
+        '500': *error
   /security/paldefender/install:
     post: {operationId: installPalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/install-archive:
-    post: {operationId: installPalDefenderArchive, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
+    post:
+      operationId: installPalDefenderArchive
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: PalDefender ZIP archive (up to 64 MiB).}
+      responses:
+        '200': {description: 'Installed PalDefender status.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderInstallationStatus'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '409': *error
+        '413': *error
+        '500': *error
   /security/paldefender/update:
     post: {operationId: updatePalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/rollback:
@@ -931,10 +963,355 @@ paths:
     post: {operationId: applyPalDefenderPreset, tags: [security], x-palpanel-permission: 'security:write', requestBody: *jsonRequest, responses: *writeResponses}
   /security/paldefender/rest-token:
     post: {operationId: createPalDefenderToken, tags: [security], x-palpanel-permission: 'security:write', requestBody: *jsonRequest, responses: *writeResponses}
+    delete:
+      operationId: revokePalDefenderToken
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderRESTTokenRevokeRequest'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderRESTTokenRevocation'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
   /security/paldefender/reload-config:
     post: {operationId: reloadPalDefenderConfig, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/gm/status:
     get: {operationId: getPalDefenderGMStatus, tags: [security], x-palpanel-permission: read, responses: {'200': *success, '401': *error}}
+  /security/paldefender/gm/batch/items:
+    post:
+      operationId: batchGrantPalDefenderItems
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Uses one durable receipt per selected player. All-online targets are resolved once for the request.
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMBatchItems'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/batch/pals:
+    post:
+      operationId: batchGrantPalDefenderPals
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMBatchPals'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/batch/progression:
+    post:
+      operationId: batchGrantPalDefenderProgression
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMBatchProgression'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/item-bundles:
+    get:
+      operationId: listPalDefenderItemBundles
+      tags: [security]
+      x-palpanel-permission: 'read'
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMItemBundleList'}}}}}}
+        '401': *error
+        '500': *error
+    post:
+      operationId: createPalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMItemBundleWrite'}}}}
+      responses:
+        '201': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMItemBundle'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '500': *error
+  /security/paldefender/gm/item-bundles/{id}:
+    parameters: [*idParameter]
+    put:
+      operationId: updatePalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMItemBundleWrite'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMItemBundle'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '500': *error
+    delete:
+      operationId: deletePalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMDeleteResult'}}}}}}
+        '401': *error
+        '403': *error
+        '404': *error
+        '500': *error
+  /security/paldefender/gm/item-bundles/{id}/send:
+    parameters: [*idParameter]
+    post:
+      operationId: sendPalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMSendBundle'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/grant-history:
+    get:
+      operationId: listPalDefenderGrantHistory
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Returns up to 50 grants, newest first.
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantHistory'}}}}}}
+        '401': *error
+        '403': *error
+        '500': *error
+  /security/paldefender/gm/grant-history/{id}/resend:
+    parameters: [*idParameter]
+    post:
+      operationId: resendPalDefenderGrant
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Creates a new grant from the original payload. Omit targets to reuse the original recipient snapshot.
+      parameters: [*idempotencyKey]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMResendGrant'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/summon/pal:
+    post:
+      operationId: summonPalDefenderPal
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Summons a Pal at explicit world coordinates using REST or RCON.
+      parameters: [*idempotencyKey, *gmTransportParameter]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMSummonPal'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/summon/npc:
+    post:
+      operationId: summonPalDefenderNPC
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Summons an NPC at explicit world coordinates using REST or RCON.
+      parameters: [*idempotencyKey, *gmTransportParameter]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMSummonNPC'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/bases/unused:
+    get:
+      operationId: scanPalDefenderUnusedBases
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Returns the server report from the unused-base scan.
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMRCONResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/bases/{id}:
+    parameters: [*idParameter]
+    delete:
+      operationId: deletePalDefenderBase
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Deletes one base by its exact UUID using REST or RCON.
+      parameters: [*idempotencyKey, *gmTransportParameter]
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/setting:
+    post:
+      operationId: applyPalDefenderRuntimeSetting
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMRuntimeSetting'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMRCONResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/banip:
+    post:
+      operationId: banPalDefenderIPAddress
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMIPBan'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/unbanip:
+    post:
+      operationId: unbanPalDefenderIPAddress
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMIPBan'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/guilds/{id}:
+    parameters: [*idParameter]
+    get:
+      operationId: getPalDefenderGuild
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Reads live data for a guild UUID from PalDefender.
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/guilds/leader/{id}:
+    parameters: [*idParameter]
+    post:
+      operationId: setPalDefenderGuildLeader
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: The path id is the player to promote in their current guild.
+      parameters: [*idempotencyKey]
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMRCONResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/messages:
+    post:
+      operationId: sendPalDefenderWorldMessage
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMWorldMessage'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
   /security/paldefender/gm/players:
     get: {operationId: listPalDefenderGMPlayers, tags: [security], x-palpanel-permission: read, responses: {'200': *success, '401': *error, '409': *error, '502': *error, '503': *error, '504': *error}}
   /security/paldefender/gm/items:
@@ -2471,6 +2848,189 @@ components:
         Version: {type: string}
         VersionLong: {type: string}
         Beta: {type: boolean}
+    PalDefenderCapabilities:
+      type: object
+      required: [installed, load_verified, rest_enabled, rest_reachable, features, rest_permissions, missing_permissions, warnings]
+      properties:
+        installed: {type: boolean}
+        load_verified: {type: boolean}
+        rest_enabled: {type: boolean}
+        rest_reachable: {type: boolean}
+        version: {$ref: '#/components/schemas/PalDefenderRESTVersion'}
+        features: {type: object, additionalProperties: {type: boolean}}
+        rest_permissions: {type: array, items: {type: string}}
+        missing_permissions: {type: array, items: {type: string}}
+        warnings: {type: array, items: {type: string}}
+    PalDefenderInstallationStatus:
+      type: object
+      required: [installed, release_source, needs_first_start, files, paths, rest_api_enabled, warnings, ue4ss, load_verified]
+      properties:
+        installed: {type: boolean}
+        version: {type: string}
+        release_source: {type: string}
+        needs_first_start: {type: boolean}
+        files: {type: object, additionalProperties: {type: boolean}}
+        paths: {type: object, additionalProperties: {type: string}}
+        rest_api_enabled: {type: boolean}
+        warnings: {type: array, items: {type: string}}
+        ue4ss: {type: object, additionalProperties: true}
+        load_verified: {type: boolean}
+        load_evidence: {type: string}
+    PalDefenderRESTTokenRevokeRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+    PalDefenderRESTTokenRevocation:
+      type: object
+      required: [name, revoked, reload_required]
+      properties:
+        name: {type: string}
+        revoked: {type: boolean}
+        reload_required: {type: boolean, description: Whether a reload or restart is still needed to enforce revocation.}
+    PalDefenderGMBatchTargets:
+      type: object
+      description: Specify a non-empty player_ids list or set all_online to true. All-online and multi-player requests require REST.Players.Read to resolve the online roster or player aliases.
+      properties:
+        player_ids: {type: array, minItems: 1, maxItems: 100, items: {type: string}}
+        all_online: {type: boolean}
+    PalDefenderGMBatchItems:
+      type: object
+      required: [targets, grant]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+        grant: {$ref: '#/components/schemas/PalDefenderGiveItemsRequest'}
+    PalDefenderGMBatchPals:
+      type: object
+      required: [targets, grant]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+        grant:
+          description: Specify exactly one of Pals, PalTemplates, or Template with Count.
+          anyOf:
+            - {$ref: '#/components/schemas/PalDefenderGivePalsRequest'}
+            - {$ref: '#/components/schemas/PalDefenderGivePalTemplatesRequest'}
+            - {$ref: '#/components/schemas/PalDefenderGiveCustomPalsRequest'}
+    PalDefenderGMBatchProgression:
+      type: object
+      required: [targets, grant]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+        grant: {$ref: '#/components/schemas/PalDefenderProgressionGrantRequest'}
+    PalDefenderGMItemBundleWrite:
+      type: object
+      required: [name, items]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        description: {type: string, maxLength: 500}
+        items: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/PalDefenderItemGrant'}}
+    PalDefenderGMItemBundle:
+      type: object
+      required: [id, name, description, items, created_at, updated_at]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        items: {type: array, items: {$ref: '#/components/schemas/PalDefenderItemGrant'}}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    PalDefenderGMItemBundleList:
+      type: object
+      required: [bundles]
+      properties:
+        bundles: {type: array, items: {$ref: '#/components/schemas/PalDefenderGMItemBundle'}}
+    PalDefenderGMDeleteResult:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: {type: boolean}
+    PalDefenderGMSendBundle:
+      type: object
+      required: [targets]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+    PalDefenderGMResendGrant:
+      type: object
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+    PalDefenderGMGrantReceipt:
+      type: object
+      required: [player_id, idempotency_key, status]
+      properties:
+        player_id: {type: string}
+        idempotency_key: {type: string}
+        status: {type: string, enum: [succeeded, failed, unknown], description: Unknown grants may have reached the server.}
+        result: {type: object, additionalProperties: true}
+        error: {type: string}
+    PalDefenderGMGrantBatch:
+      type: object
+      required: [id, kind, created_at, receipts, total, succeeded, failed, unknown]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [items, pals, progression]}
+        bundle_id: {type: string}
+        bundle_name: {type: string}
+        resend_of: {type: string}
+        created_at: {type: string, format: date-time}
+        receipts: {type: array, items: {$ref: '#/components/schemas/PalDefenderGMGrantReceipt'}}
+        total: {type: integer, minimum: 0}
+        succeeded: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0}
+    PalDefenderGMGrantHistory:
+      type: object
+      required: [grants]
+      properties:
+        grants: {type: array, items: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}
+    PalDefenderGMSummonPal:
+      type: object
+      required: [PalID, X, Y, Z]
+      properties:
+        PalID: {type: string}
+        X: {type: number, minimum: -10000000, maximum: 10000000}
+        Y: {type: number, minimum: -10000000, maximum: 10000000}
+        Z: {type: number, minimum: -10000000, maximum: 10000000}
+        Level: {type: integer, minimum: 1, maximum: 255}
+    PalDefenderGMSummonNPC:
+      type: object
+      required: [NPCID, X, Y, Z]
+      properties:
+        NPCID: {type: string}
+        X: {type: number, minimum: -10000000, maximum: 10000000}
+        Y: {type: number, minimum: -10000000, maximum: 10000000}
+        Z: {type: number, minimum: -10000000, maximum: 10000000}
+        Level: {type: integer, minimum: 1, maximum: 255}
+    PalDefenderGMRuntimeSetting:
+      type: object
+      required: [name, operation]
+      properties:
+        name: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,95}$'}
+        operation: {type: string, enum: [get, set, add, sub]}
+        value: {type: number, minimum: -1000000000, maximum: 1000000000, description: Required for set/add/sub and excluded for get.}
+    PalDefenderGMIPBan:
+      type: object
+      required: [ip]
+      properties:
+        ip: {type: string, description: Literal IPv4 or IPv6 address.}
+        reason: {type: string, maxLength: 1024, description: Optional reason for REST transport only.}
+        transport: {type: string, enum: [rest, rcon], default: rest}
+    PalDefenderGMWorldMessage:
+      type: object
+      required: [mode, message]
+      properties:
+        mode: {type: string, enum: [GuildChat, Alert, Important]}
+        message: {type: string, minLength: 1, maxLength: 4096}
+        player_id: {type: string, description: A member for GuildChat or the recipient for Important. Alert is server-wide.}
+    PalDefenderGMRCONResult:
+      type: object
+      required: [command, output]
+      properties:
+        command: {type: string}
+        output: {type: string}
+        entries: {type: array, items: {type: string}}
+    PalDefenderGMWorldResult:
+      type: object
+      additionalProperties: true
     PalDefenderGMStatus:
       type: object
       required: [configured, available, installed, load_verified, rest_enabled, state]
