@@ -3619,7 +3619,7 @@ components:
       type: object
       required: [type]
       properties:
-        type: {type: string, enum: [save, backup, safe_restart, update, version_check]}
+        type: {type: string, enum: [save, backup, safe_restart, update, smart_update, version_check]}
         enabled: {type: boolean}
         interval_minutes: {type: integer, minimum: 1}
         time_of_day: {type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$'}

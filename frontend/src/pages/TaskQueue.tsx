@@ -20,6 +20,7 @@ const scheduleTypes: Array<{ value: ScheduleType; label: TranslationKey }> = [
   { value: 'backup', label: 'ops.taskQueue.createBackup' },
   { value: 'safe_restart', label: 'ops.taskQueue.scheduledSafeRestart' },
   { value: 'update', label: 'ops.taskQueue.updateServer' },
+  { value: 'smart_update', label: 'ops.taskQueue.checkAndUpdateJob' },
   { value: 'version_check', label: 'ops.taskQueue.checkUpdate' },
 ];
 

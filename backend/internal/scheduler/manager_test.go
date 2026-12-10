@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -60,6 +62,15 @@ func (f *fakeServer) UpdateWithPreUpdate(ctx context.Context, hook func(context.
 		}
 	}
 	return f.record("update")
+}
+
+func (f *fakeServer) UpdateIfNeeded(ctx context.Context, hook func(context.Context) error) (db.Job, error) {
+	if hook != nil {
+		if err := hook(ctx); err != nil {
+			return db.Job{}, err
+		}
+	}
+	return f.record("smart_update")
 }
 
 func (f *fakeServer) CheckVersion(context.Context) (db.Job, error) {
@@ -228,6 +239,93 @@ func TestManagerSkipsDuplicateAndStopsBackgroundLoop(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("background loop did not stop")
+	}
+}
+
+func TestManagerRunsDueSmartUpdateWithPreUpdateHook(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "scheduler.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	serverFake := &fakeServer{}
+	restFake := &fakePalREST{}
+	manager := New(store, serverFake, restFake)
+	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	created, err := manager.Create(t.Context(), db.Schedule{Type: "smart_update", IntervalMinutes: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(15 * time.Minute)
+	if err := manager.RunDue(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(serverFake.calls, []string{"smart_update"}) {
+		t.Fatalf("server calls = %v, want [smart_update]", serverFake.calls)
+	}
+	if !slices.Equal(restFake.paths, []string{"POST announce", "POST save"}) {
+		t.Fatalf("REST calls = %v, want announce then save", restFake.paths)
+	}
+	saved, err := store.GetSchedule(t.Context(), created.ID)
+	if err != nil || saved.LastRunAt != "2026-07-14T12:15:00Z" || saved.NextRunAt != "2026-07-14T12:30:00Z" {
+		t.Fatalf("schedule after due run = %#v, %v", saved, err)
+	}
+}
+
+func TestManagerUpdateSchedulesShareOverlapGuard(t *testing.T) {
+	for _, pair := range []struct{ scheduled, existing string }{
+		{"smart_update", "update"},
+		{"update", "smart_update"},
+		{"smart_update", "smart_update"},
+	} {
+		for _, status := range []string{"queued", "waiting", "running", "completed"} {
+			t.Run(pair.scheduled+"/"+pair.existing+"/"+status, func(t *testing.T) {
+				store, err := db.Open(filepath.Join(t.TempDir(), "scheduler.db"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer store.Close()
+
+				serverFake := &fakeServer{}
+				restFake := &fakePalREST{}
+				manager := New(store, serverFake, restFake)
+				now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
+				manager.now = func() time.Time { return now }
+				created, err := manager.Create(t.Context(), db.Schedule{Type: pair.scheduled, IntervalMinutes: 15})
+				if err != nil {
+					t.Fatal(err)
+				}
+				existing, err := store.CreateJob(t.Context(), "existing", pair.existing, "existing update")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.UpdateJob(t.Context(), existing.ID, status, 0, "", ""); err != nil {
+					t.Fatal(err)
+				}
+
+				now = now.Add(15 * time.Minute)
+				job, err := manager.RunNow(t.Context(), created.ID)
+				if status == "completed" {
+					if err != nil || job.Type != pair.scheduled || !slices.Equal(serverFake.calls, []string{pair.scheduled}) {
+						t.Fatalf("RunNow = %#v, %v, server calls = %v", job, err, serverFake.calls)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), "already running") || job.ID != "" {
+					t.Fatalf("RunNow = %#v, %v, want overlap skip", job, err)
+				}
+				if len(serverFake.calls) != 0 || len(restFake.paths) != 0 {
+					t.Fatalf("skipped schedule made calls: server %v, REST %v", serverFake.calls, restFake.paths)
+				}
+				saved, err := store.GetSchedule(t.Context(), created.ID)
+				if err != nil || saved.LastRunAt != "" || saved.NextRunAt != "2026-07-14T12:30:00Z" {
+					t.Fatalf("schedule after skip = %#v, %v", saved, err)
+				}
+			})
+		}
 	}
 }
 

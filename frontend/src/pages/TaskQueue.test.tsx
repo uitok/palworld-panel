@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -5,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { schedulesApi } from '../api/schedules';
 import { tasksApi } from '../api/tasks';
 import { DialogProvider } from '../components/ui/DialogProvider';
+import { I18nProvider, localeStorageKey } from '../i18n';
 import { ServerStoreProvider } from '../store/ServerStoreProvider';
 import { TaskQueue } from './TaskQueue';
 
@@ -28,17 +30,20 @@ vi.mock('../api/schedules', () => ({
   },
 }));
 
-const renderTaskQueue = (url = '/tasks') => render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <MemoryRouter initialEntries={[url]}>
-      <DialogProvider>
-        <ServerStoreProvider>
-          <TaskQueue />
-        </ServerStoreProvider>
-      </DialogProvider>
-    </MemoryRouter>
-  </QueryClientProvider>,
-);
+const renderTaskQueue = (url = '/tasks', localized = false) => {
+  const content: ReactNode = (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[url]}>
+        <DialogProvider>
+          <ServerStoreProvider>
+            <TaskQueue />
+          </ServerStoreProvider>
+        </DialogProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  return render(localized ? <I18nProvider>{content}</I18nProvider> : content);
+};
 
 describe('TaskQueue', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
@@ -55,6 +60,25 @@ describe('TaskQueue', () => {
 
     expect(await screen.findByText(/选择“定时安全重启”/)).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '定时安全重启' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['zh-CN', '检测到新版自动更新'],
+    ['en-US', 'Auto-update on new build'],
+  ])('localizes the smart update option and saved schedule in %s', async (locale, label) => {
+    localStorage.setItem(localeStorageKey, locale);
+    vi.mocked(schedulesApi.list).mockResolvedValueOnce([{
+      id: 'smart-update-1', type: 'smart_update', enabled: true, timezone: 'UTC',
+      created_at: '', updated_at: '', interval_minutes: 60,
+    }]);
+    try {
+      renderTaskQueue('/tasks?tab=schedules', true);
+
+      expect(await screen.findByRole('option', { name: label })).toHaveValue('smart_update');
+      expect(await screen.findByRole('cell', { name: label })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem(localeStorageKey);
+    }
   });
 
   it('deletes a schedule only after confirmation', async () => {

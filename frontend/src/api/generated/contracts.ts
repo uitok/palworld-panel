@@ -1213,7 +1213,7 @@ export interface components {
       "message"?: string;
       "time_of_day"?: string;
       "timezone"?: string;
-      "type": "save" | "backup" | "safe_restart" | "update" | "version_check";
+      "type": "save" | "backup" | "safe_restart" | "update" | "smart_update" | "version_check";
       "waittime"?: number;
     };
     "ServerContainerStatus": {

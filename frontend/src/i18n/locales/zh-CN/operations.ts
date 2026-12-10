@@ -204,7 +204,7 @@ export default {
   'ops.taskQueue.checkUpdate': "检查更新",
   'ops.taskQueue.backupJob': "全服备份",
   'ops.taskQueue.serverUpdateJob': "服务端更新",
-  'ops.taskQueue.checkAndUpdateJob': "检查后更新",
+  'ops.taskQueue.checkAndUpdateJob': "检测到新版自动更新",
   'ops.taskQueue.serverInstallJob': "服务端安装",
   'ops.taskQueue.initialSetupJob': "开服初始化",
   'ops.taskQueue.dockerInstallJob': "Docker 安装",

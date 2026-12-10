@@ -204,7 +204,7 @@ export default {
   'ops.taskQueue.checkUpdate': "Check for updates",
   'ops.taskQueue.backupJob': "Full server backup",
   'ops.taskQueue.serverUpdateJob': "Server update",
-  'ops.taskQueue.checkAndUpdateJob': "Check and update",
+  'ops.taskQueue.checkAndUpdateJob': "Auto-update on new build",
   'ops.taskQueue.serverInstallJob': "Server installation",
   'ops.taskQueue.initialSetupJob': "Initial server setup",
   'ops.taskQueue.dockerInstallJob': "Docker installation",
