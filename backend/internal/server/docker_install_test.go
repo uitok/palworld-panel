@@ -41,8 +41,40 @@ func TestSelectDockerInstallSourceAutoPicksFastestAvailable(t *testing.T) {
 	if selected.ID != "aliyun" {
 		t.Fatalf("expected aliyun source, got %#v", selected)
 	}
-	if len(sources) != 3 {
-		t.Fatalf("expected three source candidates, got %d", len(sources))
+	if len(sources) != 4 {
+		t.Fatalf("expected four source candidates, got %d", len(sources))
+	}
+}
+
+func TestDockerDerivedPackageRepositories(t *testing.T) {
+	for _, tc := range []struct{ id, like, repo string }{
+		{"alinux", "rhel centos fedora", "centos"}, {"tencentos", "", "centos"},
+		{"anolis", "", "centos"}, {"openeuler", "", "centos"}, {"opencloudos", "", "centos"},
+		{"amzn", "fedora", "centos"}, {"ol", "", "centos"}, {"custom", "rhel fedora", "centos"},
+		{"linuxmint", "ubuntu debian", "ubuntu"}, {"pop", "", "ubuntu"}, {"zorin", "", "ubuntu"},
+		{"kali", "debian", "debian"}, {"uos", "", "debian"}, {"kylin", "", "ubuntu"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			host := HostCapabilities{OS: "linux", DistroID: tc.id, DistroIDLike: tc.like}
+			if got, ok := dockerRepoDistro(host); !ok || got != tc.repo {
+				t.Fatalf("repository = %q, %v; want %q", got, ok, tc.repo)
+			}
+		})
+	}
+}
+
+func TestDockerTunaRepositoryAndRpmRelease(t *testing.T) {
+	defer stubDockerProbe(func(_ context.Context, _ string) sourceProbeResult { return sourceProbeResult{} })()
+	host := HostCapabilities{OS: "linux", DistroID: "alinux", DistroVersion: "3", PackageManager: "dnf"}
+	source, _ := selectDockerInstallSource(context.Background(), host, "tuna")
+	if source.URL != "https://mirrors.tuna.tsinghua.edu.cn/docker-ce/linux/centos" {
+		t.Fatalf("unexpected TUNA repo: %#v", source)
+	}
+	script := buildDockerInstallScript(host, source, nil, "", "")
+	for _, want := range []string{"DOCKER_RPM_RELEASE='8'", `sed -i "s|https://download.docker.com|${SOURCE_URL%/}|g"`, "systemctl restart palpanel.service"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("install script missing %q", want)
+		}
 	}
 }
 
@@ -120,7 +152,7 @@ func TestBuildDockerInstallScriptForDebianApt(t *testing.T) {
 	script := buildDockerInstallScript(debianHost(), DockerInstallSource{
 		ID:  "official",
 		URL: "https://download.docker.com/linux/debian",
-	})
+	}, nil, "", "")
 	for _, want := range []string{
 		"apt-get install -y ca-certificates curl gnupg",
 		"docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
@@ -142,9 +174,9 @@ func TestBuildDockerInstallScriptForRpmManagers(t *testing.T) {
 		script := buildDockerInstallScript(host, DockerInstallSource{
 			ID:  "aliyun",
 			URL: "https://mirrors.aliyun.com/docker-ce/linux/" + host.DistroID,
-		})
+		}, nil, "", "")
 		for _, want := range []string{
-			"curl -fsSL \"$DOCKER_REPO_URL/docker-ce.repo\"",
+			"config-manager --add-repo \"$REPO_URL\"",
 			"\"$pm\" -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
 			"ADD_CURRENT_USER_TO_DOCKER_GROUP",
 		} {

@@ -32,6 +32,7 @@ Options:
   --version TAG        install a specific release tag (default: latest)
   --listen HOST:PORT   panel listener (default: 127.0.0.1:8080)
   --docker             grant the service account Docker socket access (root-equivalent)
+  --install-docker     install Docker, configure domestic mirrors when needed, and grant access
   --no-docker          skip granting Docker socket access (default)
   --proxy URL          proxy for GitHub downloads (for example socks5h://127.0.0.1:10808)
   --repo OWNER/REPO    GitHub repository (default: uitok/palworld-panel)
@@ -57,6 +58,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --listen=*) listen_addr="${1#*=}"; listen_explicit=1; shift ;;
     --docker) docker_mode="enabled"; shift ;;
+    --install-docker) docker_mode="install"; shift ;;
     --no-docker) docker_mode="disabled"; shift ;;
     --proxy)
       [[ $# -ge 2 ]] || fail "--proxy requires a URL"
@@ -378,7 +380,13 @@ package_dir="$temporary_dir/extracted/palpanel_${version}_linux_amd64"
 
 docker_access=0
 case "$docker_mode" in
-  enabled) docker_access=1 ;;
+  enabled)
+    if [[ "${PALPANEL_TEST_MODE:-0}" != 1 ]] && ! command -v docker >/dev/null; then
+      fail "Docker is not installed. Use --install-docker to install Docker and configure registry acceleration."
+    fi
+    docker_access=1
+    ;;
+  install) docker_access=1 ;;
   disabled) ;;
   auto)
     printf 'Docker socket access was not granted. To grant root-equivalent access, rerun with --docker.\n' >&2
@@ -404,11 +412,11 @@ install_args=(install)
 if (( listen_explicit )) || [[ ! -f "$config_path" ]]; then
   install_args+=(--listen "$listen_addr")
 fi
-if (( docker_access )) && [[ "${PALPANEL_TEST_MODE:-0}" != "1" ]]; then
+if [[ "$docker_mode" == enabled && "${PALPANEL_TEST_MODE:-0}" != 1 ]]; then
   install_args+=(--docker)
 fi
 printf 'Installing PalPanel %s\n' "$version"
-if [[ -n "$migrate_container" ]]; then
+if [[ -n "$migrate_container" || "$docker_mode" == install ]]; then
   PALPANEL_PRESERVE_DOCKER_MOUNTS=1 "$package_dir/palpanelctl" "${install_args[@]}"
 else
   "$package_dir/palpanelctl" "${install_args[@]}"
@@ -417,6 +425,10 @@ fi
 install_root="${PALPANEL_INSTALL_ROOT:-/opt/palpanel}"
 installed_ctl="$install_root/current/palpanelctl"
 [[ -x "$installed_ctl" ]] || fail "installation did not create $installed_ctl"
+if [[ "$docker_mode" == install ]]; then
+  printf 'Installing and configuring Docker Engine\n'
+  "$installed_ctl" setup-docker
+fi
 
 if (( ! listen_explicit )) && [[ -f "$config_path" ]]; then
   configured_listen="$(awk '

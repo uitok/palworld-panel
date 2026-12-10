@@ -1,20 +1,23 @@
 import { useI18n } from '../../i18n';
 import { AlertTriangle, Copy, FileDown, FileText, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type React from 'react';
 
 export const ManualCommandPanel: React.FC<{
   title: string;
   description: string;
+  detail?: string;
   command: string;
   warnings?: string[];
   tone: 'amber' | 'rose';
-  onCopyCommand: () => void;
-  onCopyScript: () => void;
+  onCopyCommand: () => Promise<boolean>;
+  onCopyScript: () => Promise<boolean>;
   onDownloadScript: () => void;
   onRefresh: () => void;
 }> = ({
   title,
   description,
+  detail,
   command,
   warnings,
   tone,
@@ -24,6 +27,16 @@ export const ManualCommandPanel: React.FC<{
   onRefresh,
 }) => {
   const { t } = useI18n();
+  const [copied, setCopied] = useState<{ kind: 'command' | 'script' } | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = async (kind: 'command' | 'script') => {
+    const success = await (kind === 'command' ? onCopyCommand() : onCopyScript());
+    setCopied(success ? { kind } : null);
+  };
   const toneClass =
     tone === 'rose'
       ? 'border-rose-200 bg-rose-50 text-rose-900'
@@ -42,6 +55,7 @@ export const ManualCommandPanel: React.FC<{
             {title}
           </h4>
           <p className="mt-2 text-xs font-semibold leading-5 opacity-85">{description}</p>
+          {detail && <p className="mt-2 text-xs font-semibold leading-5 opacity-85">{detail}</p>}
         </div>
         <button
           type="button"
@@ -60,13 +74,13 @@ export const ManualCommandPanel: React.FC<{
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" onClick={onCopyCommand} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
+        <button type="button" onClick={() => void copy('command')} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
           <Copy size={13} />
-          {t('setupComponents.copyCommand')}
+          {copied?.kind === 'command' ? t('setupComponents.clipboardCopied') : t('setupComponents.copyCommand')}
         </button>
-        <button type="button" onClick={onCopyScript} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
+        <button type="button" onClick={() => void copy('script')} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
           <FileText size={13} />
-          {t('setupComponents.copyFullScript')}
+          {copied?.kind === 'script' ? t('setupComponents.clipboardCopied') : t('setupComponents.copyFullScript')}
         </button>
         <button type="button" onClick={onDownloadScript} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
           <FileDown size={13} />

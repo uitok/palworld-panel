@@ -114,7 +114,7 @@ export const getNextAction = ({
       return {
         kind: 'check_docker',
         label: t('setupComponents.checkDocker'),
-        description: t('setupComponents.deferredDockerCheck'),
+        description: t('setupComponents.automaticDockerCheck'),
         disabled: false,
       };
     }

@@ -1,9 +1,9 @@
 import { useI18n } from '../../i18n';
 import { Download, FileText, Terminal } from 'lucide-react';
-import type { DockerSourceID, HostCapabilities } from '../../types';
+import type { HostCapabilities } from '../../types';
 import { ManualCommandPanel } from './ManualCommandPanel';
 import { StatusItem } from './PrerequisiteCheckStep';
-import type { useDockerSetup } from './useDockerSetup';
+import type { DockerSetupSource, useDockerSetup } from './useDockerSetup';
 
 type DockerSetup = ReturnType<typeof useDockerSetup>;
 
@@ -35,12 +35,13 @@ export function DockerInstallerStep({ docker, host, isJobRunning }: {
         {t('setupComponents.dockerSource')}
         <select
           value={dockerSource}
-          onChange={(event) => onDockerSourceChange(event.target.value as DockerSourceID)}
+          onChange={(event) => onDockerSourceChange(event.target.value as DockerSetupSource)}
           className="rounded-xl border border-slate-200 bg-white p-3 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
         >
           <option value="auto">auto</option>
           <option value="official">official</option>
           <option value="aliyun">aliyun</option>
+          <option value="tuna">tuna</option>
           <option value="azurecn">azurecn</option>
         </select>
       </label>
@@ -104,6 +105,7 @@ export function DockerManualInstallation({ docker, host, refresh }: {
         <ManualCommandPanel
           title={t('setupComponents.manualDockerRequired')}
           description={dockerPlan.message || host?.sudo.message || t('setupComponents.manualDockerHelp')}
+          detail={t('setupComponents.dockerSetupRestartHelp')}
           command={dockerManualCommand}
           warnings={dockerPlan.warnings}
           tone="amber"
