@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '../../api/client';
 import { modsApi } from '../../api/mods';
@@ -5,6 +6,7 @@ import type { LocalModAction, LocalModFinding, LocalScanResult } from '../../typ
 import { useDialogs } from '../ui/useDialogs';
 
 export function useLocalMods(active: boolean, setMessage: (message: string) => void, loadInstalled: () => Promise<void>) {
+  const { t } = useI18n();
   const { confirm } = useDialogs();
   const [localScan, setLocalScan] = useState<LocalScanResult | null>(null);
   const [localScanLoading, setLocalScanLoading] = useState(false);
@@ -27,7 +29,7 @@ export function useLocalMods(active: boolean, setMessage: (message: string) => v
   const actOnLocalFinding = async (finding: LocalModFinding, action: LocalModAction) => {
     const capability = finding.actions.find((item) => item.action === action);
     if (!capability?.available) return;
-    const confirmed = action !== 'delete' || await confirm({ message: `删除 PalPanel 管理的 Mod“${finding.name}”及其数据库记录？此操作不可撤销。` });
+    const confirmed = action !== 'delete' || await confirm({ message: t('modsComponents.localDeleteConfirmation', { name: finding.name }) });
     if (!confirmed) return;
     setLocalActionBusy(`${finding.id}:${action}`);
     setLocalScanError(null);

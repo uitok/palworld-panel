@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BreedingLab } from './BreedingLab';
 import { DialogProvider } from '../components/ui/DialogProvider';
+import { I18nProvider, localeStorageKey, useI18n } from '../i18n';
 
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(), customContainers: vi.fn(), presets: vi.fn(), status: vi.fn(),
@@ -34,13 +35,23 @@ vi.mock('../api/saveIndex', () => ({
   saveIndexApi: { getStatus: mocks.getSaveStatus },
 }));
 
-const renderLab = () => {
+const LocaleSwitch = () => {
+  const { setLocale } = useI18n();
+  return <button type="button" onClick={() => setLocale('en-US')}>Switch to English</button>;
+};
+
+const renderLab = (withLocaleSwitch = false) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const lab = (
     <QueryClientProvider client={client}>
       <DialogProvider><BreedingLab access="session" principal={{ subject: 'qq:1', qq_id: '1', player_uid: 'uid-1', nickname: '测试玩家', balance: 5 }} /></DialogProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  if (withLocaleSwitch) {
+    localStorage.setItem(localeStorageKey, 'zh-CN');
+    return render(<I18nProvider><LocaleSwitch />{lab}</I18nProvider>);
+  }
+  return render(lab);
 };
 
 describe('BreedingLab localization', () => {
@@ -69,7 +80,18 @@ describe('BreedingLab localization', () => {
     });
   });
 
-  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.removeItem(localeStorageKey); });
+
+  it('switches the lab controls and catalog names to English', async () => {
+    renderLab(true);
+    expect(await screen.findByRole('option', { name: '捣蛋猫 · PinkCat' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to English' }));
+    expect(screen.getByRole('heading', { name: 'Breeding Lab' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Target Pal')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Cattiva · PinkCat' })).toBeInTheDocument();
+    expect(screen.getByText('Artisan')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start calculation (1 point)' })).toBeInTheDocument();
+  });
 
   it('shows localized pals, passives, statuses, genders, and locations', async () => {
     renderLab();
@@ -94,12 +116,13 @@ describe('BreedingLab localization', () => {
     const stream = Object.assign(new EventTarget(), { close: vi.fn() });
     const open = vi.fn<(url: string, options: EventSourceInit) => typeof stream>().mockReturnValue(stream);
     vi.stubGlobal('EventSource', function (url: string, options: EventSourceInit) { return open(url, options); });
-    mocks.job.mockResolvedValueOnce({ id: 'job-1', type: 'breeding', status: 'running', progress: 10 });
+    mocks.job.mockResolvedValueOnce({ id: 'job-1', type: 'breeding', status: 'running', progress: 10, message: 'Evaluating candidate routes' });
     renderLab();
     await screen.findByRole('option', { name: '阿努比斯 · Anubis' });
     fireEvent.change(screen.getByLabelText('目标帕鲁'), { target: { value: 'Anubis' } });
     fireEvent.click(screen.getByRole('button', { name: '开始计算（1 积分）' }));
     await screen.findByText('10%');
+    expect(screen.getByText('Evaluating candidate routes')).toBeInTheDocument();
     expect(open).toHaveBeenCalledExactlyOnceWith('/api/breed/events', { withCredentials: true });
     expect(mocks.result).not.toHaveBeenCalled();
     await act(async () => {

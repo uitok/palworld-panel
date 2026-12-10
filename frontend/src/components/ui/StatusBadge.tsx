@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n, type TranslationKey } from '../../i18n';
 
 export type BadgeStatus =
   | 'Online'
@@ -34,34 +35,34 @@ interface StatusBadgeProps {
   customText?: string;
 }
 
-const statusText: Record<string, string> = {
-  Online: '在线',
-  Offline: '离线',
-  Warning: '警告',
-  Error: '异常',
-  Syncing: '同步中',
-  Backup: '备份',
-  running: '运行中',
-  stopped: '已停止',
-  starting: '启动中',
-  stopping: '停止中',
-  updating: '更新中',
-  error: '错误',
-  waiting: '等待中',
-  running_job: '执行中',
-  success: '成功',
-  failed: '失败',
-  Safe: '安全',
-  Raid: '遭袭',
-  Healthy: '健康',
-  Injured: '受伤',
-  Working: '工作中',
-  Battling: '战斗中',
-  Dead: '死亡',
-  installed: '已安装',
-  missing: '未就绪',
-  enabled: '已启用',
-  disabled: '已禁用',
+const statusText: Record<BadgeStatus, TranslationKey> = {
+  Online: 'statusBadge.Online',
+  Offline: 'statusBadge.Offline',
+  Warning: 'statusBadge.Warning',
+  Error: 'statusBadge.Error',
+  Syncing: 'statusBadge.Syncing',
+  Backup: 'statusBadge.Backup',
+  running: 'statusBadge.running',
+  stopped: 'statusBadge.stopped',
+  starting: 'statusBadge.starting',
+  stopping: 'statusBadge.stopping',
+  updating: 'statusBadge.updating',
+  error: 'statusBadge.error',
+  waiting: 'statusBadge.waiting',
+  running_job: 'statusBadge.running_job',
+  success: 'statusBadge.success',
+  failed: 'statusBadge.failed',
+  Safe: 'statusBadge.Safe',
+  Raid: 'statusBadge.Raid',
+  Healthy: 'statusBadge.Healthy',
+  Injured: 'statusBadge.Injured',
+  Working: 'statusBadge.Working',
+  Battling: 'statusBadge.Battling',
+  Dead: 'statusBadge.Dead',
+  installed: 'statusBadge.installed',
+  missing: 'statusBadge.missing',
+  enabled: 'statusBadge.enabled',
+  disabled: 'statusBadge.disabled',
 };
 
 const toneForStatus = (status: string) => {
@@ -84,11 +85,13 @@ const toneForStatus = (status: string) => {
 };
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, customText }) => {
+  const { t } = useI18n();
   const tone = toneForStatus(String(status));
+  const label = Object.hasOwn(statusText, status) ? t(statusText[status as BadgeStatus]) : String(status);
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold leading-none ${tone.shell}`}>
       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot}`} />
-      {customText || statusText[String(status)] || String(status)}
+      {customText || label}
     </span>
   );
 };

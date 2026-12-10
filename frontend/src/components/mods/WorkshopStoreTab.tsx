@@ -41,19 +41,19 @@ export function WorkshopStoreTab({ active, canAuthenticateSteam, canTranslate, s
             <div className="min-w-0">
               <p className="text-xs font-bold text-slate-800">
                 {workshopAuthLoading
-                  ? '正在读取 Steam 登录配置…'
+                  ? t('modsComponents.loadingSteamSettings')
                   : workshopAuth?.logged_in || workshopAuth?.password_configured
-                    ? `Workshop 下载账号：${workshopAuth.account_name || '已配置'}`
-                    : '浏览无需登录，下载 Workshop Mod 前需要配置 Steam 凭据'}
+                    ? t('modsComponents.workshopAccount', { value1: workshopAuth.account_name || t('modsComponents.configured') })
+                    : t('modsComponents.workshopCredentialsHelp')}
               </p>
               {(workshopAuthError || workshopAuth?.message) && (
-                <p className="mt-1 text-[11px] font-semibold leading-5 text-slate-600">{localizeSteamAuthMessage(workshopAuthError || workshopAuth?.message)}</p>
+                <p className="mt-1 text-[11px] font-semibold leading-5 text-slate-600">{localizeSteamAuthMessage(workshopAuthError || workshopAuth?.message, t)}</p>
               )}
             </div>
             {canAuthenticateSteam && workshopAuth?.supported !== false && (
               <button type="button" onClick={() => setWorkshopLoginOpen(true)} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
                 <LogIn size={14} />
-                {workshopAuth?.password_configured ? '管理 Steam 凭据' : '配置 Steam 登录'}
+                {workshopAuth?.password_configured ? t('modsComponents.manageSteamCredentials') : t('modsComponents.configureSteamLogin')}
               </button>
             )}
           </div>
@@ -188,7 +188,9 @@ const WorkshopCard: React.FC<{
   onDetail: () => void;
   onInstall: () => void;
   onInstallEnabled: () => void;
-}> = ({ item, onDetail, onInstall, onInstallEnabled }) => (
+}> = ({ item, onDetail, onInstall, onInstallEnabled }) => {
+  const { locale, t } = useI18n();
+  return (
   <article className="flex min-h-[360px] flex-col overflow-hidden rounded-lg border border-slate-100 bg-white shadow-sm">
     <div className="aspect-[16/9] bg-slate-100">
       {item.preview_url ? (
@@ -208,26 +210,27 @@ const WorkshopCard: React.FC<{
         <div className="flex shrink-0 flex-col items-end gap-1">
           {item.installed && <StatusBadge status="installed" />}
           {item.enabled && <StatusBadge status="enabled" />}
-          {item.update_available && <StatusBadge status="updating" customText="可更新" />}
+          {item.update_available && <StatusBadge status="updating" customText={t('modsComponents.updateAvailable')} />}
         </div>
       </div>
       <p className="line-clamp-3 min-h-[48px] text-xs font-medium leading-4 text-slate-500">{item.summary || '-'}</p>
       <TagList tags={item.tags} />
       <div className="mt-auto flex items-center justify-between gap-3 text-[11px] font-semibold text-slate-400">
         <span>{formatWorkshopBytes(item.file_size)}</span>
-        <span>{formatNumber(item.subscriptions)} 订阅</span>
+        <span>{t('modsComponents.subscriptionCount', { count: formatNumber(item.subscriptions, locale) })}</span>
       </div>
       <div className="grid grid-cols-[auto_1fr_1fr] gap-2">
-        <button type="button" onClick={onDetail} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" aria-label="查看详情">
+        <button type="button" onClick={onDetail} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" aria-label={t('modsComponents.viewDetails')}>
           <Info size={14} />
         </button>
         <button type="button" onClick={onInstall} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
-          {item.installed ? '重新安装' : '安装'}
+          {item.installed ? t('modsComponents.reinstall') : t('modsComponents.install')}
         </button>
         <button type="button" onClick={onInstallEnabled} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800">
-          安装并启用
+          {t('modsComponents.installAndEnable')}
         </button>
       </div>
     </div>
   </article>
 );
+};

@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { getErrorMessage } from '../../api/client';
 import { setupApi } from '../../api/setup';
@@ -9,6 +10,7 @@ export type WindowsServerSource = 'existing' | 'install' | null;
 export function useWindowsImport({
   host, status, setRuntime, setMessage, refresh,
 }: Pick<ReturnType<typeof useSetupServer>, 'host' | 'status' | 'setRuntime' | 'setMessage' | 'refresh'>) {
+  const { t } = useI18n();
   const [windowsServerSource, setWindowsServerSource] = useState<WindowsServerSource>(null);
   const [existingServerPath, setExistingServerPath] = useState('');
   const [importingServer, setImportingServer] = useState(false);
@@ -24,7 +26,7 @@ export function useWindowsImport({
   const importExistingServer = async () => {
     const path = existingServerPath.trim();
     if (!path) {
-      setMessage('请填写现有服务端目录');
+      setMessage(t('setupComponents.enterExistingDirectory'));
       return;
     }
     setImportingServer(true);
@@ -35,8 +37,8 @@ export function useWindowsImport({
       await refresh();
       setMessage(
         imported.config_exists
-          ? `已接管现有服务端：${imported.path}`
-          : `已接管现有服务端：${imported.path}。下一步初始化配置文件。`,
+          ? t('setupComponents.serverImported', { path: imported.path })
+          : t('setupComponents.serverImportedNext', { path: imported.path }),
       );
     } catch (error) {
       setMessage(getErrorMessage(error));

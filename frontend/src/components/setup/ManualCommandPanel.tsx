@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { AlertTriangle, Copy, FileDown, FileText, RefreshCw } from 'lucide-react';
 import type React from 'react';
 
@@ -22,6 +23,7 @@ export const ManualCommandPanel: React.FC<{
   onDownloadScript,
   onRefresh,
 }) => {
+  const { t } = useI18n();
   const toneClass =
     tone === 'rose'
       ? 'border-rose-200 bg-rose-50 text-rose-900'
@@ -47,7 +49,7 @@ export const ManualCommandPanel: React.FC<{
           className={`flex shrink-0 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}
         >
           <RefreshCw size={13} />
-          我已执行，重新检查
+          {t('setupComponents.recheckAfterCommand')}
         </button>
       </div>
 
@@ -60,15 +62,15 @@ export const ManualCommandPanel: React.FC<{
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={onCopyCommand} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
           <Copy size={13} />
-          复制命令
+          {t('setupComponents.copyCommand')}
         </button>
         <button type="button" onClick={onCopyScript} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
           <FileText size={13} />
-          复制完整脚本
+          {t('setupComponents.copyFullScript')}
         </button>
         <button type="button" onClick={onDownloadScript} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${buttonClass}`}>
           <FileDown size={13} />
-          下载脚本
+          {t('setupComponents.downloadScript')}
         </button>
       </div>
 

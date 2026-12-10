@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { FileText, Gauge } from 'lucide-react';
 import type { DockerMirrorID } from '../../types';
 import { ManualCommandPanel } from './ManualCommandPanel';
@@ -18,6 +19,7 @@ const dockerMirrorOptions: { value: DockerMirrorID; label: string }[] = [
 ];
 
 export function MirrorPlannerPanel({ docker, isJobRunning }: { docker: DockerSetup; isJobRunning: boolean }) {
+  const { t } = useI18n();
   const {
     dockerMirror, dockerMirrorPlan, changeDockerMirror: onDockerMirrorChange, configureDockerMirrors: onConfigureMirrors,
     showMirrorScript, setShowMirrorScript, setShowMirrorManualPanel,
@@ -35,7 +37,7 @@ export function MirrorPlannerPanel({ docker, isJobRunning }: { docker: DockerSet
   return (
   <>
     <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-      Docker Hub 镜像加速
+      {t('setupComponents.dockerHubMirrors')}
       <select
         value={dockerMirror}
         onChange={(event) => onDockerMirrorChange(event.target.value as DockerMirrorID)}
@@ -48,13 +50,13 @@ export function MirrorPlannerPanel({ docker, isJobRunning }: { docker: DockerSet
         ))}
       </select>
     </label>
-    <p className="mt-2 text-[11px] font-medium text-slate-400">拉取镜像慢或超时时使用。</p>
+    <p className="mt-2 text-[11px] font-medium text-slate-400">{t('setupComponents.dockerHubMirrorsHelp')}</p>
 
     {dockerMirrorPlan?.selected_mirrors && dockerMirrorPlan.selected_mirrors.length > 0 && (
       <div className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-700">
-        <p>已选择：{dockerMirrorPlan.selected_mirrors.join(' / ')}</p>
+        <p>{t('setupComponents.selectedMirrors')}{dockerMirrorPlan.selected_mirrors.join(' / ')}</p>
         {dockerMirrorPlan.existing_mirrors && dockerMirrorPlan.existing_mirrors.length > 0 && (
-          <p className="mt-1 break-all text-emerald-600">原配置：{dockerMirrorPlan.existing_mirrors.join(' / ')}</p>
+          <p className="mt-1 break-all text-emerald-600">{t('setupComponents.previousMirrors')}{dockerMirrorPlan.existing_mirrors.join(' / ')}</p>
         )}
       </div>
     )}
@@ -69,7 +71,7 @@ export function MirrorPlannerPanel({ docker, isJobRunning }: { docker: DockerSet
         className="flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-40"
       >
         <Gauge size={13} />
-        配置镜像加速
+        {t('setupComponents.configureMirrors')}
       </button>
       {dockerMirrorPlan?.script && (
         <button
@@ -78,7 +80,7 @@ export function MirrorPlannerPanel({ docker, isJobRunning }: { docker: DockerSet
           className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
         >
           <FileText size={13} />
-          {showMirrorScript ? '隐藏镜像加速脚本' : '查看镜像加速脚本'}
+          {showMirrorScript ? t('setupComponents.hideMirrorScript') : t('setupComponents.showMirrorScript')}
         </button>
       )}
     </div>
@@ -91,13 +93,14 @@ export function MirrorPlannerPanel({ docker, isJobRunning }: { docker: DockerSet
 }
 
 export function MirrorManualConfiguration({ docker, refresh }: { docker: DockerSetup; refresh: () => Promise<void> }) {
+  const { t } = useI18n();
   const { mirrorManualVisible, dockerMirrorPlan, dockerMirrorManualCommand, copyMirrorCommand, copyMirrorScript, downloadMirrorScript } = docker;
   return (
     <>
       {mirrorManualVisible && dockerMirrorPlan && (
         <ManualCommandPanel
-          title="需要手动配置 Docker 镜像加速"
-          description={dockerMirrorPlan.message || '自动配置需要管理员权限。请复制下面命令到服务器终端执行。'}
+          title={t('setupComponents.manualMirrorsRequired')}
+          description={dockerMirrorPlan.message || t('setupComponents.manualMirrorsHelp')}
           command={dockerMirrorManualCommand}
           warnings={dockerMirrorPlan.warnings}
           tone="rose"

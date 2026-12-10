@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '../../api/client';
 import { modsApi } from '../../api/mods';
@@ -7,6 +8,7 @@ import type { ModItem, PalDefenderStatus } from '../../types';
 import { useDialogs } from '../ui/useDialogs';
 
 export function useInstalledMods(setMessage: (message: string) => void) {
+  const { t } = useI18n();
   const { confirm } = useDialogs();
   const [mods, setMods] = useState<ModItem[]>([]);
   const [securityStatus, setSecurityStatus] = useState<PalDefenderStatus | null>(null);
@@ -41,7 +43,7 @@ export function useInstalledMods(setMessage: (message: string) => void) {
   const toggleMod = async (mod: ModItem) => {
     try {
       await modsApi.setEnabled(mod.id, !mod.enabled);
-      setMessage(`${mod.name} 已${mod.enabled ? '禁用' : '启用'}，重启后生效`);
+      setMessage(t('modsComponents.toggleApplied', { name: mod.name, value2: !mod.enabled ? t('modsComponents.toggleEnabled') : t('modsComponents.toggleDisabled') }));
       await loadInstalled();
     } catch (error) {
       setMessage(getErrorMessage(error));
@@ -49,10 +51,10 @@ export function useInstalledMods(setMessage: (message: string) => void) {
   };
 
   const deleteMod = async (mod: ModItem, refreshStore: () => Promise<void>) => {
-    if (!await confirm({ message: `删除 Mod "${mod.name}"？` })) return;
+    if (!await confirm({ message: t('modsComponents.deleteConfirmation', { name: mod.name }) })) return;
     try {
       await modsApi.delete(mod.id);
-      setMessage('Mod 已删除，重启后生效');
+      setMessage(t('modsComponents.deletedRestartRequired'));
       await loadInstalled();
       await refreshStore();
     } catch (error) {

@@ -1,3 +1,4 @@
+import { useI18n, type TranslationKey } from '../../i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getErrorMessage } from '../../api/client';
 import { serverApi } from '../../api/server';
@@ -5,13 +6,13 @@ import { settingsApi } from '../../api/settings';
 import { useServerStore } from '../../store/useServerStore';
 import type { FieldSchema, PalworldConfigDraft, PalworldFormatIssue, PalworldSettings, ServerVersionInfo, ValidationIssue } from '../../types';
 
-export const groupLabels: Record<string, string> = {
-  server_management: '服务器管理',
-  performance: '性能',
-  game_balance: '游戏平衡',
-  features: '功能开关',
-  pvp: 'PvP 对战',
-  technology: '科技限制',
+export const groupLabels: Record<string, TranslationKey> = {
+  server_management: 'settingsComponents.groupServerManagement',
+  performance: 'settingsComponents.groupPerformance',
+  game_balance: 'settingsComponents.groupGameBalance',
+  features: 'settingsComponents.groupFeatures',
+  pvp: 'settingsComponents.groupPvp',
+  technology: 'settingsComponents.groupTechnology',
 };
 
 export const coerceInitialValue = (field: FieldSchema, value: unknown) => {
@@ -28,6 +29,7 @@ export const coerceInitialValue = (field: FieldSchema, value: unknown) => {
 };
 
 export const usePalworldIni = (setMessage: (message: string) => void) => {
+  const { t } = useI18n();
   const { triggerRefresh } = useServerStore();
   const [fields, setFields] = useState<FieldSchema[]>([]);
   const [draft, setDraft] = useState<PalworldSettings>({});
@@ -94,8 +96,8 @@ export const usePalworldIni = (setMessage: (message: string) => void) => {
 
   const groups = useMemo(() => {
     const ids = Array.from(new Set(fields.map((field) => field.group)));
-    return ids.map((id) => ({ id, label: groupLabels[id] || id, fields: fields.filter((field) => field.group === id) }));
-  }, [fields]);
+    return ids.map((id) => ({ id, label: groupLabels[id] ? t(groupLabels[id]) : id, fields: fields.filter((field) => field.group === id) }));
+  }, [fields, t]);
 
   const activeFields = groups.find((group) => group.id === activeGroup)?.fields || [];
   const errorCount = issues.filter((issue) => issue.severity === 'error').length;
@@ -116,7 +118,7 @@ export const usePalworldIni = (setMessage: (message: string) => void) => {
   const validate = async () => {
     const result = await settingsApi.validateSettings(submission());
     setIssues(result.issues);
-    setMessage(result.valid ? '配置校验通过' : '配置存在错误，请修正后再保存');
+    setMessage(result.valid ? t('settingsComponents.validationPassed') : t('settingsComponents.validationFailed'));
     return result.valid;
   };
 
@@ -135,7 +137,7 @@ export const usePalworldIni = (setMessage: (message: string) => void) => {
       setOriginalKeys(new Set(Object.keys(saved.settings)));
       setDirtyKeys(new Set());
       setClearSecrets(new Set());
-      setMessage('配置草稿已保存，请确认后应用');
+      setMessage(t('settingsComponents.draftSaved'));
       triggerRefresh();
     } catch (error) {
       setMessage(getErrorMessage(error));
@@ -147,7 +149,7 @@ export const usePalworldIni = (setMessage: (message: string) => void) => {
     try {
       const job = await settingsApi.applySettings(configDraft.id);
       setConfigDraft({ ...configDraft, status: 'applying', applied_job_id: job.id });
-      setMessage('配置应用任务已提交');
+      setMessage(t('settingsComponents.applyTaskSubmitted'));
       triggerRefresh();
     } catch (error) {
       setMessage(getErrorMessage(error));

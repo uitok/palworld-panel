@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { KeyRound, Languages, RefreshCw, Save } from 'lucide-react';
 import { getErrorMessage } from '../../api/client';
@@ -5,6 +6,7 @@ import { aiTranslationApi } from '../../api/aiTranslation';
 import type { AITranslationConfig, AITranslationConfigUpdate } from '../../types';
 
 export const AITranslationPanel = ({ setMessage }: { setMessage: (message: string) => void }) => {
+  const { t } = useI18n();
   const [aiConfig, setAIConfig] = useState<AITranslationConfig | null>(null);
   const [aiConfigLoading, setAIConfigLoading] = useState(true);
   const [aiBaseURL, setAIBaseURL] = useState('');
@@ -51,12 +53,12 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
     if (aiCustomHeaders.trim()) {
       const decoded: unknown = JSON.parse(aiCustomHeaders);
       if (!decoded || Array.isArray(decoded) || typeof decoded !== 'object') {
-        throw new Error('自定义请求头必须是 JSON 对象');
+        throw new Error(t('settingsComponents.headersMustBeObject'));
       }
       customHeaders = {};
       for (const [name, value] of Object.entries(decoded)) {
         if (typeof value !== 'string') {
-          throw new Error(`请求头 ${name} 的值必须是字符串`);
+          throw new Error(t('settingsComponents.headerMustBeString', { name }));
         }
         customHeaders[name] = value;
       }
@@ -88,7 +90,7 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
       setClearAIProxy(false);
       setAICustomHeaders('');
       setClearAICustomHeaders(false);
-      setMessage(saved.configured ? 'AI 翻译配置已保存' : 'AI 翻译配置已保存，但尚未完整配置');
+      setMessage(saved.configured ? t('settingsComponents.aiConfigSaved') : t('settingsComponents.aiConfigPartiallySaved'));
     } catch (error) {
       setMessage(getErrorMessage(error));
     } finally {
@@ -100,7 +102,7 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
     setAIBusy(true);
     try {
       await aiTranslationApi.testConfig(aiUpdate());
-      setMessage('AI 翻译连接测试通过');
+      setMessage(t('settingsComponents.aiConnectionPassed'));
     } catch (error) {
       setMessage(getErrorMessage(error));
     } finally {
@@ -112,7 +114,7 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
     return (
       <section className="flex min-h-32 items-center justify-center rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-slate-500 sm:p-6">
         <RefreshCw className="mr-2 animate-spin text-sky-500" size={15} />
-        正在读取 AI 翻译配置...
+        {t('settingsComponents.aiConfigLoading')}
       </section>
     );
   }
@@ -123,16 +125,16 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-emerald-50 p-2 text-emerald-600"><Languages size={18} /></div>
           <div>
-            <h3 className="text-[15px] font-bold text-slate-800">AI 翻译</h3>
-            <p className="mt-0.5 text-[11px] font-semibold text-slate-400">{aiConfig?.configured ? '已配置' : '未完整配置'}</p>
+            <h3 className="text-[15px] font-bold text-slate-800">{t('settingsComponents.aiTranslation')}</h3>
+            <p className="mt-0.5 text-[11px] font-semibold text-slate-400">{aiConfig?.configured ? t('settingsComponents.aiConfigured') : t('settingsComponents.aiNotConfigured')}</p>
           </div>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={() => void testAIConfig()} disabled={aiBusy} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40">
-            <RefreshCw className={aiBusy ? 'animate-spin' : ''} size={14} />连接测试
+            <RefreshCw className={aiBusy ? 'animate-spin' : ''} size={14} />{t('settingsComponents.aiConnectionTest')}
           </button>
           <button type="button" onClick={() => void saveAIConfig()} disabled={aiBusy} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40">
-            <Save size={14} />保存 AI 配置
+            <Save size={14} />{t('settingsComponents.saveAIConfig')}
           </button>
         </div>
       </div>
@@ -147,34 +149,34 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
           <input type="text" value={aiModel} onChange={(event) => setAIModel(event.target.value)} placeholder="model-name" className="rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none" />
         </label>
         <label className="flex flex-col gap-2 text-xs font-bold text-slate-600">
-          <span className="flex items-center gap-2"><KeyRound size={13} />API Key {aiConfig?.api_key_present ? '（已保存）' : ''}</span>
-          <input type="password" value={aiAPIKey} onChange={(event) => { setAIAPIKey(event.target.value); if (event.target.value) setClearAIAPIKey(false); }} placeholder={aiConfig?.api_key_present ? '留空以保留现有密钥' : '输入 API Key'} className="rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none" />
+          <span className="flex items-center gap-2"><KeyRound size={13} />API Key {aiConfig?.api_key_present ? t('settingsComponents.secretSaved') : ''}</span>
+          <input type="password" value={aiAPIKey} onChange={(event) => { setAIAPIKey(event.target.value); if (event.target.value) setClearAIAPIKey(false); }} placeholder={aiConfig?.api_key_present ? t('settingsComponents.keepAPIKey') : t('settingsComponents.enterAPIKey')} className="rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none" />
         </label>
         <label className="flex flex-col gap-2 text-xs font-bold text-slate-600">
-          请求超时（秒）
+          {t('settingsComponents.requestTimeout')}
           <input type="number" min={1} max={600} value={aiTimeoutSeconds} onChange={(event) => setAITimeoutSeconds(Number(event.target.value))} className="rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none" />
         </label>
         <label className="flex flex-col gap-2 text-xs font-bold text-slate-600">
-          Proxy URL {aiConfig?.proxy_configured ? `（已保存：${aiConfig.proxy_url || '私密代理'}）` : ''}
-          <input type="password" value={aiProxyURL} onChange={(event) => { setAIProxyURL(event.target.value); if (event.target.value) setClearAIProxy(false); }} placeholder={aiConfig?.proxy_configured ? '留空以保留现有代理' : 'socks5://127.0.0.1:10808'} className="rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none" />
+          Proxy URL {aiConfig?.proxy_configured ? t('settingsComponents.secretSavedDetail', { value1: aiConfig.proxy_url || t('settingsComponents.privateProxy') }) : ''}
+          <input type="password" value={aiProxyURL} onChange={(event) => { setAIProxyURL(event.target.value); if (event.target.value) setClearAIProxy(false); }} placeholder={aiConfig?.proxy_configured ? t('settingsComponents.keepAIProxy') : 'socks5://127.0.0.1:10808'} className="rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none" />
         </label>
         <label className="flex flex-col gap-2 text-xs font-bold text-slate-600 md:col-span-2">
-          自定义请求头 {aiConfig?.custom_header_names.length ? `（已保存：${aiConfig.custom_header_names.join(', ')}）` : ''}
+          {t('settingsComponents.customHeaders') + ' '}{aiConfig?.custom_header_names.length ? t('settingsComponents.secretSavedDetail', { value1: aiConfig.custom_header_names.join(', ') }) : ''}
           <textarea rows={3} value={aiCustomHeaders} onChange={(event) => { setAICustomHeaders(event.target.value); if (event.target.value) setClearAICustomHeaders(false); }} placeholder={'{"X-Tenant-ID":"tenant-a"}'} spellCheck={false} className="resize-y rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none" />
         </label>
       </div>
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
         <label className="inline-flex items-center gap-2 text-xs font-semibold text-rose-600">
           <input type="checkbox" checked={clearAIAPIKey} onChange={(event) => { setClearAIAPIKey(event.target.checked); if (event.target.checked) setAIAPIKey(''); }} className="h-4 w-4 rounded border-slate-300 text-rose-500 focus:ring-rose-500" />
-          删除已保存的 API Key
+          {t('settingsComponents.removeSavedKey')}
         </label>
         <label className="inline-flex items-center gap-2 text-xs font-semibold text-rose-600">
           <input type="checkbox" checked={clearAIProxy} onChange={(event) => { setClearAIProxy(event.target.checked); if (event.target.checked) setAIProxyURL(''); }} className="h-4 w-4 rounded border-slate-300 text-rose-500 focus:ring-rose-500" />
-          删除已保存的代理
+          {t('settingsComponents.removeSavedProxy')}
         </label>
         <label className="inline-flex items-center gap-2 text-xs font-semibold text-rose-600">
           <input type="checkbox" checked={clearAICustomHeaders} onChange={(event) => { setClearAICustomHeaders(event.target.checked); if (event.target.checked) setAICustomHeaders(''); }} className="h-4 w-4 rounded border-slate-300 text-rose-500 focus:ring-rose-500" />
-          删除已保存的请求头
+          {t('settingsComponents.removeSavedHeaders')}
         </label>
       </div>
     </section>

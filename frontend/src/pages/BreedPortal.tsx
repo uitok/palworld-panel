@@ -7,6 +7,7 @@ import { getErrorMessage } from '../api/client';
 import { DialogProvider } from '../components/ui/DialogProvider';
 import { appConfig } from '../config/defaults';
 import { createQueryClient } from '../queryClient';
+import { useI18n } from '../i18n';
 
 const BreedingLab = React.lazy(() => import('./BreedingLab').then((module) => ({ default: module.BreedingLab })));
 
@@ -78,9 +79,10 @@ const cachedPrincipal = (): BreedSessionPrincipal | null => {
   }
 };
 
-type SessionResult = { attemptKey: string } & ({ principal: BreedSessionPrincipal } | { error: string });
+type SessionResult = { attemptKey: string } & ({ principal: BreedSessionPrincipal } | { error: string; invalidIdentity?: boolean });
 
 export default function BreedPortal() {
+  const { t } = useI18n();
   const { pathname, search, hash, key } = useLocation();
   const navigate = useNavigate();
   const params = new URLSearchParams(search);
@@ -113,7 +115,11 @@ export default function BreedPortal() {
     void request
       .then((identity) => {
         if (!active || !identity) return;
-        if (!identity.subject || !identity.qq_id || !identity.player_uid) throw new Error('无法验证 QQ 配种会话。');
+        if (!identity.subject || !identity.qq_id || !identity.player_uid) {
+          clearCachedPrincipal();
+          setSession({ attemptKey, error: '', invalidIdentity: true });
+          return;
+        }
         const samePrincipal = cached?.subject === identity.subject && cached?.qq_id === identity.qq_id && cached?.player_uid === identity.player_uid;
         const principal = !ticket && samePrincipal ? { ...cached, ...identity } : identity;
         savePrincipal(principal);
@@ -137,15 +143,16 @@ export default function BreedPortal() {
     <main className="breed-portal-gate">
       <section className="pp-card">
         <span className="breed-portal-mark"><Dna size={24} /></span>
-        <h1>{current ? '配种链接不可用' : '正在验证 QQ 配种会话'}</h1>
-        <p>{current ? current.error || '链接已过期或已经使用，请回到 QQ 群重新发送 /pz。' : '正在验证你的会话并加载你的帕鲁数据。'}</p>
-        {current ? <Link className="pp-button accent" to="/">返回面板登录</Link> : <LoaderCircle className="animate-spin" size={22} />}
+        <h1>{current ? t('breedPortal.breedingLinkUnavailable') : t('breedPortal.verifyingYourQqBreedingSession')}</h1>
+        <p>{current ? (current.invalidIdentity ? t('breedPortal.unableToVerifyTheQq') : current.error || t('breedPortal.thisLinkIsExpiredOr')) : t('breedPortal.verifyingYourSessionAndLoading')}</p>
+        {current ? <Link className="pp-button accent" to="/">{t('breedPortal.returnToPanelSignIn')}</Link> : <LoaderCircle className="animate-spin" size={22} />}
       </section>
     </main>
   );
 }
 
 function PortalLab({ initialPrincipal, quickQuery }: { initialPrincipal: BreedSessionPrincipal; quickQuery: string }) {
+  const { t } = useI18n();
   const [principal, setPrincipal] = useState(initialPrincipal);
   const [client] = useState(createQueryClient);
 
@@ -158,18 +165,18 @@ function PortalLab({ initialPrincipal, quickQuery }: { initialPrincipal: BreedSe
   return (
     <div className="breed-portal-shell">
       <header className="breed-portal-header">
-        <Link to="/" className="breed-portal-brand"><span><Dna size={18} /></span><strong>PalPanel 配种实验室</strong></Link>
+        <Link to="/" className="breed-portal-brand"><span><Dna size={18} /></span><strong>{t('breedPortal.palpanelBreedingLab')}</strong></Link>
         <div className="breed-portal-identity">
           <ShieldCheck size={15} />
           <span>{principal.nickname || principal.player_uid}</span>
-          <b>{principal.balance ?? '-'} 积分</b>
-          <Link to="/" replace aria-label="退出配种会话" onClick={clearCachedPrincipal}><LogOut size={15} /></Link>
+          <b>{t('breedPortal.points', { points: principal.balance ?? '-' })}</b>
+          <Link to="/" replace aria-label={t('breedPortal.endBreedingSession')} onClick={clearCachedPrincipal}><LogOut size={15} /></Link>
         </div>
       </header>
       <main className="breed-portal-content">
         <QueryClientProvider client={client}>
           <DialogProvider>
-            <React.Suspense fallback={<div className="breed-portal-loading"><LoaderCircle className="animate-spin" size={22} />正在加载配种实验室...</div>}>
+            <React.Suspense fallback={<div className="breed-portal-loading"><LoaderCircle className="animate-spin" size={22} />{t('breedPortal.loadingBreedingLab')}</div>}>
               <BreedingLab access="session" principal={principal} quickQuery={quickQuery} onBalanceChange={updateBalance} />
             </React.Suspense>
           </DialogProvider>

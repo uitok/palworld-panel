@@ -197,7 +197,7 @@ export const ModConfigWorkspace: React.FC<Props> = ({ mods, localFindings, canWr
         setDocument(result.document);
         setContent(result.document.content);
       }
-      setNotice(result.restart_required ? '配置已写入，等待安全重启服务器后生效。' : '配置状态未发生变化。');
+      setNotice(result.restart_required ? t('modsComponents.configRestartRequired') : t('modsComponents.configUnchanged'));
     } catch (reason) {
       setError(getErrorMessage(reason));
     } finally {
@@ -430,15 +430,16 @@ const PalZonesSetup: React.FC<{
   saving: boolean;
   onInitialize: () => void;
 }> = ({ adapter, canWrite, saving, onInitialize }) => {
+  const { t } = useI18n();
   const action = adapter.actions.find((item) => item.id === 'initialize');
   return (
     <div className={'flex min-h-72 flex-col items-center justify-center border border-dashed border-slate-200 bg-slate-50 px-6 text-center'}>
       <span className={'grid h-11 w-11 place-items-center rounded-lg bg-sky-100 text-sky-700'}><MapPinned size={22} /></span>
-      <h2 className={'mt-4 text-sm font-black text-slate-800'}>尚未创建区域配置</h2>
-      <p className={'mt-2 max-w-md text-xs leading-5 text-slate-500'}>PalZones 已安装。创建操作只会在 Mod 目录中新增合法的 Config/zones.json，不会覆盖已有文件。</p>
+      <h2 className={'mt-4 text-sm font-black text-slate-800'}>{t('modsComponents.zonesConfigMissing')}</h2>
+      <p className={'mt-2 max-w-md text-xs leading-5 text-slate-500'}>{t('modsComponents.zonesCreateHelp')}</p>
       <div className={'mt-4 flex flex-wrap items-center justify-center gap-2'}>
-        <button type={'button'} disabled={!canWrite || saving || !action?.available} onClick={onInitialize} className={'rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-black text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40'}>创建默认配置</button>
-        {adapter.reference_urls?.editor && <a href={adapter.reference_urls.editor} target={'_blank'} rel={'noreferrer'} className={'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-600'}>参考原版编辑器 <ExternalLink size={13} /></a>}
+        <button type={'button'} disabled={!canWrite || saving || !action?.available} onClick={onInitialize} className={'rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-black text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40'}>{t('modsComponents.zonesCreateDefault')}</button>
+        {adapter.reference_urls?.editor && <a href={adapter.reference_urls.editor} target={'_blank'} rel={'noreferrer'} className={'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-600'}>{t('modsComponents.zonesReferenceEditor') + ' '}<ExternalLink size={13} /></a>}
       </div>
     </div>
   );

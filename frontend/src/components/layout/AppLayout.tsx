@@ -25,7 +25,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const [saveOpen, setSaveOpen] = useState(false);
   const [announceMsg, setAnnounceMsg] = useState('');
   const [restartDelay, setRestartDelay] = useState(10);
-  const [restartReason, setRestartReason] = useState(() => t('ops.defaultRestartReason'));
+  const [customRestartReason, setCustomRestartReason] = useState<string>();
+  const restartReason = customRestartReason ?? t('ops.defaultRestartReason');
   const [toast, setToast] = useState<Toast | null>(null);
 
   useEffect(() => {
@@ -206,7 +207,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
               <input
                 type="text"
                 value={restartReason}
-                onChange={(event) => setRestartReason(event.target.value)}
+                onChange={(event) => setCustomRestartReason(event.target.value)}
                 className="rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-700 focus:border-sky-500 focus:outline-none"
               />
             </label>

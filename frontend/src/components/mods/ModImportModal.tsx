@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { AlertTriangle, RefreshCw, UploadCloud, X } from 'lucide-react';
 import React, { useState } from 'react';
 import { getErrorMessage } from '../../api/client';
@@ -18,6 +19,7 @@ export const ModImportModal: React.FC<{
 	workshopAuthenticated: boolean;
 	onWorkshopAuthRequired: () => void;
 }> = ({ onClose, onImport, workshopAuthenticated, onWorkshopAuthRequired }) => {
+	const { locale, t } = useI18n();
 	const [source, setSource] = useState('');
 	const [file, setFile] = useState<File | null>(null);
 	const [inspection, setInspection] = useState<ImportInspection | null>(null);
@@ -29,11 +31,11 @@ export const ModImportModal: React.FC<{
 
 	const inspect = async () => {
 		if (!file && !source.trim()) {
-			setError('请选择本地 ZIP 或输入导入来源');
+			setError(t('modsComponents.selectImportSource'));
 			return;
 		}
 		if (!file && isWorkshopImportSource(source) && !workshopAuthenticated) {
-			setError('Workshop 导入需要先配置 Steam 登录凭据。');
+			setError(t('modsComponents.importNeedsSteam'));
 			onWorkshopAuthRequired();
 			return;
 		}
@@ -87,10 +89,10 @@ export const ModImportModal: React.FC<{
 			<div className="flex max-h-[min(760px,95dvh)] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-xl">
 				<div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
 					<div>
-						<h2 id="mod-import-title" className="text-base font-bold text-slate-900">导入 Mod</h2>
-						<p className="mt-0.5 text-[11px] font-semibold text-slate-400">Workshop、GitHub Release、HTTPS ZIP 或本地 ZIP</p>
+						<h2 id="mod-import-title" className="text-base font-bold text-slate-900">{t('modsComponents.importMod')}</h2>
+						<p className="mt-0.5 text-[11px] font-semibold text-slate-400">{t('modsComponents.importSources')}</p>
 					</div>
-					<button type="button" onClick={onClose} disabled={busy} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40" aria-label="关闭导入">
+					<button type="button" onClick={onClose} disabled={busy} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40" aria-label={t('modsComponents.closeImport')}>
 						<X size={17} />
 					</button>
 				</div>
@@ -100,19 +102,19 @@ export const ModImportModal: React.FC<{
 					{!inspection && (
 						<div className="grid gap-4">
 							<label className="grid gap-1.5 text-xs font-bold text-slate-700">
-								导入来源
+								{t('modsComponents.importSource')}
 								<input
 									type="text"
 									value={source}
 									disabled={Boolean(file) || busy}
 									onChange={(event) => setSource(event.target.value)}
-									placeholder="Workshop ID 或 HTTPS 地址"
+									placeholder={t('modsComponents.importSourcePlaceholder')}
 									className="rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-50"
 								/>
 							</label>
-							<div className="flex items-center gap-3 text-[10px] font-bold text-slate-300"><span className="h-px flex-1 bg-slate-100" />或<span className="h-px flex-1 bg-slate-100" /></div>
+							<div className="flex items-center gap-3 text-[10px] font-bold text-slate-300"><span className="h-px flex-1 bg-slate-100" />{t('modsComponents.or')}<span className="h-px flex-1 bg-slate-100" /></div>
 							<label className="grid gap-1.5 text-xs font-bold text-slate-700">
-								本地 ZIP
+								{t('modsComponents.localZIP')}
 								<span className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5">
 									<UploadCloud size={16} className="shrink-0 text-sky-500" />
 									<input
@@ -131,9 +133,9 @@ export const ModImportModal: React.FC<{
 						<>
 							{inspection.candidates.length > 1 && (
 								<label className="grid gap-1.5 text-xs font-bold text-slate-700">
-									候选 ZIP
+									{t('modsComponents.candidateZIP')}
 									<select value={candidateID} disabled={busy} onChange={(event) => void chooseCandidate(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none">
-										<option value="">请选择</option>
+										<option value="">{t('modsComponents.selectOption')}</option>
 										{inspection.candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.file_name || candidate.id}{candidate.file_size ? ` (${formatWorkshopBytes(candidate.file_size)})` : ''}</option>)}
 									</select>
 								</label>
@@ -143,13 +145,13 @@ export const ModImportModal: React.FC<{
 								<div className="grid gap-4 border-y border-slate-100 py-4 sm:grid-cols-2">
 									<div>
 										<p className="text-[10px] font-bold text-slate-400">Mod</p>
-										<p className="mt-1 text-sm font-bold text-slate-800">{selectedCandidate.name || selectedCandidate.file_name || '等待读取元数据'}</p>
+										<p className="mt-1 text-sm font-bold text-slate-800">{selectedCandidate.name || selectedCandidate.file_name || t('modsComponents.waitingMetadata')}</p>
 										<p className="mt-1 break-all font-mono text-[10px] font-semibold text-slate-400">{selectedCandidate.package_name || '-'}</p>
 									</div>
 									<div>
-										<p className="text-[10px] font-bold text-slate-400">安装动作</p>
-										<p className="mt-1 text-sm font-bold text-slate-800">{selectedCandidate.action === 'update' ? '更新现有 Mod' : selectedCandidate.action === 'new' ? '新增 Mod（默认禁用）' : '安装时确认 PackageName'}</p>
-										{selectedCandidate.version && <p className="mt-1 text-[10px] font-semibold text-slate-400">版本 {selectedCandidate.version}</p>}
+										<p className="text-[10px] font-bold text-slate-400">{t('modsComponents.installAction')}</p>
+										<p className="mt-1 text-sm font-bold text-slate-800">{selectedCandidate.action === 'update' ? t('modsComponents.updateExisting') : selectedCandidate.action === 'new' ? t('modsComponents.addDisabled') : t('modsComponents.confirmPackageName')}</p>
+										{selectedCandidate.version && <p className="mt-1 text-[10px] font-semibold text-slate-400">{t('modsComponents.versionDisplay', { version: selectedCandidate.version })}</p>}
 									</div>
 								</div>
 							)}
@@ -159,22 +161,22 @@ export const ModImportModal: React.FC<{
 									{selectedCandidate.warnings.map((warning) => <p key={warning} className="flex items-start gap-2"><AlertTriangle size={14} className="mt-0.5 shrink-0" />{warning}</p>)}
 								</div>
 							)}
-							<p className="text-right text-[10px] font-semibold text-slate-400">检查有效期至 {new Date(inspection.expires_at).toLocaleString()}</p>
+							<p className="text-right text-[10px] font-semibold text-slate-400">{t('modsComponents.inspectExpiry', { expiry: new Date(inspection.expires_at).toLocaleString(locale) })}</p>
 						</>
 					)}
 				</div>
 
 				<div className="flex items-center justify-between gap-3 border-t border-slate-100 px-5 py-4">
 					<button type="button" onClick={inspection ? () => { setInspection(null); setCandidateID(''); setError(''); } : onClose} disabled={busy} className="rounded-lg border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40">
-						{inspection ? '重新选择' : '取消'}
+						{inspection ? t('modsComponents.chooseAgain') : t('modsComponents.cancel')}
 					</button>
 					{inspection ? (
 						<button type="button" onClick={() => void startImport()} disabled={busy || !selectedCandidate?.ready} className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-bold text-white hover:bg-sky-600 disabled:opacity-40">
-							{busy && <RefreshCw size={14} className="animate-spin" />}确认导入
+							{busy && <RefreshCw size={14} className="animate-spin" />}{t('modsComponents.confirmImport')}
 						</button>
 					) : (
 						<button type="button" onClick={() => void inspect()} disabled={busy || (!file && !source.trim())} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40">
-							{busy && <RefreshCw size={14} className="animate-spin" />}检查
+							{busy && <RefreshCw size={14} className="animate-spin" />}{t('modsComponents.inspect')}
 						</button>
 					)}
 				</div>
