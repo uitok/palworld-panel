@@ -8,6 +8,7 @@ import { DevApiKeysPanel } from '../components/settings/DevApiKeysPanel';
 import { NetworkProxyPanel } from '../components/settings/NetworkProxyPanel';
 import { PalworldIniPanel } from '../components/settings/PalworldIniPanel';
 import { PasswordPanel } from '../components/settings/PasswordPanel';
+import { SystemUpdatePanel } from '../components/settings/SystemUpdatePanel';
 import { usePalworldIni } from '../components/settings/usePalworldIni';
 
 export const Settings = () => {
@@ -37,6 +38,7 @@ export const Settings = () => {
       </section>
 
       <NetworkProxyPanel setMessage={setMessage} />
+      {session?.role === 'admin' && session.permissions.includes('server:control') && <SystemUpdatePanel />}
 
       {message && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-sky-100 bg-sky-50 px-5 py-3.5 text-xs font-semibold text-sky-700">

@@ -12,6 +12,7 @@ import (
 
 type MonitorSample struct {
 	ID                       string              `json:"id"`
+	InstanceID               string              `json:"instance_id"`
 	CreatedAt                string              `json:"created_at"`
 	CPUAvailable             bool                `json:"cpu_available"`
 	CPUPercent               float64             `json:"cpu_percent"`
@@ -106,7 +107,7 @@ func (s *Store) ListMonitorSamples(ctx context.Context, limit int) ([]MonitorSam
 	if limit <= 0 || limit > 1000 {
 		limit = 120
 	}
-	rows, err := s.reader().QueryContext(ctx, `SELECT id,created_at,cpu_available,cpu_percent,memory_available,memory_usage_bytes,memory_limit_bytes,
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,instance_id,created_at,cpu_available,cpu_percent,memory_available,memory_usage_bytes,memory_limit_bytes,
 		disk_available,disk_free_bytes,disk_total_bytes,current_players,max_players,rest_healthy,rcon_healthy,
 		game_port_healthy,query_port_healthy,unavailable_reason,
 		host_memory_available,host_memory_total_bytes,host_memory_available_bytes,host_swap_total_bytes,host_swap_free_bytes,
@@ -123,7 +124,7 @@ func (s *Store) ListMonitorSamples(ctx context.Context, limit int) ([]MonitorSam
 		var cpuAvailable, memoryAvailable, diskAvailable, restHealthy, rconHealthy, gameHealthy, queryHealthy int
 		var hostMemoryAvailable, workloadMemoryAvailable, oomKilled, lifecycleAvailable int
 		var riskReasonsJSON string
-		if err := rows.Scan(&item.ID, &item.CreatedAt, &cpuAvailable, &item.CPUPercent, &memoryAvailable,
+		if err := rows.Scan(&item.ID, &item.InstanceID, &item.CreatedAt, &cpuAvailable, &item.CPUPercent, &memoryAvailable,
 			&item.MemoryUsageBytes, &item.MemoryLimitBytes, &diskAvailable, &item.DiskFreeBytes,
 			&item.DiskTotalBytes, &item.CurrentPlayers, &item.MaxPlayers, &restHealthy, &rconHealthy,
 			&gameHealthy, &queryHealthy, &item.UnavailableReason,
@@ -202,12 +203,18 @@ func (s *Store) ApplyMonitorAlertSample(ctx context.Context, code string, unheal
 	if strings.TrimSpace(code) == "" {
 		return errors.New("monitor alert state code is required")
 	}
+	observer := s.live.alert.Load()
+	if observer != nil && *observer != nil {
+		s.live.alertWrite.Lock()
+		defer s.live.alertWrite.Unlock()
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	var transition Alert
 	state := MonitorAlertState{Code: code}
 	var open int
 	err = tx.QueryRowContext(ctx, `SELECT unhealthy_count,healthy_count,open,alert_id,updated_at FROM monitor_alert_states WHERE code=?`, code).
@@ -241,6 +248,7 @@ func (s *Store) ApplyMonitorAlertSample(ctx context.Context, code string, unheal
 			}
 			state.Open = true
 			state.AlertID = alert.ID
+			transition = alert
 		} else if state.Open && immediate {
 			result, err := tx.ExecContext(ctx, `UPDATE alerts SET severity=?,title=?,message=?,source=? WHERE id=?`,
 				alert.Severity, alert.Title, alert.Message, alert.Source, state.AlertID)
@@ -259,9 +267,19 @@ func (s *Store) ApplyMonitorAlertSample(ctx context.Context, code string, unheal
 		if state.Open {
 			state.HealthyCount++
 			if state.HealthyCount >= 3 {
+				resolvedAt := now()
+				if observer != nil && *observer != nil {
+					var current Alert
+					if err := tx.QueryRowContext(ctx, `SELECT id,severity,title,message,source,status,created_at,ack_at FROM alerts WHERE id=?`, state.AlertID).
+						Scan(&current.ID, &current.Severity, &current.Title, &current.Message, &current.Source, &current.Status, &current.CreatedAt, &current.AckAt); err == nil && current.Status == "open" {
+						current.Status = "resolved"
+						current.AckAt = resolvedAt
+						transition = current
+					}
+				}
 				result, err := tx.ExecContext(ctx, `UPDATE alerts SET
 					status=CASE WHEN status='open' THEN 'resolved' ELSE status END,
-					ack_at=CASE WHEN status='open' THEN ? ELSE ack_at END WHERE id=?`, now(), state.AlertID)
+					ack_at=CASE WHEN status='open' THEN ? ELSE ack_at END WHERE id=?`, resolvedAt, state.AlertID)
 				if err != nil {
 					return err
 				}
@@ -289,7 +307,13 @@ func (s *Store) ApplyMonitorAlertSample(ctx context.Context, code string, unheal
 		state.Code, state.UnhealthyCount, state.HealthyCount, boolInt(state.Open), state.AlertID, state.UpdatedAt); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if transition.ID != "" && observer != nil && *observer != nil {
+		(*observer)(transition)
+	}
+	return nil
 }
 
 func (s *Store) CreateAlert(ctx context.Context, item Alert) error {

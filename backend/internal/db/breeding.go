@@ -49,6 +49,11 @@ type BreedSession struct {
 const defaultMaxBreedingResultsPerSubject = 100
 
 func (s *Store) CreateBreedingResult(ctx context.Context, item BreedingResult) error {
+	observer := s.live.job.Load()
+	if observer != nil && *observer != nil {
+		s.live.jobWrite.Lock()
+		defer s.live.jobWrite.Unlock()
+	}
 	stamp := now()
 	if item.CreatedAt == "" {
 		item.CreatedAt = stamp
@@ -58,6 +63,11 @@ func (s *Store) CreateBreedingResult(ctx context.Context, item BreedingResult) e
 		VALUES(?,?,?,?,?,?,?,?,?,?)`, item.ID, item.JobID, item.Subject, item.SourceID, item.Fingerprint, item.RequestJSON, item.ResultJSON, item.Status, item.CreatedAt, item.UpdatedAt)
 	if err != nil {
 		return err
+	}
+	if observer != nil && *observer != nil {
+		if job, err := s.GetJob(ctx, item.JobID); err == nil {
+			(*observer)(JobChange{Job: job, Subject: item.Subject, ScopedOnly: true})
+		}
 	}
 	_, _ = s.PruneBreedingResults(ctx, item.Subject, defaultMaxBreedingResultsPerSubject)
 	return nil

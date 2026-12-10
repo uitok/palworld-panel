@@ -1083,6 +1083,42 @@ export interface components {
       "data": unknown;
       "ok": true;
     };
+    "SystemUpdateApply": {
+      "mirror"?: string;
+      "rollback"?: boolean;
+      "version"?: string;
+    };
+    "SystemUpdateApplyEnvelope": {
+      "data": components["schemas"]["SystemUpdateApplyResult"];
+      "ok": true;
+    };
+    "SystemUpdateApplyResult": {
+      "rollback": boolean;
+      "target_version": string;
+    };
+    "SystemUpdateCheck": {
+      "apply_available": boolean;
+      "asset_available": boolean;
+      "asset_name": string;
+      "busy": boolean;
+      "checks": Array<components["schemas"]["SystemUpdateCheckItem"]>;
+      "checksum_available": boolean;
+      "configured_mirror": string;
+      "current_version": string;
+      "latest_tag": string;
+      "platform": string;
+      "release_notes": string;
+      "rollback_available": boolean;
+      "update_available": boolean;
+    };
+    "SystemUpdateCheckEnvelope": {
+      "data": components["schemas"]["SystemUpdateCheck"];
+      "ok": true;
+    };
+    "SystemUpdateCheckItem": {
+      "id": string;
+      "ok": boolean;
+    };
     "WebDAVConfig": {
       "base_url": string;
       "enabled": boolean;

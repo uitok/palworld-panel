@@ -20,6 +20,7 @@ type Job struct {
 
 type Schedule struct {
 	ID              string `json:"id"`
+	InstanceID      string `json:"instance_id"`
 	Type            string `json:"type"`
 	Enabled         bool   `json:"enabled"`
 	IntervalMinutes int    `json:"interval_minutes,omitempty"`
@@ -34,10 +35,18 @@ type Schedule struct {
 }
 
 func (s *Store) CreateJob(ctx context.Context, id, typ, message string) (Job, error) {
+	observer := s.live.job.Load()
+	if observer != nil && *observer != nil {
+		s.live.jobWrite.Lock()
+		defer s.live.jobWrite.Unlock()
+	}
 	now := now()
 	j := Job{ID: id, Type: typ, Status: "queued", Progress: 0, Message: message, CreatedAt: now, UpdatedAt: now}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (id,type,status,progress,message,error,error_code,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
 		j.ID, j.Type, j.Status, j.Progress, j.Message, j.Error, j.ErrorCode, j.CreatedAt, j.UpdatedAt)
+	if err == nil && observer != nil && *observer != nil {
+		(*observer)(JobChange{Job: j})
+	}
 	return j, err
 }
 
@@ -47,6 +56,22 @@ func (s *Store) UpdateJob(ctx context.Context, id, status string, progress int, 
 }
 
 func (s *Store) UpdateJobWithCode(ctx context.Context, id, status string, progress int, message, errText, errorCode string) error {
+	if observer := s.live.job.Load(); observer != nil && *observer != nil {
+		// Keep commits and notifications ordered through concurrent updates.
+		s.live.jobWrite.Lock()
+		defer s.live.jobWrite.Unlock()
+		// RETURNING captures this exact update even when another write follows
+		// it and looks up breeding ownership without returning result data.
+		job := Job{ID: id, Status: status, Progress: progress, Message: message, ErrorCode: errorCode, UpdatedAt: now()}
+		var subject string
+		err := s.db.QueryRowContext(ctx, `UPDATE jobs SET status=?, progress=?, message=?, error=?, error_code=?, updated_at=? WHERE id=?
+			RETURNING type, COALESCE((SELECT subject FROM breeding_results WHERE job_id=jobs.id), '')`,
+			status, progress, message, errText, errorCode, job.UpdatedAt, id).Scan(&job.Type, &subject)
+		if err == nil {
+			(*observer)(JobChange{Job: job, Subject: subject})
+		}
+		return err
+	}
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET status=?, progress=?, message=?, error=?, error_code=?, updated_at=? WHERE id=?`,
 		status, progress, message, errText, errorCode, now(), id)
 	if err != nil {
@@ -123,7 +148,7 @@ func (s *Store) UpsertSchedule(ctx context.Context, item Schedule) error {
 }
 
 func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
-	rows, err := s.reader().QueryContext(ctx, `SELECT id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,instance_id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
 		FROM schedules ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -133,7 +158,7 @@ func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
 	for rows.Next() {
 		var item Schedule
 		var enabled int
-		if err := rows.Scan(&item.ID, &item.Type, &enabled, &item.IntervalMinutes, &item.TimeOfDay, &item.Timezone, &item.WaitTime,
+		if err := rows.Scan(&item.ID, &item.InstanceID, &item.Type, &enabled, &item.IntervalMinutes, &item.TimeOfDay, &item.Timezone, &item.WaitTime,
 			&item.Message, &item.LastRunAt, &item.NextRunAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -144,11 +169,11 @@ func (s *Store) ListSchedules(ctx context.Context) ([]Schedule, error) {
 }
 
 func (s *Store) GetSchedule(ctx context.Context, id string) (Schedule, error) {
-	row := s.reader().QueryRowContext(ctx, `SELECT id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
+	row := s.reader().QueryRowContext(ctx, `SELECT id,instance_id,type,enabled,interval_minutes,time_of_day,timezone,waittime,message,last_run_at,next_run_at,created_at,updated_at
 		FROM schedules WHERE id=?`, id)
 	var item Schedule
 	var enabled int
-	err := row.Scan(&item.ID, &item.Type, &enabled, &item.IntervalMinutes, &item.TimeOfDay, &item.Timezone, &item.WaitTime,
+	err := row.Scan(&item.ID, &item.InstanceID, &item.Type, &enabled, &item.IntervalMinutes, &item.TimeOfDay, &item.Timezone, &item.WaitTime,
 		&item.Message, &item.LastRunAt, &item.NextRunAt, &item.CreatedAt, &item.UpdatedAt)
 	item.Enabled = enabled == 1
 	return item, err

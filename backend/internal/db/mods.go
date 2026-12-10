@@ -8,6 +8,7 @@ import (
 
 type Mod struct {
 	ID            string   `json:"id"`
+	InstanceID    string   `json:"instance_id"`
 	Name          string   `json:"name"`
 	Source        string   `json:"source"`
 	PackageName   string   `json:"package_name"`
@@ -60,7 +61,7 @@ func (s *Store) UpsertMod(ctx context.Context, m Mod) error {
 }
 
 func (s *Store) ListMods(ctx context.Context) ([]Mod, error) {
-	rows, err := s.reader().QueryContext(ctx, `SELECT id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods ORDER BY created_at DESC`)
+	rows, err := s.reader().QueryContext(ctx, `SELECT id,instance_id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +73,7 @@ func (s *Store) ListMods(ctx context.Context) ([]Mod, error) {
 		var enabled int
 		var tagsJSON string
 		if err := rows.Scan(
-			&m.ID, &m.Name, &m.Source, &m.PackageName, &m.Path, &m.Version, &enabled, &m.WorkshopID, &m.PreviewURL,
+			&m.ID, &m.InstanceID, &m.Name, &m.Source, &m.PackageName, &m.Path, &m.Version, &enabled, &m.WorkshopID, &m.PreviewURL,
 			&m.SteamURL, &m.Summary, &tagsJSON, &m.FileSize, &m.Subscriptions, &m.TimeUpdated, &m.LastCheckedAt,
 			&m.CreatedAt, &m.UpdatedAt,
 		); err != nil {
@@ -86,12 +87,12 @@ func (s *Store) ListMods(ctx context.Context) ([]Mod, error) {
 }
 
 func (s *Store) GetMod(ctx context.Context, id string) (Mod, error) {
-	row := s.reader().QueryRowContext(ctx, `SELECT id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods WHERE id=?`, id)
+	row := s.reader().QueryRowContext(ctx, `SELECT id,instance_id,name,source,package_name,path,version,enabled,workshop_id,preview_url,steam_url,summary,tags_json,file_size,subscriptions,time_updated,last_checked_at,created_at,updated_at FROM mods WHERE id=?`, id)
 	var m Mod
 	var enabled int
 	var tagsJSON string
 	err := row.Scan(
-		&m.ID, &m.Name, &m.Source, &m.PackageName, &m.Path, &m.Version, &enabled, &m.WorkshopID, &m.PreviewURL,
+		&m.ID, &m.InstanceID, &m.Name, &m.Source, &m.PackageName, &m.Path, &m.Version, &enabled, &m.WorkshopID, &m.PreviewURL,
 		&m.SteamURL, &m.Summary, &tagsJSON, &m.FileSize, &m.Subscriptions, &m.TimeUpdated, &m.LastCheckedAt,
 		&m.CreatedAt, &m.UpdatedAt,
 	)

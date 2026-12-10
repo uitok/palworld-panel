@@ -76,6 +76,7 @@ export const SaveSources: React.FC = () => {
   };
 
   const active = sources.data?.items.find((item) => item.active);
+  const archived = Boolean(active && active.kind !== 'server');
   const status = sources.data?.active_status;
   return (
     <div className="page-shell">
@@ -85,12 +86,13 @@ export const SaveSources: React.FC = () => {
       </div>
 
       <section className="status-strip compact-status">
-        <div className="server-hero"><div><span className="eyebrow">当前数据源</span><h2>{active?.name || '尚未选择'}</h2><p>{status?.updated_at ? `索引更新于 ${new Date(status.updated_at).toLocaleString('zh-CN')}` : '等待首次索引'}</p></div><span className={`state-pill ${status?.state === 'ready' ? 'ok' : 'warn'}`}>{status?.state || 'unknown'}</span></div>
+        <div className="server-hero"><div><span className="eyebrow">当前数据源</span><h2>{active?.name || '尚未选择'}</h2>{active && <p>{archived ? '只读归档快照' : '实时服务器世界'}</p>}<p>{status?.updated_at ? `索引更新于 ${new Date(status.updated_at).toLocaleString('zh-CN')}` : '等待首次索引'}</p></div><span className={`state-pill ${status?.state === 'ready' ? 'ok' : 'warn'}`}>{status?.state || 'unknown'}</span></div>
         <Metric label="玩家" value={status?.counts.players || 0} />
         <Metric label="帕鲁" value={status?.counts.pals || 0} />
         <Metric label="基地" value={status?.counts.bases || 0} />
       </section>
 
+      {archived && <p role="status" className="pp-notice">此快照仅用于离线分析。玩家迁移向导的目标始终是服务器世界，迁移可能暂停服务器。</p>}
       {notice && <div className="pp-notice">{notice}</div>}
 
       {showMigration && <SaveMigrationWizard sources={sources.data?.items || []} activeSourceID={active?.id} onClose={() => setShowMigration(false)} />}
@@ -114,7 +116,7 @@ export const SaveSources: React.FC = () => {
                     />
                   </div>
                 ) : (
-                  <div className="source-copy"><strong>{source.name}</strong><span>{source.kind === 'server' ? '当前服务器' : '本地归档导入'} · {source.active ? '正在使用' : '未激活'}</span></div>
+                  <div className="source-copy"><strong>{source.name}</strong><span>{source.kind === 'server' ? '实时服务器世界' : '只读归档快照'} · {source.active ? '正在使用' : '未激活'}</span></div>
                 )}
                 <div className="source-actions">
                   {renamingID === source.id ? <>
