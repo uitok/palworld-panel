@@ -131,6 +131,23 @@ test('header navigation button stays visible and toggles the desktop sidebar', a
   await expect(rail).toHaveCSS('width', '236px');
   await toggle.click();
   await expect(rail).toHaveCSS('width', '72px');
+  const collapsedRail = page.locator('.pp-rail.is-collapsed');
+  await expect(collapsedRail.locator('.pp-rail-toggle')).toHaveAttribute('aria-expanded', 'false');
+  const [railBox, expandBox, firstLinkBox, avatarBox, logoutBox] = await Promise.all([
+    collapsedRail.boundingBox(),
+    collapsedRail.locator('.pp-rail-toggle').boundingBox(),
+    collapsedRail.locator('nav a').first().boundingBox(),
+    collapsedRail.locator('.pp-rail-account__avatar').boundingBox(),
+    collapsedRail.locator('.pp-rail-account__logout').boundingBox(),
+  ]);
+  if (!railBox || !expandBox || !firstLinkBox || !avatarBox || !logoutBox) {
+    throw new Error('Expected the collapsed sidebar controls and first navigation link to be visible');
+  }
+  expect(expandBox.y + expandBox.height).toBeLessThanOrEqual(firstLinkBox.y);
+  for (const box of [avatarBox, logoutBox]) {
+    expect(box.x).toBeGreaterThanOrEqual(railBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(railBox.x + railBox.width);
+  }
   await toggle.click();
   await expect(rail).toHaveCSS('width', '236px');
 });

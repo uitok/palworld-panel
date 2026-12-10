@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, Bell, Clock, Cpu, Home, Play, RefreshCw, Square, Sword, Terminal, Trash2, Users, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, Bell, Check, Clock, Copy, Cpu, Home, Play, RefreshCw, Square, Sword, Terminal, Trash2, Users, Zap } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -15,6 +15,7 @@ import {
 import { getErrorMessage } from '../api/client';
 import { monitorApi } from '../api/monitor';
 import { serverApi } from '../api/server';
+import { setupApi } from '../api/setup';
 import { tasksApi } from '../api/tasks';
 import { useServerStore } from '../store/useServerStore';
 import { ConfirmationPhraseInput } from '../components/ui/ConfirmDialog';
@@ -44,6 +45,39 @@ const formatRAM = (bytes?: number) => {
 
 const worldResetPhrase = 'RESET WORLD';
 
+const formatHost = (host: string) =>
+  host.includes(':') && !(host.startsWith('[') && host.endsWith(']')) ? `[${host}]` : host;
+
+const copyAddress = async (address: string) => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(address);
+      return true;
+    }
+  } catch {
+    // Clipboard access can be denied even when the API is available.
+  }
+
+  const previousFocus = document.activeElement;
+  const textarea = document.createElement('textarea');
+  textarea.value = address;
+  textarea.readOnly = true;
+  textarea.tabIndex = -1;
+  textarea.style.cssText = 'position: fixed; top: 0; left: 0; opacity: 0; pointer-events: none';
+  document.body.append(textarea);
+  try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, address.length);
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+    if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
+  }
+};
+
 export const Dashboard: React.FC = () => {
   const { locale, t } = useI18n();
   const { confirm } = useDialogs();
@@ -52,6 +86,7 @@ export const Dashboard: React.FC = () => {
   const [logLevel, setLogLevel] = useState('');
   const [logChannel, setLogChannel] = useState<'game' | 'launcher' | 'paldefender-rest'>('game');
   const [notice, setNotice] = useState<string | null>(null);
+  const [copyResult, setCopyResult] = useState<{ address: string; success: boolean } | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetConfirmation, setResetConfirmation] = useState('');
   const [resetJob, setResetJob] = useState<Job | null>(null);
@@ -67,6 +102,30 @@ export const Dashboard: React.FC = () => {
   });
 
   const status = statusQuery.data ?? cachedStatus;
+  const startupQuery = useQuery({
+    queryKey: ['dashboard-startup', refreshKey],
+    queryFn: () => setupApi.getStartup(),
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
+  const startupResp = startupQuery.data;
+  const startup = startupResp?.startup;
+  const joinDetails = startupResp as { server_name?: string; server_password_configured?: boolean } | undefined;
+  const roomName = typeof joinDetails?.server_name === 'string' ? joinDetails.server_name.trim() : '';
+  const passwordConfigured = joinDetails?.server_password_configured;
+  const publicHost = startup?.public_ip?.trim();
+  const joinHost = publicHost || window.location.hostname || '127.0.0.1';
+  const gamePort = status?.ports?.game || startup?.port || 8211;
+  const joinPort = (publicHost && startup?.public_port) || gamePort;
+  const joinAddress = `${formatHost(joinHost)}:${joinPort}`;
+  const copyFeedback = copyResult?.address === joinAddress ? copyResult.success : undefined;
+
+  useEffect(() => {
+    if (!copyResult) return;
+    const timeout = window.setTimeout(() => setCopyResult(null), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copyResult]);
+
   const metricsQuery = useQuery({
     queryKey: ['dashboard-metrics', refreshKey],
     queryFn: serverApi.getMetrics,
@@ -136,6 +195,7 @@ export const Dashboard: React.FC = () => {
   const refreshDashboard = async () => {
     await Promise.all([
       statusQuery.refetch(),
+      startupQuery.refetch(),
       metricsQuery.refetch(),
       snapshotQuery.refetch(),
       historyQuery.refetch(),
@@ -265,6 +325,40 @@ export const Dashboard: React.FC = () => {
         <div className="pp-hero__actions">
           <button type="button" onClick={() => void control('start')} disabled={status?.status === 'running'} className="pp-btn pp-btn--ghost pp-btn--sm"><Play size={13} />{t('ops.dashboard.start')}</button>
           <button type="button" onClick={() => void control('stop')} disabled={status?.status !== 'running'} className="pp-btn pp-btn--danger-ghost pp-btn--sm"><Square size={13} />{t('ops.dashboard.stop')}</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="dashboard-join-title" className="flex flex-col gap-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id="dashboard-join-title" className="text-sm font-bold text-slate-900">{t('ops.dashboard.joinAddress')}</h3>
+            <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-sky-800">
+              {t(publicHost ? 'ops.dashboard.joinPublicSource' : 'ops.dashboard.joinPanelSource')}
+            </span>
+          </div>
+          <code className="mt-1 block break-all font-mono text-lg font-bold text-slate-900">{joinAddress}</code>
+          {(roomName || typeof passwordConfigured === 'boolean') && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
+              {roomName && <span className="break-all">{t('ops.dashboard.joinRoomName', { name: roomName })}</span>}
+              {typeof passwordConfigured === 'boolean' && (
+                <span className="rounded-full bg-white px-2.5 py-1">
+                  {t(passwordConfigured ? 'ops.dashboard.joinPasswordSet' : 'ops.dashboard.joinNoPassword')}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
+          <button
+            type="button"
+            disabled={startupQuery.isPending}
+            onClick={async () => setCopyResult({ address: joinAddress, success: await copyAddress(joinAddress) })}
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-sky-200 bg-white px-3 text-xs font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+          >
+            {copyFeedback ? <Check size={14} /> : <Copy size={14} />}
+            <span aria-live="polite">{t(copyFeedback ? 'ops.dashboard.joinCopied' : 'ops.dashboard.joinCopy')}</span>
+          </button>
+          {copyFeedback === false && <span role="status" className="text-xs text-rose-700">{t('ops.dashboard.joinCopyFailed')}</span>}
         </div>
       </section>
 
