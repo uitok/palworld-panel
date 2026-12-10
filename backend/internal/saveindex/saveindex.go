@@ -3,6 +3,7 @@ package saveindex
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,22 +41,24 @@ var (
 )
 
 type Manager struct {
-	cfg         appconfig.Config
-	client      *http.Client
-	mu          sync.Mutex
-	sourceMu    sync.RWMutex
-	sourcePath  string
-	cacheMu     sync.Mutex
-	cache       *cacheFile
-	cacheMTime  time.Time
-	cacheLoaded bool
-	oodleMu     sync.Mutex
-	oodleAt     time.Time
-	oodle       *bool
+	cfg             appconfig.Config
+	client          *http.Client
+	mu              sync.Mutex
+	sourceMu        sync.RWMutex
+	sourcePath      string
+	cacheMu         sync.Mutex
+	cache           *cacheFile
+	cacheMTime      time.Time
+	loadedCachePath string
+	oodleMu         sync.Mutex
+	oodleAt         time.Time
+	oodle           *bool
 
 	autoMu          sync.Mutex
 	rebuildInFlight bool
 	lastAutoRebuild time.Time
+	lastAutoWorld   string
+	onRebuild       func(Status) // guarded by mu
 }
 
 // autoRebuildDebounce throttles access-driven rebuilds so a rapidly autosaving
@@ -371,11 +374,11 @@ func (m *Manager) Status(ctx context.Context) (status Status) {
 	}
 	worldDir, fp, err := m.fingerprint()
 	if err != nil {
-		return Status{Enabled: true, State: "missing", Error: err.Error(), Warnings: []string{}, CachePath: m.cachePath()}
+		return Status{Enabled: true, State: "missing", Error: err.Error(), Warnings: []string{}, CachePath: m.cachePath(worldDir)}
 	}
-	cached, err := m.loadCache()
+	cached, err := m.loadCache(worldDir, fp)
 	if err != nil {
-		status := Status{Enabled: true, State: "not_indexed", SourcePath: worldDir, Warnings: []string{}, CachePath: m.cachePath()}
+		status := Status{Enabled: true, State: "not_indexed", SourcePath: worldDir, Warnings: []string{}, CachePath: m.cachePath(worldDir)}
 		if errors.Is(err, os.ErrNotExist) {
 			return status
 		}
@@ -385,7 +388,7 @@ func (m *Manager) Status(ctx context.Context) (status Status) {
 	status = normalizeCachedStatus(cached.Status)
 	status.Enabled = true
 	status.SourcePath = worldDir
-	status.CachePath = m.cachePath()
+	status.CachePath = m.cachePath(worldDir)
 	if cached.Fingerprint != fp {
 		status.State = "stale"
 		status.Stale = true
@@ -401,12 +404,12 @@ func (m *Manager) Current(ctx context.Context) (Index, Status, error) {
 	worldDir, fp, err := m.fingerprint()
 	if err != nil {
 		index := EmptyIndex()
-		return index, Status{Enabled: true, State: "missing", Error: err.Error(), Warnings: []string{}, CachePath: m.cachePath()}, err
+		return index, Status{Enabled: true, State: "missing", Error: err.Error(), Warnings: []string{}, CachePath: m.cachePath(worldDir)}, err
 	}
-	cached, err := m.loadCache()
+	cached, err := m.loadCache(worldDir, fp)
 	if err != nil {
 		index := EmptyIndex()
-		status := Status{Enabled: true, State: "not_indexed", SourcePath: worldDir, Warnings: []string{}, CachePath: m.cachePath()}
+		status := Status{Enabled: true, State: "not_indexed", SourcePath: worldDir, Warnings: []string{}, CachePath: m.cachePath(worldDir)}
 		if errors.Is(err, os.ErrNotExist) {
 			return index, status, nil
 		}
@@ -416,7 +419,7 @@ func (m *Manager) Current(ctx context.Context) (Index, Status, error) {
 	status := normalizeCachedStatus(cached.Status)
 	status.Enabled = true
 	status.SourcePath = worldDir
-	status.CachePath = m.cachePath()
+	status.CachePath = m.cachePath(worldDir)
 	if status.Counts == (Counts{}) {
 		status.Counts = cached.Index.Counts
 	}
@@ -429,21 +432,55 @@ func (m *Manager) Current(ctx context.Context) (Index, Status, error) {
 }
 
 func (m *Manager) Rebuild(ctx context.Context) (Index, Status, error) {
+	return m.rebuild(ctx, "")
+}
+
+// SetOnRebuild sets an optional asynchronous completion callback for foreground
+// and background rebuilds. The callback may safely call back into the manager.
+func (m *Manager) SetOnRebuild(fn func(Status)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.onRebuild = fn
+}
+
+func (m *Manager) rebuild(ctx context.Context, worldDir string) (_ Index, status Status, _ error) {
+	m.mu.Lock()
+	background := worldDir != ""
+	defer func() {
+		if background {
+			m.autoMu.Lock()
+			m.rebuildInFlight = false
+			m.autoMu.Unlock()
+		}
+		onRebuild := m.onRebuild
+		m.mu.Unlock()
+		if onRebuild != nil {
+			notification := status
+			notification.Warnings = append([]string{}, status.Warnings...)
+			notification.OodleAvailable = copyBool(status.OodleAvailable)
+			go onRebuild(notification)
+		}
+	}()
 
 	if !m.cfg.SaveIndexerEnabled {
 		index := EmptyIndex()
 		return index, Status{Enabled: false, State: "disabled", Warnings: []string{}}, ErrDisabled
 	}
-	worldDir, fp, err := m.fingerprint()
+	var fp string
+	var err error
+	if background {
+		fp, err = fingerprintWorld(worldDir)
+	} else {
+		worldDir, fp, err = m.fingerprint()
+	}
 	if err != nil {
 		index := EmptyIndex()
-		return index, Status{Enabled: true, State: "missing", Error: err.Error(), Warnings: []string{}, CachePath: m.cachePath()}, err
+		return index, Status{Enabled: true, State: "missing", SourcePath: worldDir, Error: err.Error(), Warnings: []string{}, CachePath: m.cachePath(worldDir)}, err
 	}
+	path := m.cachePath(worldDir)
 	index, err := m.callIndexer(ctx, worldDir)
 	if err != nil {
-		status := Status{Enabled: true, State: "error", Stale: false, SourcePath: worldDir, Error: err.Error(), Warnings: []string{}, CachePath: m.cachePath()}
+		status := Status{Enabled: true, State: "error", Stale: false, SourcePath: worldDir, Error: err.Error(), Warnings: []string{}, CachePath: path}
 		var indexerErr *IndexerError
 		if errors.As(err, &indexerErr) {
 			status.ErrorCode = indexerErr.Code
@@ -458,7 +495,7 @@ func (m *Manager) Rebuild(ctx context.Context) (Index, Status, error) {
 				status.Warnings = appendUnique(status.Warnings, oodleUnavailableWarning)
 			}
 		}
-		if cached, cacheErr := m.loadCache(); cacheErr == nil {
+		if cached, cacheErr := m.loadCache(worldDir, fp); cacheErr == nil {
 			cached.Status = normalizeCachedStatus(cached.Status)
 			cached.Status.State = "stale"
 			cached.Status.Stale = true
@@ -466,13 +503,13 @@ func (m *Manager) Rebuild(ctx context.Context) (Index, Status, error) {
 			cached.Status.ErrorCode = status.ErrorCode
 			cached.Status.ErrorDetail = status.ErrorDetail
 			cached.Status.OodleAvailable = status.OodleAvailable
-			cached.Status.CachePath = m.cachePath()
+			cached.Status.CachePath = path
 			for _, warning := range status.Warnings {
 				cached.Status.Warnings = appendUnique(cached.Status.Warnings, warning)
 			}
 			cached.Status.Warnings = appendUnique(cached.Status.Warnings, staleAfterRebuildFailureWarning)
 			cached.Index.Warnings = appendUnique(cached.Index.Warnings, staleAfterRebuildFailureWarning)
-			_ = m.saveCache(cached.Fingerprint, cached.Index, cached.Status)
+			_ = m.saveCache(worldDir, cached.Fingerprint, cached.Index, cached.Status)
 			return cached.Index, cached.Status, err
 		}
 		return EmptyIndex(), status, err
@@ -501,7 +538,7 @@ func (m *Manager) Rebuild(ctx context.Context) (Index, Status, error) {
 	if unsettled {
 		index.Warnings = appendUnique(index.Warnings, "save files are still changing; pause writes briefly and rebuild again for a current snapshot")
 	}
-	status := Status{
+	status = Status{
 		Enabled:    true,
 		State:      "ready",
 		SourcePath: worldDir,
@@ -510,13 +547,13 @@ func (m *Manager) Rebuild(ctx context.Context) (Index, Status, error) {
 		Warnings:   index.Warnings,
 		Counts:     index.Counts,
 		Parser:     index.Parser,
-		CachePath:  m.cachePath(),
+		CachePath:  path,
 	}
 	if unsettled {
 		status.State = "stale"
 		status.Stale = true
 	}
-	if err := m.saveCache(fp, index, status); err != nil {
+	if err := m.saveCache(worldDir, fp, index, status); err != nil {
 		status.State = "error"
 		status.Error = err.Error()
 		return index, status, err
@@ -533,11 +570,11 @@ func (m *Manager) EnsureFresh(ctx context.Context) {
 	if !m.cfg.SaveIndexerEnabled {
 		return
 	}
-	_, fp, err := m.fingerprint()
+	worldDir, fp, err := m.fingerprint()
 	if err != nil {
 		return
 	}
-	cached, err := m.loadCache()
+	cached, err := m.loadCache(worldDir, fp)
 	if err != nil || cached.Fingerprint == fp {
 		// No cache yet (leave the first build to an explicit action) or already
 		// current — nothing to do.
@@ -545,25 +582,21 @@ func (m *Manager) EnsureFresh(ctx context.Context) {
 	}
 
 	m.autoMu.Lock()
-	if m.rebuildInFlight || time.Since(m.lastAutoRebuild) < autoRebuildDebounce {
+	if m.rebuildInFlight || (m.lastAutoWorld == worldDir && time.Since(m.lastAutoRebuild) < autoRebuildDebounce) {
 		m.autoMu.Unlock()
 		return
 	}
 	m.rebuildInFlight = true
 	m.lastAutoRebuild = time.Now()
+	m.lastAutoWorld = worldDir
 	m.autoMu.Unlock()
 
 	go func() {
-		defer func() {
-			m.autoMu.Lock()
-			m.rebuildInFlight = false
-			m.autoMu.Unlock()
-		}()
 		// Detach from the request context so a returning client does not cancel
 		// the rebuild mid-parse.
 		rebuildCtx, cancel := context.WithTimeout(context.Background(), time.Duration(m.cfg.SaveIndexTimeoutSeconds+30)*time.Second)
 		defer cancel()
-		_, _, _ = m.Rebuild(rebuildCtx)
+		_, _, _ = m.rebuild(rebuildCtx, worldDir)
 	}()
 }
 
@@ -582,28 +615,31 @@ func (m *Manager) FindWorldDir() (string, error) {
 }
 
 // SetSourcePath changes the active save source. An empty path restores the
-// managed server save. Switching sources invalidates the single active cache.
+// managed server save. Each world's cached index remains available on disk.
 func (m *Manager) SetSourcePath(path string) {
 	m.sourceMu.Lock()
-	changed := filepath.Clean(m.sourcePath) != filepath.Clean(path)
 	m.sourcePath = strings.TrimSpace(path)
 	m.sourceMu.Unlock()
-	if changed {
-		m.Invalidate()
-	}
 }
 
 func (m *Manager) Invalidate() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if strings.TrimSpace(m.cfg.SaveIndexCacheDir) != "" {
-		_ = os.Remove(m.cachePath())
-	}
+	worldDir, _ := m.FindWorldDir()
 	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	if strings.TrimSpace(m.cfg.SaveIndexCacheDir) != "" {
+		_ = os.Remove(m.cachePath(worldDir))
+		if worldDir != "" {
+			legacy := m.cachePath("")
+			if cached, err := readCacheFile(legacy); err == nil && cacheBelongsToWorld(cached, worldDir) {
+				_ = os.Remove(legacy)
+			}
+		}
+	}
 	m.cache = nil
-	m.cacheLoaded = false
+	m.loadedCachePath = ""
 	m.cacheMTime = time.Time{}
-	m.cacheMu.Unlock()
 }
 
 func (m *Manager) fingerprint() (string, string, error) {
@@ -752,40 +788,70 @@ func copyBool(value *bool) *bool {
 
 const oodleUnavailableWarning = "sav-cli was built without cgo/Oodle support; Oodle-compressed (PlM) saves cannot be parsed. Use a release build with cgo enabled."
 
-func (m *Manager) cachePath() string {
-	return filepath.Join(m.cfg.SaveIndexCacheDir, "index-cache.json")
+func (m *Manager) cachePath(worldDir string) string {
+	if worldDir == "" {
+		return filepath.Join(m.cfg.SaveIndexCacheDir, "index-cache.json")
+	}
+	hash := sha256.Sum256([]byte(filepath.Clean(worldDir)))
+	return filepath.Join(m.cfg.SaveIndexCacheDir, fmt.Sprintf("index-cache-%x.json", hash[:6]))
 }
 
-func (m *Manager) loadCache() (cacheFile, error) {
+func (m *Manager) loadCache(worldDir, fingerprint string) (cacheFile, error) {
 	m.cacheMu.Lock()
 	defer m.cacheMu.Unlock()
 
-	path := m.cachePath()
+	path := m.cachePath(worldDir)
 	st, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) && worldDir != "" {
+		// Fingerprints only cover file metadata. Verify the source too, since
+		// different worlds can have identical fingerprints.
+		legacy := m.cachePath("")
+		if cached, readErr := readCacheFile(legacy); readErr == nil &&
+			cached.Fingerprint == fingerprint && cacheBelongsToWorld(cached, worldDir) {
+			if os.Rename(legacy, path) == nil {
+				st, err = os.Stat(path)
+			}
+		}
+	}
 	if err != nil {
 		m.cache = nil
-		m.cacheLoaded = false
+		m.loadedCachePath = ""
 		m.cacheMTime = time.Time{}
 		return cacheFile{}, err
 	}
 
-	if m.cacheLoaded && m.cache != nil && m.cacheMTime.Equal(st.ModTime()) {
+	if m.cache != nil && m.loadedCachePath == path && m.cacheMTime.Equal(st.ModTime()) {
 		return cloneCacheFile(*m.cache), nil
 	}
 
-	var cached cacheFile
-	b, err := os.ReadFile(path)
+	cached, err := readCacheFile(path)
 	if err != nil {
-		return cached, err
-	}
-	if err := json.Unmarshal(b, &cached); err != nil {
 		return cached, err
 	}
 	ensureSlices(&cached.Index)
 	m.cache = &cached
 	m.cacheMTime = st.ModTime()
-	m.cacheLoaded = true
+	m.loadedCachePath = path
 	return cloneCacheFile(cached), nil
+}
+
+func readCacheFile(path string) (cacheFile, error) {
+	var cached cacheFile
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return cached, err
+	}
+	err = json.Unmarshal(b, &cached)
+	return cached, err
+}
+
+func cacheBelongsToWorld(cached cacheFile, worldDir string) bool {
+	source := cached.Index.SourcePath
+	if source == "" {
+		source = cached.Status.SourcePath
+	}
+	absolute, err := filepath.Abs(source)
+	return source != "" && err == nil && absolute == worldDir
 }
 
 // cloneCacheFile gives callers warning slices of their own. Callers append to
@@ -796,7 +862,7 @@ func cloneCacheFile(cached cacheFile) cacheFile {
 	return cached
 }
 
-func (m *Manager) saveCache(fingerprint string, index Index, status Status) error {
+func (m *Manager) saveCache(worldDir, fingerprint string, index Index, status Status) error {
 	if err := os.MkdirAll(m.cfg.SaveIndexCacheDir, 0o755); err != nil {
 		return err
 	}
@@ -813,7 +879,7 @@ func (m *Manager) saveCache(fingerprint string, index Index, status Status) erro
 	m.cacheMu.Lock()
 	defer m.cacheMu.Unlock()
 
-	path := m.cachePath()
+	path := m.cachePath(worldDir)
 	if err := atomicfile.WriteFile(path, b, 0o644); err != nil {
 		return err
 	}
@@ -822,7 +888,7 @@ func (m *Manager) saveCache(fingerprint string, index Index, status Status) erro
 		copy := cloneCacheFile(cached)
 		m.cache = &copy
 		m.cacheMTime = st.ModTime()
-		m.cacheLoaded = true
+		m.loadedCachePath = path
 	}
 	return nil
 }
@@ -832,7 +898,7 @@ func findWorldDir(root string) (string, error) {
 		return "", errors.New("save root is empty")
 	}
 	if st, err := os.Stat(root); err == nil && !st.IsDir() && filepath.Base(root) == "Level.sav" {
-		return filepath.Dir(root), nil
+		return filepath.Abs(filepath.Dir(root))
 	}
 	if _, err := os.Stat(filepath.Join(root, "Level.sav")); err == nil {
 		return filepath.Abs(root)
