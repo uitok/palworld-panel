@@ -1,4 +1,5 @@
 import { apiClient, handleRequest } from './client';
+import type { components } from './generated/contracts';
 import type {
   PalDefenderAccessSettings,
   PalDefenderAccessSettingsUpdate,
@@ -53,6 +54,16 @@ const newGMRequestKey = () => {
 const idempotencyConfig = (key?: string) => ({
   headers: { 'Idempotency-Key': key || newGMRequestKey() },
 });
+
+export const createBatchGrantKey = newGMRequestKey;
+
+type GMSchemas = components['schemas'];
+export type BatchGrantTargets = GMSchemas['PalDefenderGMBatchTargets']
+  & ({ player_ids: string[]; all_online?: never } | { all_online: true; player_ids?: never });
+export type BatchPalGrant = GMSchemas['PalDefenderGMBatchPals']['grant'];
+export type BatchGrantResult = GMSchemas['PalDefenderGMGrantBatch'];
+export type ItemBundleInput = GMSchemas['PalDefenderGMItemBundleWrite'];
+export type ItemBundle = GMSchemas['PalDefenderGMItemBundle'];
 
 const gmStates = new Set<PalDefenderGMStatus['state']>([
   'ready',
@@ -318,7 +329,49 @@ const mapAccessSettings = (raw: unknown): PalDefenderAccessSettings => {
 const playerPath = (identifier: string) =>
   `/security/paldefender/gm/players/${encodeURIComponent(identifier)}`;
 
+const gmPath = '/security/paldefender/gm';
+const bundlePath = (id: string) => `${gmPath}/item-bundles/${encodeURIComponent(id)}`;
+const noDemoFallback = { fallbackOnError: false };
+const writeBatch = async (path: string, payload: unknown, key: string) => {
+  const result = await handleRequest<BatchGrantResult | undefined>(
+    () => apiClient.post(`${gmPath}${path}`, payload, { ...idempotencyConfig(key), timeout: 40_000 }),
+    undefined,
+    noDemoFallback,
+  );
+  if (!result?.id || !Array.isArray(result.receipts)) throw new Error('PalDefender did not return grant receipts.');
+  return result;
+};
+
 export const palDefenderGMApi = {
+  batchItems: (targets: BatchGrantTargets, items: PalDefenderItemGrant[], key: string) =>
+    writeBatch('/batch/items', { targets, grant: { Items: items } }, key),
+  batchPals: (targets: BatchGrantTargets, grant: BatchPalGrant, key: string) =>
+    writeBatch('/batch/pals', { targets, grant }, key),
+  batchProgression: (targets: BatchGrantTargets, grant: PalDefenderProgressionGrantRequest, key: string) =>
+    writeBatch('/batch/progression', { targets, grant }, key),
+  itemBundles: () =>
+    handleRequest<GMSchemas['PalDefenderGMItemBundleList']>(
+      () => apiClient.get(`${gmPath}/item-bundles`), { bundles: [] }, noDemoFallback,
+    ),
+  createItemBundle: (input: ItemBundleInput) =>
+    handleRequest<ItemBundle | undefined>(
+      () => apiClient.post(`${gmPath}/item-bundles`, input), undefined, noDemoFallback,
+    ),
+  updateItemBundle: (id: string, input: ItemBundleInput) =>
+    handleRequest<ItemBundle | undefined>(
+      () => apiClient.put(bundlePath(id), input), undefined, noDemoFallback,
+    ),
+  deleteItemBundle: (id: string) =>
+    handleRequest<GMSchemas['PalDefenderGMDeleteResult']>(() => apiClient.delete(bundlePath(id)), { deleted: false }, noDemoFallback),
+  sendItemBundle: (id: string, targets: BatchGrantTargets, key: string) =>
+    writeBatch(`/item-bundles/${encodeURIComponent(id)}/send`, { targets }, key),
+  grantHistory: () =>
+    handleRequest<GMSchemas['PalDefenderGMGrantHistory']>(
+      () => apiClient.get(`${gmPath}/grant-history`), { grants: [] }, noDemoFallback,
+    ),
+  resendGrant: (id: string, targets: BatchGrantTargets | undefined, key: string) =>
+    writeBatch(`/grant-history/${encodeURIComponent(id)}/resend`, targets ? { targets } : {}, key),
+
   status: () =>
     handleRequest<unknown, PalDefenderGMStatus>(
       () => apiClient.get('/security/paldefender/gm/status'),

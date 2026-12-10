@@ -57,6 +57,23 @@ describe('PalDefender GM API', () => {
     expect(post).toHaveBeenNthCalledWith(6, '/security/paldefender/gm/players/steam%2Fuser/pals/release', { PalID: 'Anubis', Level: 50, Gender: 'male', Rank: 4 }, { headers: { 'Idempotency-Key': 'gm-request-006' } });
   });
 
+  it('sends batch grants and intentional resends with caller-provided idempotency keys', async () => {
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      status: 200,
+      data: { ok: true, data: { id: 'batch-1', receipts: [{ player_id: 'steam_1', status: 'succeeded' }] } },
+    });
+    const items = [{ ItemID: 'Money', Count: 5 }];
+    const targets = { player_ids: ['steam_1', 'steam_2'] };
+    const result = await palDefenderGMApi.batchItems(targets, items, 'gm-batch-001');
+    await palDefenderGMApi.resendGrant('batch/1', undefined, 'gm-batch-002');
+
+    expect(result.receipts[0].player_id).toBe('steam_1');
+    expect(post).toHaveBeenNthCalledWith(1, '/security/paldefender/gm/batch/items',
+      { targets, grant: { Items: items } }, expect.objectContaining({ headers: { 'Idempotency-Key': 'gm-batch-001' } }));
+    expect(post).toHaveBeenNthCalledWith(2, '/security/paldefender/gm/grant-history/batch%2F1/resend',
+      {}, expect.objectContaining({ headers: { 'Idempotency-Key': 'gm-batch-002' } }));
+  });
+
   it('maps structured readiness state and player detail', async () => {
     const get = vi.spyOn(apiClient, 'get');
     get.mockResolvedValueOnce({

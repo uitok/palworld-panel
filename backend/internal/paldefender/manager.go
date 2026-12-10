@@ -64,6 +64,12 @@ var panelRESTPermissions = []string{
 	"REST.Punishments.Kick",
 	"REST.Punishments.Ban",
 	"REST.Punishments.Unban",
+	"REST.Punishments.BanIP",
+	"REST.Punishments.UnbanIP",
+	"REST.Guild.Read",
+	"REST.Base.Delete",
+	"REST.Summon.Pal",
+	"REST.Summon.NPC",
 	"REST.Reload.Config",
 }
 
@@ -369,6 +375,8 @@ func (m Manager) ApplyPreset(name string) (map[string]any, error) {
 }
 
 func (m Manager) CreateRESTToken(ctx context.Context, name string, permissions []string) (TokenResult, error) {
+	restTokenWriteMu.Lock()
+	defer restTokenWriteMu.Unlock()
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "AdminPanel"
@@ -395,15 +403,25 @@ func (m Manager) CreateRESTToken(ctx context.Context, name string, permissions [
 	if err := m.enableRESTConfig(ctx); err != nil {
 		return TokenResult{}, err
 	}
-	_ = m.store.SetKV(ctx, kvRESTToken, token)
+	if err := m.store.SetKV(ctx, kvRESTToken, token); err != nil {
+		return TokenResult{}, err
+	}
 	return TokenResult{Name: name, Token: token, Permissions: permissions, Path: path}, nil
 }
 
 func (m Manager) ReloadConfig(ctx context.Context) error {
+	token, _, err := m.store.GetKV(ctx, kvRESTToken)
+	if err != nil {
+		return err
+	}
+	return m.reloadConfigWithToken(ctx, strings.TrimSpace(token))
+}
+
+func (m Manager) reloadConfigWithToken(ctx context.Context, token string) error {
 	paths := []string{"/v1/pdapi/ReloadConfig", "/ReloadConfig"}
 	var lastErr error
 	for _, path := range paths {
-		if err := m.doREST(ctx, http.MethodPost, path, nil, nil); err == nil {
+		if err := m.doRESTWithToken(ctx, token, http.MethodPost, path, nil, nil); err == nil {
 			return nil
 		} else {
 			lastErr = err

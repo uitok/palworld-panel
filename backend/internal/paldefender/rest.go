@@ -306,17 +306,8 @@ func (m Manager) RESTGiveItems(ctx context.Context, identifier string, request G
 	if err != nil {
 		return GiveItemsResponse{}, err
 	}
-	if len(request.Items) == 0 || len(request.Items) > maxItemGrants {
-		return GiveItemsResponse{}, invalidRESTRequest("items must contain between 1 and %d grants", maxItemGrants)
-	}
-	for index := range request.Items {
-		request.Items[index].ItemID = strings.TrimSpace(request.Items[index].ItemID)
-		if !itemIdentifierPattern.MatchString(request.Items[index].ItemID) {
-			return GiveItemsResponse{}, invalidRESTRequest("item %d has an invalid ItemID", index+1)
-		}
-		if request.Items[index].Count <= 0 || request.Items[index].Count > 2_147_483_647 {
-			return GiveItemsResponse{}, invalidRESTRequest("item %d Count must be between 1 and 2147483647", index+1)
-		}
+	if err := ValidateItemGrants(request.Items); err != nil {
+		return GiveItemsResponse{}, err
 	}
 	var response GiveItemsResponse
 	path := "/v1/pdapi/give/items/" + url.PathEscape(identifier)
@@ -327,6 +318,23 @@ func (m Manager) RESTGiveItems(ctx context.Context, identifier string, request G
 		return GiveItemsResponse{}, invalidRESTResponse("item grant payload contained a negative result")
 	}
 	return response, nil
+}
+
+// ValidateItemGrants normalizes and checks the item grants without contacting PalDefender.
+func ValidateItemGrants(items []ItemGrant) error {
+	if len(items) == 0 || len(items) > maxItemGrants {
+		return invalidRESTRequest("items must contain between 1 and %d grants", maxItemGrants)
+	}
+	for index := range items {
+		items[index].ItemID = strings.TrimSpace(items[index].ItemID)
+		if !itemIdentifierPattern.MatchString(items[index].ItemID) {
+			return invalidRESTRequest("item %d has an invalid ItemID", index+1)
+		}
+		if items[index].Count <= 0 || items[index].Count > 2_147_483_647 {
+			return invalidRESTRequest("item %d Count must be between 1 and 2147483647", index+1)
+		}
+	}
+	return nil
 }
 
 func (m Manager) RESTSendMessage(ctx context.Context, identifier string, request SendMessageRequest) (RESTActionResult, error) {
@@ -442,6 +450,13 @@ func (m Manager) doREST(ctx context.Context, method, path string, body, out any)
 	}
 	token = strings.TrimSpace(token)
 	if !found || token == "" {
+		return ErrRESTTokenMissing
+	}
+	return m.doRESTWithToken(ctx, token, method, path, body, out)
+}
+
+func (m Manager) doRESTWithToken(ctx context.Context, token, method, path string, body, out any) error {
+	if token == "" {
 		return ErrRESTTokenMissing
 	}
 	restURL, err := buildRESTURL(m.restBaseURL, path)

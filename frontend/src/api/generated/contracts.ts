@@ -526,6 +526,17 @@ export interface components {
       "alert"?: boolean;
       "message": string;
     };
+    "PalDefenderCapabilities": {
+      "features": Record<string, boolean>;
+      "installed": boolean;
+      "load_verified": boolean;
+      "missing_permissions": Array<string>;
+      "rest_enabled": boolean;
+      "rest_permissions": Array<string>;
+      "rest_reachable": boolean;
+      "version"?: components["schemas"]["PalDefenderRESTVersion"];
+      "warnings": Array<string>;
+    };
     "PalDefenderExportPalsEnvelope": {
       "data": components["schemas"]["PalDefenderExportPalsResult"];
       "ok": true;
@@ -545,12 +556,75 @@ export interface components {
       "player_id": string;
       "size": number;
     };
+    "PalDefenderGMBatchItems": {
+      "grant": components["schemas"]["PalDefenderGiveItemsRequest"];
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMBatchPals": {
+      "grant": components["schemas"]["PalDefenderGivePalsRequest"] | components["schemas"]["PalDefenderGivePalTemplatesRequest"] | components["schemas"]["PalDefenderGiveCustomPalsRequest"];
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMBatchProgression": {
+      "grant": components["schemas"]["PalDefenderProgressionGrantRequest"];
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMBatchTargets": {
+      "all_online"?: boolean;
+      "player_ids"?: Array<string>;
+    };
+    "PalDefenderGMDeleteResult": {
+      "deleted": boolean;
+    };
+    "PalDefenderGMGrantBatch": {
+      "bundle_id"?: string;
+      "bundle_name"?: string;
+      "created_at": string;
+      "failed": number;
+      "id": string;
+      "kind": "items" | "pals" | "progression";
+      "receipts": Array<components["schemas"]["PalDefenderGMGrantReceipt"]>;
+      "resend_of"?: string;
+      "succeeded": number;
+      "total": number;
+      "unknown": number;
+    };
+    "PalDefenderGMGrantHistory": {
+      "grants": Array<components["schemas"]["PalDefenderGMGrantBatch"]>;
+    };
+    "PalDefenderGMGrantReceipt": {
+      "error"?: string;
+      "idempotency_key": string;
+      "player_id": string;
+      "result"?: Record<string, unknown>;
+      "status": "succeeded" | "failed" | "unknown";
+    };
+    "PalDefenderGMIPBan": {
+      "ip": string;
+      "reason"?: string;
+      "transport"?: "rest" | "rcon";
+    };
     "PalDefenderGMInventory": {
       "Inventory": components["schemas"]["PalDefenderInventory"];
       "Meta": {
         "Player": string;
         "PlayerUID": string;
       };
+    };
+    "PalDefenderGMItemBundle": {
+      "created_at": string;
+      "description": string;
+      "id": string;
+      "items": Array<components["schemas"]["PalDefenderItemGrant"]>;
+      "name": string;
+      "updated_at": string;
+    };
+    "PalDefenderGMItemBundleList": {
+      "bundles": Array<components["schemas"]["PalDefenderGMItemBundle"]>;
+    };
+    "PalDefenderGMItemBundleWrite": {
+      "description"?: string;
+      "items": Array<components["schemas"]["PalDefenderItemGrant"]>;
+      "name": string;
     };
     "PalDefenderGMPlayer": {
       "GuildName": string;
@@ -570,6 +644,22 @@ export interface components {
       };
       "Players": Array<components["schemas"]["PalDefenderGMPlayer"]>;
     };
+    "PalDefenderGMRCONResult": {
+      "command": string;
+      "entries"?: Array<string>;
+      "output": string;
+    };
+    "PalDefenderGMResendGrant": {
+      "targets"?: components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMRuntimeSetting": {
+      "name": string;
+      "operation": "get" | "set" | "add" | "sub";
+      "value"?: number;
+    };
+    "PalDefenderGMSendBundle": {
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
     "PalDefenderGMStatus": {
       "available": boolean;
       "configured": boolean;
@@ -580,6 +670,26 @@ export interface components {
       "state": "ready" | "not_installed" | "not_loaded" | "not_configured" | "rest_disabled" | "server_not_running" | "failed";
       "version"?: components["schemas"]["PalDefenderRESTVersion"];
     };
+    "PalDefenderGMSummonNPC": {
+      "Level"?: number;
+      "NPCID": string;
+      "X": number;
+      "Y": number;
+      "Z": number;
+    };
+    "PalDefenderGMSummonPal": {
+      "Level"?: number;
+      "PalID": string;
+      "X": number;
+      "Y": number;
+      "Z": number;
+    };
+    "PalDefenderGMWorldMessage": {
+      "message": string;
+      "mode": "GuildChat" | "Alert" | "Important";
+      "player_id"?: string;
+    };
+    "PalDefenderGMWorldResult": Record<string, unknown>;
     "PalDefenderGiveCustomPalsRequest": {
       "Count": number;
       "Template": components["schemas"]["PalDefenderPalTemplate"];
@@ -592,6 +702,19 @@ export interface components {
     };
     "PalDefenderGivePalsRequest": {
       "Pals": Array<components["schemas"]["PalDefenderPalGrant"]>;
+    };
+    "PalDefenderInstallationStatus": {
+      "files": Record<string, boolean>;
+      "installed": boolean;
+      "load_evidence"?: string;
+      "load_verified": boolean;
+      "needs_first_start": boolean;
+      "paths": Record<string, string>;
+      "release_source": string;
+      "rest_api_enabled": boolean;
+      "ue4ss": Record<string, unknown>;
+      "version"?: string;
+      "warnings": Array<string>;
     };
     "PalDefenderInventory": {
       "Armor": components["schemas"]["PalDefenderInventoryContainer"];
@@ -693,6 +816,14 @@ export interface components {
     "PalDefenderPunishmentRequest": {
       "IP"?: boolean;
       "Reason"?: string;
+    };
+    "PalDefenderRESTTokenRevocation": {
+      "name": string;
+      "reload_required": boolean;
+      "revoked": boolean;
+    };
+    "PalDefenderRESTTokenRevokeRequest": {
+      "name": string;
     };
     "PalDefenderRESTVersion": {
       "Beta": boolean;
