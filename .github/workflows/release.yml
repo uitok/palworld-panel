@@ -109,6 +109,23 @@ jobs:
           $gcc = Join-Path $env:RUNNER_TEMP "msys64\mingw64\bin\gcc.exe"
           if (-not (Test-Path $gcc)) { throw "MinGW gcc not found: $gcc" }
           ./scripts/package.ps1 -Version $env:GITHUB_REF_NAME -Clean -MingwGcc $gcc
+      - name: Optionally sign Windows binaries
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_CODESIGN_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
+          WINDOWS_CODESIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_CODESIGN_TIMESTAMP_URL }}
+        run: |
+          $package = "dist/packages/palpanel_$($env:GITHUB_REF_NAME)_windows_amd64"
+          ./scripts/sign-windows-binaries.ps1 -PackageDir $package -Archive "$package.zip"
+      - name: Generate Windows SPDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: dist/packages/palpanel_${{ github.ref_name }}_windows_amd64
+          format: spdx-json
+          output-file: dist/packages/palpanel_${{ github.ref_name }}_windows_amd64.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
       - name: Verify Windows package and Launcher
         shell: pwsh
         run: |
@@ -123,7 +140,9 @@ jobs:
           name: release-windows
           if-no-files-found: error
           retention-days: 1
-          path: dist/packages/palpanel_${{ github.ref_name }}_windows_amd64.zip
+          path: |
+            dist/packages/palpanel_${{ github.ref_name }}_windows_amd64.zip
+            dist/packages/palpanel_${{ github.ref_name }}_windows_amd64.spdx.json
 
   publish:
     needs: [build-linux, build-windows]
@@ -151,6 +170,7 @@ jobs:
             "palpanel_${GITHUB_REF_NAME}_source.tar.gz" \
             "palpanel-sav-cli_${GITHUB_REF_NAME}_source.tar.gz" \
             "palpanel_${GITHUB_REF_NAME}_linux_amd64.spdx.json" \
+            "palpanel_${GITHUB_REF_NAME}_windows_amd64.spdx.json" \
             THIRD_PARTY_LICENSES.txt > SHA256SUMS
       - name: Prepare release notes
         env:
@@ -186,5 +206,6 @@ jobs:
             dist/release/palpanel_${{ github.ref_name }}_source.tar.gz
             dist/release/palpanel-sav-cli_${{ github.ref_name }}_source.tar.gz
             dist/release/palpanel_${{ github.ref_name }}_linux_amd64.spdx.json
+            dist/release/palpanel_${{ github.ref_name }}_windows_amd64.spdx.json
             dist/release/THIRD_PARTY_LICENSES.txt
             dist/release/SHA256SUMS
