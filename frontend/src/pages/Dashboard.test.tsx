@@ -14,12 +14,14 @@ const mocks = vi.hoisted(() => ({
     start: vi.fn(), stop: vi.fn(), forceStop: vi.fn(),
   },
   monitorApi: { history: vi.fn(), snapshot: vi.fn() },
+  setupApi: { getStartup: vi.fn() },
   tasksApi: { waitForJob: vi.fn() },
 }));
 
 vi.mock('../api/auth', () => ({ authApi: mocks.authApi }));
 vi.mock('../api/server', () => ({ serverApi: mocks.serverApi }));
 vi.mock('../api/monitor', () => ({ monitorApi: mocks.monitorApi }));
+vi.mock('../api/setup', () => ({ setupApi: mocks.setupApi }));
 vi.mock('../api/tasks', () => ({ tasksApi: mocks.tasksApi }));
 
 function TestLocaleControls() {
@@ -27,9 +29,18 @@ function TestLocaleControls() {
   return <button onClick={() => setLocale('en-US')}>Switch to English</button>;
 }
 
-describe('Dashboard world reset and stopped logs', () => {
+function renderDashboard() {
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <ServerStoreProvider><DialogProvider><Dashboard /></DialogProvider></ServerStoreProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.setupApi.getStartup.mockResolvedValue({ startup: { public_ip: '', port: 8211 }, args: [], issues: [] });
 	mocks.authApi.status.mockResolvedValue({ initialized: true, authenticated: true, user: { name: 'admin', role: 'admin', permissions: ['read', 'world:reset'] } });
     mocks.authApi.me.mockResolvedValue({ name: 'admin', role: 'admin', permissions: ['read', 'world:reset'] });
     mocks.serverApi.getStatus.mockResolvedValue({
@@ -49,8 +60,63 @@ describe('Dashboard world reset and stopped logs', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     window.localStorage.removeItem(localeStorageKey);
     document.documentElement.removeAttribute('lang');
+  });
+
+  it('prefers the configured public IPv6 address and port and copies through the Clipboard API', async () => {
+    window.localStorage.setItem(localeStorageKey, 'zh-CN');
+    mocks.setupApi.getStartup.mockResolvedValue({
+      startup: { public_ip: ' 2001:db8::1 ', public_port: 9321, port: 8421 },
+      server_name: 'Palworld Room',
+      server_password_configured: true,
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
+    renderDashboard();
+
+    expect(await screen.findByText('[2001:db8::1]:9321')).toBeInTheDocument();
+    expect(screen.getByText('公网配置地址')).toBeInTheDocument();
+    expect(screen.getByText('房间名称：Palworld Room')).toBeInTheDocument();
+    expect(screen.getByText('已设进服密码')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '复制地址' }));
+    expect(writeText).toHaveBeenCalledWith('[2001:db8::1]:9321');
+    expect(await screen.findByRole('button', { name: '已复制' })).toBeInTheDocument();
+  });
+
+  it('uses the browser hostname and status port and copies without the Clipboard API', async () => {
+    window.localStorage.setItem(localeStorageKey, 'zh-CN');
+    mocks.setupApi.getStartup.mockResolvedValue({
+      startup: { public_ip: '  ', public_port: 9321, port: 8421 },
+      server_password_configured: false,
+    });
+    const address = `${window.location.hostname}:8211`;
+    const copy = vi.fn(() => {
+      const textarea = document.activeElement;
+      expect(textarea).toBeInstanceOf(HTMLTextAreaElement);
+      expect(textarea).toHaveValue(address);
+      return true;
+    });
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: undefined } }));
+    const execCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    Object.defineProperty(document, 'execCommand', { value: copy, configurable: true });
+    try {
+      renderDashboard();
+
+      expect(await screen.findByText(address)).toBeInTheDocument();
+      expect(await screen.findByText('公开无密码')).toBeInTheDocument();
+      expect(screen.getByText('当前面板主机地址')).toBeInTheDocument();
+      const button = screen.getByRole('button', { name: '复制地址' });
+      button.focus();
+      fireEvent.click(button);
+      expect(copy).toHaveBeenCalledWith('copy');
+      expect(await screen.findByRole('button', { name: '已复制' })).toHaveFocus();
+      expect(document.querySelector('textarea')).toBeNull();
+    } finally {
+      if (execCommand) Object.defineProperty(document, 'execCommand', execCommand);
+      else Reflect.deleteProperty(document, 'execCommand');
+    }
   });
 
   it('updates dashboard chrome and missing metrics when the locale changes', async () => {
@@ -73,11 +139,7 @@ describe('Dashboard world reset and stopped logs', () => {
   });
 
   it('reads logs while stopped and requires the exact reset phrase', async () => {
-    render(
-      <QueryClientProvider client={createQueryClient()}>
-        <ServerStoreProvider><DialogProvider><Dashboard /></DialogProvider></ServerStoreProvider>
-      </QueryClientProvider>,
-    );
+    renderDashboard();
 
     expect(await screen.findByText('last persisted line')).toBeInTheDocument();
 	expect(screen.getAllByText('游戏事件').length).toBeGreaterThan(0);
