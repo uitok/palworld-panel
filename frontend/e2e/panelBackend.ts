@@ -139,6 +139,9 @@ export const installFakeBackend = async (
       case '/api/ai/translation/config':
         data = { enabled: false, base_url: '', model: '', api_key_configured: false };
         break;
+      case '/api/system/update/check':
+        data = { current_version: 'v1.4.0', latest_tag: 'v1.4.0', update_available: false, apply_available: false, rollback_available: false, busy: false, checks: [] };
+        break;
       case '/api/community-servers':
         data = {
           servers: [{ id: 'cn-e2e', name: communityServerName, address: '203.0.113.8', port: 8211, connect: '203.0.113.8:8211', players: 18, max_players: 32, password: false, country: 'CN', version: '1.0', status: 'online' }],

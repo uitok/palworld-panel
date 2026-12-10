@@ -8,6 +8,8 @@ import { fitMapView, fitMapZoom, MAP_CENTER } from './mapView';
 
 const PAN_BOUNDS = latLngBounds(MAP_BOUNDS).pad(0.75);
 const gridStyle = {
+  position: 'absolute' as const,
+  inset: 0,
   backgroundColor: '#152638',
   backgroundImage: 'linear-gradient(to right, #e2e8f018 1px, transparent 1px), linear-gradient(to bottom, #e2e8f018 1px, transparent 1px)',
   backgroundSize: '32px 32px',
@@ -37,13 +39,14 @@ function ViewportSetup({ doubleClickZoom, label, maxScale }: {
   }, [doubleClickZoom, map]);
 
   useLayoutEffect(() => {
+    map.invalidateSize({ pan: false });
     let fittedZoom = fitMapZoom(map);
     const setZoomLimits = () => {
       map.setMinZoom(fittedZoom - 1);
       map.setMaxZoom(fittedZoom + Math.log2(maxScale));
     };
-    setZoomLimits();
     fitMapView(map);
+    setZoomLimits();
 
     if (typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => {

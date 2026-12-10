@@ -278,7 +278,7 @@ export function LiveMap() {
         </div>
 
         <div className="grid min-h-[620px] xl:grid-cols-[minmax(0,1fr)_310px]">
-          <div ref={mapHost} className="relative isolate min-h-[520px] overflow-hidden border-b border-slate-200 bg-slate-900 xl:border-b-0 xl:border-r">
+          <div ref={mapHost} className="relative isolate grid min-h-[520px] overflow-hidden border-b border-slate-200 bg-slate-900 xl:border-b-0 xl:border-r">
             <Suspense fallback={<div className="grid h-full min-h-[520px] place-items-center text-sm text-white">地图加载中…</div>}>
               <MapLayers {...layerData} />
             </Suspense>

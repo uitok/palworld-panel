@@ -104,6 +104,7 @@ test('zooms, pans, and resets a live map with 1200 dense entities', async ({ pag
     return Math.hypot(afterZoom[0] - beforeZoom[0], afterZoom[1] - beforeZoom[1]);
   }).toBeLessThan(16);
   const pane = viewport.locator('.leaflet-map-pane');
+  await expect(pane).not.toHaveClass(/leaflet-zoom-anim/);
   const transform = () => pane.evaluate((node) => getComputedStyle(node).transform);
   const zoomed = await transform();
   await page.mouse.move(pointerX, pointerY);

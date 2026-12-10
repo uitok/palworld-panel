@@ -92,7 +92,7 @@ export const SystemUpdatePanel = () => {
   useEffect(() => {
     const controller = new AbortController();
     void systemUpdateApi.localStatus(controller.signal).then((local) => {
-      if (controller.signal.aborted || !local) return;
+      if (controller.signal.aborted || !local || typeof local.current_version !== 'string') return;
       setRelease((current) => current ?? local);
       setVersion(local.current_version);
     }).catch(() => {
@@ -217,7 +217,7 @@ export const SystemUpdatePanel = () => {
           <div>
             <h3 className="text-xs font-bold text-slate-700">{copy.preflight}</h3>
             <ul className="mt-2 space-y-1 text-xs">
-              {release.checks.map((item) => (
+              {(release.checks ?? []).map((item) => (
                 <li key={item.id} className="flex flex-wrap justify-between gap-2">
                   <span>{copy.checks[item.id] ?? item.id}</span>
                   <span className={item.ok ? 'text-emerald-700' : 'text-amber-700'}>{item.ok ? copy.yes : copy.no}</span>

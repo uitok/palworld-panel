@@ -4,6 +4,7 @@ const envelope = (data: unknown) => ({ ok: true, data });
 
 const installBreedSession = async (page: Page) => {
   await page.addInitScript(() => {
+    localStorage.setItem('palpanel.locale', 'zh-CN');
     sessionStorage.setItem('palpanel:portal:breeding:principal', JSON.stringify({
       subject: 'qq:10001', qq_id: '10001', player_uid: 'uid-1', nickname: '测试玩家', balance: 19,
     }));
