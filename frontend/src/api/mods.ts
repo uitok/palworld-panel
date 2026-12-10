@@ -9,15 +9,19 @@ import type {
   LocalModFinding,
   LocalScanResult,
   ModItem,
-  SteamWorkshopAuthStatus,
   WorkshopItem,
   WorkshopSearchResponse,
   WorkshopStatus,
 } from '../types';
+import type { components } from './generated/contracts';
 import { createFallbackJob, mapJob } from './tasks';
 import { AI_OPERATION_TIMEOUT_MS } from './requestTimeouts';
 
 const STEAM_AUTH_OPERATION_TIMEOUT_MS = 180_000;
+const STEAM_QR_OPERATION_TIMEOUT_MS = 15_000;
+
+export type SteamWorkshopAuthStatus = components['schemas']['SteamWorkshopAuthStatus'];
+export type SteamWorkshopQRStatus = components['schemas']['SteamWorkshopQRStatus'];
 
 const stringArray = (raw: unknown): string[] => {
   if (!Array.isArray(raw)) return [];
@@ -250,6 +254,8 @@ export const mapSteamWorkshopAuthStatus = (raw: unknown): SteamWorkshopAuthStatu
     password_configured: Boolean(data.password_configured),
     steam_guard_required: Boolean(data.steam_guard_required),
     message: data.message ? String(data.message) : undefined,
+    auth_method: data.auth_method === 'qr' || data.auth_method === 'password' ? data.auth_method : undefined,
+    qr_supported: typeof data.qr_supported === 'boolean' ? data.qr_supported : undefined,
   };
 };
 
@@ -262,6 +268,27 @@ const emptySteamWorkshopAuthStatus: SteamWorkshopAuthStatus = {
   verification_required: false,
   password_configured: false,
   steam_guard_required: false,
+};
+
+const qrStates = ['idle', 'starting', 'pending_scan', 'authorized', 'expired', 'failed'] as const;
+const emptySteamWorkshopQRStatus: SteamWorkshopQRStatus = { state: 'idle' };
+
+export const mapSteamWorkshopQRStatus = (raw: unknown): SteamWorkshopQRStatus => {
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const state = enumValue(data.state, qrStates, 'idle');
+  const text = (value: unknown) => typeof value === 'string' ? value : undefined;
+  const challenge = text(data.challenge_url);
+  return {
+    state,
+    session_id: text(data.session_id),
+    challenge_url: state === 'pending_scan' && challenge && /^https:\/\/s\.team\/q\/[A-Za-z0-9/_-]{1,89}$/.test(challenge)
+      ? challenge
+      : undefined,
+    expires_at: text(data.expires_at),
+    account_name: text(data.account_name),
+    message: text(data.message),
+    error: text(data.error),
+  };
 };
 
 export const modsApi = {
@@ -390,6 +417,27 @@ export const modsApi = {
       () => apiClient.delete('/mods/workshop/auth/credentials', { timeout: STEAM_AUTH_OPERATION_TIMEOUT_MS }),
       emptySteamWorkshopAuthStatus,
       { map: mapSteamWorkshopAuthStatus, quiet: true, fallbackOnError: false },
+    ),
+
+  startWorkshopQR: () =>
+    handleRequest<unknown, SteamWorkshopQRStatus>(
+      () => apiClient.post('/mods/workshop/auth/qr/start', undefined, { timeout: STEAM_QR_OPERATION_TIMEOUT_MS }),
+      emptySteamWorkshopQRStatus,
+      { map: mapSteamWorkshopQRStatus, quiet: true, fallbackOnError: false },
+    ),
+
+  workshopQRStatus: () =>
+    handleRequest<unknown, SteamWorkshopQRStatus>(
+      () => apiClient.get('/mods/workshop/auth/qr/status', { timeout: STEAM_QR_OPERATION_TIMEOUT_MS }),
+      emptySteamWorkshopQRStatus,
+      { map: mapSteamWorkshopQRStatus, quiet: true, fallbackOnError: false },
+    ),
+
+  cancelWorkshopQR: () =>
+    handleRequest<unknown, SteamWorkshopQRStatus>(
+      () => apiClient.delete('/mods/workshop/auth/qr', { timeout: STEAM_QR_OPERATION_TIMEOUT_MS }),
+      emptySteamWorkshopQRStatus,
+      { map: mapSteamWorkshopQRStatus, quiet: true, fallbackOnError: false },
     ),
 
   searchWorkshop: (params: { q?: string; sort?: string; cursor?: string; page_size?: number; tags?: string[] }) =>

@@ -1259,12 +1259,14 @@ export interface components {
     };
     "SteamWorkshopAuthStatus": {
       "account_name"?: string;
+      "auth_method"?: "password" | "qr";
       "credentials_secure": boolean;
       "last_verified_at"?: string;
       "logged_in": boolean;
       "login_in_progress": boolean;
       "message"?: string;
       "password_configured": boolean;
+      "qr_supported"?: boolean;
       "steam_guard_required": boolean;
       "steamcmd_installed": boolean;
       "supported": boolean;
@@ -1272,6 +1274,19 @@ export interface components {
     };
     "SteamWorkshopAuthStatusEnvelope": {
       "data": components["schemas"]["SteamWorkshopAuthStatus"];
+      "ok": true;
+    };
+    "SteamWorkshopQRStatus": {
+      "account_name"?: string;
+      "challenge_url"?: string;
+      "error"?: string;
+      "expires_at"?: string;
+      "message"?: string;
+      "session_id"?: string;
+      "state": "idle" | "starting" | "pending_scan" | "authorized" | "expired" | "failed";
+    };
+    "SteamWorkshopQRStatusEnvelope": {
+      "data": components["schemas"]["SteamWorkshopQRStatus"];
       "ok": true;
     };
     "SuccessEnvelope": {

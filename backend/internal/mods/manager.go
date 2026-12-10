@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"palpanel/internal/appconfig"
@@ -26,6 +27,8 @@ type Manager struct {
 	runner    workshopDockerRunner
 	native    nativeWorkshopDownloader
 	steamAuth workshopAuthenticator
+	depot     workshopDepotDownloader
+	authWrite *sync.Mutex
 	workshop  *WorkshopService
 	jobs      *jobs.Executor
 	imports   *importRegistry
@@ -50,6 +53,7 @@ func NewManager(cfg appconfig.Config, store *db.Store, runner workshopDockerRunn
 	}
 	return Manager{
 		cfg: cfg, store: store, runner: runner, native: nativeClient, steamAuth: nativeClient,
+		depot: steamcmd.NewDepotDownloader(cfg), authWrite: &sync.Mutex{},
 		workshop: NewWorkshopService(cfg), jobs: executor, imports: newImportRegistry(cfg), local: &localActionState{},
 	}
 }

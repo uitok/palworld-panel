@@ -14,7 +14,9 @@ var (
 	ErrInvalidCredentials              = errors.New("invalid Steam credentials")
 	ErrSteamGuardRequired              = errors.New("Steam Guard verification code is required")
 	ErrSteamMobileConfirmationRequired = errors.New("Steam Mobile login confirmation is required")
-	steamAccountNameRegex              = regexp.MustCompile(`^[A-Za-z0-9_]{3,64}$`)
+	ErrSteamRateLimited                = errors.New("Steam rate limit exceeded. Wait before trying again.")
+	ErrSteamOwnershipRequired          = errors.New("This Steam account must own Palworld to download its Workshop items.")
+	steamAccountNameRegex              = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{1,62}[A-Za-z0-9_]$`)
 	steamANSISequenceRegex             = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 )
 
@@ -32,6 +34,8 @@ type LoginStatus struct {
 	PasswordConfigured   bool   `json:"password_configured"`
 	SteamGuardRequired   bool   `json:"steam_guard_required"`
 	Message              string `json:"message,omitempty"`
+	AuthMethod           string `json:"auth_method,omitempty"`
+	QRSupported          bool   `json:"qr_supported"`
 }
 
 // LoginRequest contains credentials submitted for one explicit SteamCMD
@@ -48,12 +52,11 @@ type loginState struct {
 }
 
 func ValidateAccountName(accountName string) error {
-	accountName = strings.TrimSpace(accountName)
 	if accountName == "" {
 		return fmt.Errorf("%w: account name is required", ErrInvalidAccountName)
 	}
 	if !steamAccountNameRegex.MatchString(accountName) {
-		return fmt.Errorf("%w: account name must contain 3-64 ASCII letters, digits, or underscores", ErrInvalidAccountName)
+		return fmt.Errorf("%w: use 3-64 ASCII letters, digits, underscores, periods, hyphens, or @, with a letter, digit, or underscore at each end", ErrInvalidAccountName)
 	}
 	return nil
 }

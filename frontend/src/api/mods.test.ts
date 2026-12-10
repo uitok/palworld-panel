@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AxiosResponse } from 'axios';
 import { apiClient } from './client';
-import { mapLocalScanResult, mapSteamWorkshopAuthStatus, mapWorkshopItem, mapWorkshopStatus, modsApi } from './mods';
+import { mapLocalScanResult, mapSteamWorkshopAuthStatus, mapSteamWorkshopQRStatus, mapWorkshopItem, mapWorkshopStatus, modsApi } from './mods';
 import { AI_OPERATION_TIMEOUT_MS } from './requestTimeouts';
 
 describe('mods api mapping', () => {
@@ -149,6 +149,8 @@ describe('mods api mapping', () => {
       account_name: 'steam_account',
       last_verified_at: '2026-07-15T12:00:00Z',
       message: 'verified',
+      auth_method: 'password',
+      qr_supported: true,
       password: 'must-not-be-read',
       guard_code: 'must-not-be-read',
     });
@@ -165,9 +167,34 @@ describe('mods api mapping', () => {
       account_name: 'steam_account',
       last_verified_at: '2026-07-15T12:00:00Z',
       message: 'verified',
+      auth_method: 'password',
+      qr_supported: true,
     });
     expect(status).not.toHaveProperty('password');
     expect(status).not.toHaveProperty('guard_code');
+  });
+
+  it('starts, polls, and cancels QR sign-in and maps only the expected fields', async () => {
+    const challenge = 'https://s.team/q/1/fixture';
+    const start = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      status: 200,
+      data: { ok: true, data: { state: 'pending_scan', session_id: 'steamqr_fixture', challenge_url: challenge, token: 'hidden' } },
+    });
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({
+      status: 200,
+      data: { ok: true, data: { state: 'authorized', challenge_url: challenge, account_name: 'fixture_user' } },
+    });
+    const remove = vi.spyOn(apiClient, 'delete').mockResolvedValue({ status: 200, data: { ok: true, data: { state: 'idle' } } });
+
+    const pending = await modsApi.startWorkshopQR();
+    expect(pending).toMatchObject({ state: 'pending_scan', challenge_url: challenge });
+    expect(pending).not.toHaveProperty('token');
+    expect(await modsApi.workshopQRStatus()).toMatchObject({ state: 'authorized', account_name: 'fixture_user', challenge_url: undefined });
+    expect((await modsApi.cancelWorkshopQR()).state).toBe('idle');
+    expect(start).toHaveBeenCalledWith('/mods/workshop/auth/qr/start', undefined, { timeout: 15_000 });
+    expect(get).toHaveBeenCalledWith('/mods/workshop/auth/qr/status', { timeout: 15_000 });
+    expect(remove).toHaveBeenCalledWith('/mods/workshop/auth/qr', { timeout: 15_000 });
+    expect(mapSteamWorkshopQRStatus({ state: 'pending_scan', challenge_url: 'https://s.team.example/q/1/abc' }).challenge_url).toBeUndefined();
   });
 
   it('submits explicit Steam credentials without returning secrets in status', async () => {

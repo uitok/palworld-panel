@@ -67,6 +67,7 @@ func (c *Client) CredentialStatus(accountName string) (LoginStatus, error) {
 		return status, err
 	}
 	if configured {
+		status.AuthMethod = "password"
 		status.AccountName = credentials.AccountName
 		status.PasswordConfigured = credentials.Password != ""
 		status.CredentialsSecure = credentials.Version == steamCredentialVersion
@@ -101,7 +102,6 @@ func (c *Client) CredentialStatus(accountName string) (LoginStatus, error) {
 func (c *Client) Authenticate(ctx context.Context, request LoginRequest) (LoginStatus, error) {
 	c.credentialMu.Lock()
 	defer c.credentialMu.Unlock()
-	request.AccountName = strings.TrimSpace(request.AccountName)
 	request.SteamGuardCode = strings.TrimSpace(request.SteamGuardCode)
 	if c.goos != "windows" && c.loginRunner == nil {
 		status, _ := c.CredentialStatus(request.AccountName)
@@ -415,6 +415,9 @@ func steamScriptArg(value string) string {
 
 func explicitLoginFailure(output []byte) error {
 	lower := normalizedSteamOutput(output)
+	if err := steamServiceFailure(lower); err != nil {
+		return err
+	}
 	if strings.Contains(lower, "logged in ok") || strings.Contains(lower, "waiting for user info...ok") {
 		return nil
 	}
@@ -458,6 +461,24 @@ func explicitLoginFailure(output []byte) error {
 		}
 	}
 	return nil
+}
+
+func steamServiceFailure(lower string) error {
+	switch {
+	case strings.Contains(lower, "rate limit exceeded"),
+		strings.Contains(lower, "ratelimitexceeded"),
+		strings.Contains(lower, "login failure: rate limit"),
+		strings.Contains(lower, "accountloginratelimitexceeded"):
+		return ErrSteamRateLimited
+	case strings.Contains(lower, "no subscription"),
+		strings.Contains(lower, "no license"),
+		strings.Contains(lower, "does not own"),
+		strings.Contains(lower, "doesn't own"),
+		strings.Contains(lower, "not available from this account"):
+		return ErrSteamOwnershipRequired
+	default:
+		return nil
+	}
 }
 
 func cachedLoginFailure(output []byte) error {

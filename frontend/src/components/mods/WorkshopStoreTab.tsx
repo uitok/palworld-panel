@@ -50,10 +50,10 @@ export function WorkshopStoreTab({ active, canAuthenticateSteam, canTranslate, s
                 <p className="mt-1 text-[11px] font-semibold leading-5 text-slate-600">{localizeSteamAuthMessage(workshopAuthError || workshopAuth?.message, t)}</p>
               )}
             </div>
-            {canAuthenticateSteam && workshopAuth?.supported !== false && (
+            {canAuthenticateSteam && (workshopAuth?.supported !== false || workshopAuth?.qr_supported) && (
               <button type="button" onClick={() => setWorkshopLoginOpen(true)} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
                 <LogIn size={14} />
-                {workshopAuth?.password_configured ? t('modsComponents.manageSteamCredentials') : t('modsComponents.configureSteamLogin')}
+                {workshopAuth?.logged_in || workshopAuth?.password_configured ? t('modsComponents.manageSteamCredentials') : t('modsComponents.configureSteamLogin')}
               </button>
             )}
           </div>

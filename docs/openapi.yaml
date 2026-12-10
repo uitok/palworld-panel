@@ -680,7 +680,7 @@ paths:
       x-palpanel-permission: read
       responses:
         '200':
-          description: SteamCMD Workshop authentication status. Secret credential contents are never returned.
+          description: Workshop authentication status for SteamCMD or DepotDownloader. Secret credential contents are never returned.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SteamWorkshopAuthStatusEnvelope'}
@@ -707,6 +707,7 @@ paths:
         '401': *error
         '403': *error
         '409': *error
+        '429': *error
         '502': *error
         '504': *error
   /mods/workshop/auth/verify:
@@ -728,6 +729,7 @@ paths:
         '401': *error
         '403': *error
         '409': *error
+        '429': *error
         '502': *error
         '504': *error
   /mods/workshop/auth/credentials:
@@ -737,13 +739,56 @@ paths:
       x-palpanel-permission: 'security:write'
       responses:
         '200':
-          description: Saved Steam Workshop credentials were removed from the current host.
+          description: Saved SteamCMD credentials and the DepotDownloader QR authorization were removed from the current host.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SteamWorkshopAuthStatusEnvelope'}
         '401': *error
         '403': *error
         '502': *error
+  /mods/workshop/auth/qr/start:
+    post:
+      operationId: startWorkshopQRAuthentication
+      tags: [content]
+      x-palpanel-permission: 'security:write'
+      responses:
+        '200':
+          description: Current QR attempt. Poll status while DepotDownloader prepares or waits for a scan.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SteamWorkshopQRStatusEnvelope'}
+        '401': *error
+        '403': *error
+        '408': *error
+        '409': *error
+        '502': *error
+        '504': *error
+  /mods/workshop/auth/qr/status:
+    get:
+      operationId: getWorkshopQRAuthenticationStatus
+      tags: [content]
+      x-palpanel-permission: 'security:write'
+      responses:
+        '200':
+          description: Current QR attempt, including the latest challenge URL if a scan is pending.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SteamWorkshopQRStatusEnvelope'}
+        '401': *error
+        '403': *error
+  /mods/workshop/auth/qr:
+    delete:
+      operationId: cancelWorkshopQRAuthentication
+      tags: [content]
+      x-palpanel-permission: 'security:write'
+      responses:
+        '200':
+          description: QR attempt stopped. Previously saved Workshop credentials are retained.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SteamWorkshopQRStatusEnvelope'}
+        '401': *error
+        '403': *error
   /mods/workshop/search:
     get: {operationId: searchWorkshop, tags: [content], x-palpanel-permission: read, responses: *readResponses}
   /mods/workshop/{id}:
@@ -2115,7 +2160,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        account_name: {type: string, minLength: 3, maxLength: 64, pattern: '^[A-Za-z0-9_]{3,64}$'}
+        account_name: {type: string, minLength: 3, maxLength: 64, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.@-]{1,62}[A-Za-z0-9_]$'}
         password: {type: string, format: password, minLength: 1, maxLength: 512, writeOnly: true}
         steam_guard_code: {type: string, minLength: 1, maxLength: 64, writeOnly: true}
     SteamWorkshopAuthStatus:
@@ -2133,6 +2178,19 @@ components:
         password_configured: {type: boolean}
         steam_guard_required: {type: boolean}
         message: {type: string}
+        auth_method: {type: string, enum: [password, qr]}
+        qr_supported: {type: boolean}
+    SteamWorkshopQRStatus:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, enum: [idle, starting, pending_scan, authorized, expired, failed]}
+        session_id: {type: string}
+        challenge_url: {type: string, format: uri}
+        expires_at: {type: string, format: date-time}
+        account_name: {type: string}
+        message: {type: string}
+        error: {type: string, description: Stable error code for a failed attempt.}
     DevelopmentKeyInput:
       type: object
       required: [name]
@@ -3351,6 +3409,12 @@ components:
       properties:
         ok: {type: boolean, const: true}
         data: {$ref: '#/components/schemas/SteamWorkshopAuthStatus'}
+    SteamWorkshopQRStatusEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {$ref: '#/components/schemas/SteamWorkshopQRStatus'}
     SessionEnvelope:
       type: object
       required: [ok, data]

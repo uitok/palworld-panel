@@ -83,39 +83,56 @@ func TestWorkshopAuthInvalidAccountHasStableErrorCode(t *testing.T) {
 	}
 }
 
-func TestSteamAuthPostsRejectRemoteClientsEvenWithSpoofedForwardedIP(t *testing.T) {
+func TestWorkshopAuthRemoteAdminWritesRequireSameOrigin(t *testing.T) {
+	server, cleanup := newWorkshopAuthTestServer(t)
+	defer cleanup()
 	gin.SetMode(gin.TestMode)
-	for _, handler := range []gin.HandlerFunc{(&Server{}).startWorkshopAuth, (&Server{}).verifyWorkshopAuth} {
-		router := gin.New()
-		router.POST("/auth", handler)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(principalKey, Principal{Name: "admin", Role: RoleAdmin})
+	})
+	server.registerContentRoutes(router.Group("/api"))
+	for _, tc := range []struct {
+		method, path, body, origin, code string
+		status                           int
+	}{
+		{http.MethodPost, "/start", "{}", "http://panel.example:8210", "invalid_steam_account", http.StatusBadRequest},
+		{http.MethodPost, "/start", "{}", "http://elsewhere.example", "cross_site_request_rejected", http.StatusForbidden},
+		{http.MethodPost, "/qr/start", "", "http://elsewhere.example", "cross_site_request_rejected", http.StatusForbidden},
+		{http.MethodDelete, "/credentials", "", "http://panel.example:8210", "", http.StatusOK},
+		{http.MethodDelete, "/qr", "", "http://panel.example:8210", "idle", http.StatusOK},
+		{http.MethodGet, "/qr/status", "", "", "idle", http.StatusOK},
+	} {
 		recorder := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/auth", strings.NewReader(`{"account_name":"fixture_user"}`))
+		request := httptest.NewRequest(tc.method, "http://panel.example:8210/api/mods/workshop/auth"+tc.path, strings.NewReader(tc.body))
 		request.RemoteAddr = "203.0.113.42:51234"
-		request.Header.Set("X-Forwarded-For", "127.0.0.1")
-		request.Header.Set("X-Real-IP", "::1")
+		request.Header.Set("Origin", tc.origin)
 		request.Header.Set("Content-Type", "application/json")
 		router.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), `"code":"steam_login_local_only"`) {
-			t.Fatalf("response = %d: %s", recorder.Code, recorder.Body.String())
+		if recorder.Code != tc.status || !strings.Contains(recorder.Body.String(), tc.code) {
+			t.Errorf("%s %s (%s) = %d: %s", tc.method, tc.path, tc.origin, recorder.Code, recorder.Body.String())
 		}
 	}
 }
 
-func TestSteamAuthPostsRequireAdminOnlyPermission(t *testing.T) {
+func TestWorkshopAuthQRAndPasswordRoutesRequireAdminPermission(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, role := range []Role{RoleViewer, RoleOperator} {
 		router := gin.New()
 		router.Use(func(c *gin.Context) {
 			c.Set(principalKey, Principal{Name: string(role), Role: role})
 		})
-		router.POST("/auth", Require(PermSecurityWrite), (&Server{}).startWorkshopAuth)
-		recorder := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/auth", strings.NewReader(`{"account_name":"fixture_user"}`))
-		request.RemoteAddr = "127.0.0.1:41234"
-		request.Header.Set("Content-Type", "application/json")
-		router.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), `"code":"permission_denied"`) {
-			t.Fatalf("role %s response = %d: %s", role, recorder.Code, recorder.Body.String())
+		(&Server{}).registerContentRoutes(router.Group("/api"))
+		for _, route := range []struct{ method, path string }{
+			{http.MethodPost, "/start"}, {http.MethodPost, "/verify"}, {http.MethodDelete, "/credentials"},
+			{http.MethodPost, "/qr/start"}, {http.MethodGet, "/qr/status"}, {http.MethodDelete, "/qr"},
+		} {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(route.method, "/api/mods/workshop/auth"+route.path, nil)
+			router.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), `"code":"permission_denied"`) {
+				t.Fatalf("role %s, %s %s response = %d: %s", role, route.method, route.path, recorder.Code, recorder.Body.String())
+			}
 		}
 	}
 }
@@ -143,6 +160,8 @@ func TestSteamAuthCredentialErrorsHaveStableCodes(t *testing.T) {
 		{err: steamcmd.ErrSteamGuardRequired, status: http.StatusConflict, code: "steam_guard_required"},
 		{err: steamcmd.ErrSteamMobileConfirmationRequired, status: http.StatusConflict, code: "steam_mobile_confirmation_required"},
 		{err: steamcmd.ErrInvalidCredentials, status: http.StatusUnauthorized, code: "invalid_steam_credentials"},
+		{err: steamcmd.ErrSteamRateLimited, status: http.StatusTooManyRequests, code: "steam_rate_limited"},
+		{err: steamcmd.ErrSteamOwnershipRequired, status: http.StatusForbidden, code: "steam_ownership_required"},
 	} {
 		recorder := httptest.NewRecorder()
 		context, _ := gin.CreateTestContext(recorder)
