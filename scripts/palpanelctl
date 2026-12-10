@@ -1056,6 +1056,400 @@ uninstall_system() {
   fi
 }
 
+# BEGIN SHARED DOCKER DAEMON
+# This block is also embedded in the backend's portable scripts.
+lock_docker_setup() {
+  exec 9>/run/palpanel-docker-setup.lock
+  if ! flock -n 9; then
+    echo 'Another Docker setup is in progress, or flock is unavailable.' >&2
+    return 1
+  fi
+}
+
+merge_docker_registry_mirrors() (
+  local config="$1" mirrors="$2"
+  local tmp backup directory py='' content=''
+  [[ "$mirrors" != '[]' ]] || exit 0
+  [[ ! -L "$config" && ( ! -e "$config" || -f "$config" ) ]] || {
+    echo "Docker config must be a regular file: $config" >&2
+    exit 1
+  }
+  directory="$(dirname -- "$config")"
+  [[ -d "$directory" ]] || install -d -m 0755 -- "$directory"
+  tmp="$(mktemp "$config.tmp.XXXXXXXX")"
+  trap 'rm -f -- "$tmp"' EXIT
+  if [[ -f "$config" ]]; then
+    content="$(tr -d '[:space:]' <"$config")"
+  fi
+  if [[ ! -e "$config" || "$content" == '{}' ]]; then
+    printf '{\n  "registry-mirrors": %s\n}\n' "$mirrors" >"$tmp"
+  elif command -v python3 >/dev/null || command -v python >/dev/null; then
+    py="$(command -v python3 || command -v python)"
+    "$py" - "$config" "$mirrors" >"$tmp" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], 'rb') as config:
+    data = json.load(config)
+if not isinstance(data, dict):
+    sys.exit('Docker daemon config must be a JSON object')
+existing = data.get('registry-mirrors', [])
+if not isinstance(existing, list):
+    sys.exit('Docker registry-mirrors must be an array')
+merged = []
+for mirror in json.loads(sys.argv[2]) + existing:
+    mirror = mirror.strip().rstrip('/')
+    if mirror and mirror not in merged:
+        merged.append(mirror)
+data['registry-mirrors'] = merged
+print(json.dumps(data, indent=2, allow_nan=False))
+PY
+  elif command -v jq >/dev/null; then
+    jq -es --argjson mirrors "$mirrors" '
+      if length != 1 or (.[0] | type) != "object" then
+        error("Docker daemon config must be a JSON object")
+      else .[0] end |
+      (if has("registry-mirrors") then .["registry-mirrors"] else [] end) as $existing |
+      if ($existing | type) != "array" then error("Docker registry-mirrors must be an array")
+      else .["registry-mirrors"] = (reduce (($mirrors + $existing)[] |
+        gsub("^\\s+|\\s+$"; "") | sub("/+$"; "")) as $url
+        ([]; if $url == "" or index($url) != null then . else . + [$url] end)) end
+    ' "$config" >"$tmp"
+  else
+    echo 'Install python3, python, or jq to safely merge the existing Docker daemon config.' >&2
+    exit 1
+  fi
+  if [[ -f "$config" ]]; then
+    if cmp -s -- "$config" "$tmp"; then exit 0; fi
+    backup="$(mktemp "$config.bak.XXXXXXXX")"
+    cp -p -- "$config" "$backup"
+    chown --reference="$config" -- "$tmp"
+    chmod --reference="$config" -- "$tmp"
+  else
+    chmod 0644 -- "$tmp"
+  fi
+  mv -fT -- "$tmp" "$config"
+)
+
+restart_docker() {
+  if command -v systemctl >/dev/null && [[ -d /run/systemd/system ]]; then
+    systemctl restart docker
+  elif command -v service >/dev/null; then
+    service docker restart
+  else
+    echo 'No supported service manager found for Docker' >&2
+    return 1
+  fi
+}
+# END SHARED DOCKER DAEMON
+
+# BEGIN SHARED DOCKER SETUP
+# This block is also embedded in the backend's portable installer.
+install_docker_packages() {
+  local pm="$1" repo_file=/etc/yum.repos.d/docker-ce.repo
+  if [[ "$pm" == apt ]]; then
+    if [[ ! "$DOCKER_CODENAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+      echo 'A compatible UBUNTU_CODENAME or VERSION_CODENAME is required for Docker apt packages.' >&2
+      return 1
+    fi
+    apt-get update
+    apt-get install -y ca-certificates curl gnupg
+    install -d -m 0755 /etc/apt/keyrings
+    curl -fsSL "$DOCKER_REPO_URL/gpg" -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] %s %s stable\n' \
+      "$(dpkg --print-architecture)" "$DOCKER_REPO_URL" "$DOCKER_CODENAME" > /etc/apt/sources.list.d/docker.list
+    apt-get update
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    return
+  fi
+  local REPO_URL="$DOCKER_REPO_URL/docker-ce.repo"
+  if [[ "$pm" == dnf ]]; then
+    dnf -y install ca-certificates curl dnf-plugins-core
+    if ! dnf config-manager --add-repo "$REPO_URL"; then
+      dnf config-manager addrepo --overwrite --from-repofile="$REPO_URL"
+    fi
+  else
+    yum -y install ca-certificates curl yum-utils
+    yum-config-manager --add-repo "$REPO_URL"
+  fi
+  if [[ "$SOURCE_URL" != https://download.docker.com ]]; then
+    sed -i "s|https://download.docker.com|${SOURCE_URL%/}|g" "$repo_file"
+  fi
+  if [[ -n "$DOCKER_RPM_RELEASE" ]]; then
+    # Match the literal RPM variable in both forms.
+    # shellcheck disable=SC2016
+    sed -i 's@\${releasever}\|\$releasever@'"$DOCKER_RPM_RELEASE"'@g' "$repo_file"
+  fi
+  "$pm" -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+palpanel_uses_systemd() {
+  command -v systemctl >/dev/null && {
+    systemctl is-active --quiet palpanel.service ||
+      systemctl list-unit-files --no-legend palpanel.service 2>/dev/null |
+        awk '$1 == "palpanel.service" { found = 1 } END { exit !found }'
+  }
+}
+
+systemd_palpanel_user() {
+  if palpanel_uses_systemd; then
+    systemctl show --property=User --value palpanel.service
+  fi
+}
+
+finish_docker_setup() {
+  local target_user="$1" data_dir="$2" server_dir="$3"
+  local path target_group access acl
+  if [[ "$MIRRORS_JSON" != '[]' ]]; then
+    printf 'Configuring Docker registry mirrors: %s\n' "$MIRRORS_JSON"
+    merge_docker_registry_mirrors "${DOCKER_DAEMON_CONFIG:-/etc/docker/daemon.json}" "$MIRRORS_JSON"
+  fi
+  if command -v systemctl >/dev/null && [[ -d /run/systemd/system ]]; then
+    systemctl enable --now docker
+    if [[ "$MIRRORS_JSON" != '[]' ]]; then restart_docker; fi
+  else
+    restart_docker
+  fi
+  docker info >/dev/null
+
+  if [[ -n "$target_user" && "$target_user" != root ]]; then
+    groupadd -f docker
+    usermod -aG docker "$target_user"
+    printf 'Docker group access granted to %s (root-equivalent).\n' "$target_user"
+    target_group="$(id -gn "$target_user")"
+    for path in "$data_dir" "$server_dir"; do
+      [[ -n "$path" ]] || continue
+      [[ "$path" == /* && "$path" != / && ! -L "$path" ]] || {
+        echo "Invalid PalPanel directory: $path" >&2
+        return 1
+      }
+      if [[ ! -e "$path" ]]; then
+        install -d -m 0750 -o "$target_user" -g "$target_group" -- "$path"
+      fi
+      [[ -d "$path" ]] || { echo "Invalid PalPanel directory: $path" >&2; return 1; }
+      # Preserve bind-mount ownership whenever the service account already has access.
+      if [[ "$path" == "$server_dir" ]]; then
+        chmod g+rwx -- "$path"
+        access=-w
+        acl=rwx
+      else
+        chmod g+x -- "$path"
+        access=-x
+        acl=--x
+      fi
+      if ! runuser -u "$target_user" -- test "$access" "$path"; then
+        if ! command -v setfacl >/dev/null || ! setfacl -m "u:$target_user:$acl" -- "$path"; then
+          chgrp -- "$target_group" "$path"
+        fi
+        runuser -u "$target_user" -- test "$access" "$path" || {
+          echo "PalPanel user $target_user cannot access $path. Check ownership and parent directory permissions." >&2
+          return 1
+        }
+      fi
+    done
+  fi
+}
+
+restart_palpanel_after_docker_setup() {
+  if palpanel_uses_systemd; then
+    systemctl restart palpanel.service
+  fi
+}
+# END SHARED DOCKER SETUP
+
+docker_setup_detect_distribution() {
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  case "${ID:-}" in
+    debian|ubuntu|centos|rhel|fedora) DOCKER_REPO_DISTRO="$ID" ;;
+    linuxmint)
+      case " ${ID_LIKE:-} " in
+        *' ubuntu '*) DOCKER_REPO_DISTRO=ubuntu ;;
+        *' debian '*) DOCKER_REPO_DISTRO=debian ;;
+        *) DOCKER_REPO_DISTRO=ubuntu ;;
+      esac
+      ;;
+    pop|zorin|kylin) DOCKER_REPO_DISTRO=ubuntu ;;
+    kali|uos) DOCKER_REPO_DISTRO=debian ;;
+    rocky|almalinux|alma|alinux|tencentos|anolis|openeuler|opencloudos|amzn|ol)
+      DOCKER_REPO_DISTRO=centos ;;
+    *)
+      case " ${ID_LIKE:-} " in
+        *' ubuntu '*) DOCKER_REPO_DISTRO=ubuntu ;;
+        *' debian '*) DOCKER_REPO_DISTRO=debian ;;
+        *' rhel '*|*' centos '*) DOCKER_REPO_DISTRO=centos ;;
+        *' fedora '*) DOCKER_REPO_DISTRO=fedora ;;
+        *) return 1 ;;
+      esac
+      ;;
+  esac
+  DOCKER_CODENAME="${VERSION_CODENAME:-${UBUNTU_CODENAME:-}}"
+  if [[ "$DOCKER_REPO_DISTRO" == ubuntu && -n "${UBUNTU_CODENAME:-}" ]]; then
+    DOCKER_CODENAME="$UBUNTU_CODENAME"
+  fi
+  if [[ "$ID" == kali && "$DOCKER_CODENAME" == kali-rolling ]]; then
+    DOCKER_CODENAME=trixie
+  fi
+  DOCKER_RPM_RELEASE=''
+  if [[ "$DOCKER_REPO_DISTRO" == centos ]]; then
+    case "${ID:-}:${VERSION_ID%%.*}" in
+      alinux:2|amzn:2) DOCKER_RPM_RELEASE=7 ;;
+      alinux:3) DOCKER_RPM_RELEASE=8 ;;
+      amzn:2023) DOCKER_RPM_RELEASE=9 ;;
+      openeuler:*|opencloudos:*|tencentos:*|anolis:*|alinux:*|ol:*)
+        case "${VERSION_ID%%.*}" in
+          7|8|9|10) DOCKER_RPM_RELEASE="${VERSION_ID%%.*}" ;;
+          *) DOCKER_RPM_RELEASE=8 ;;
+        esac
+        ;;
+    esac
+  fi
+  if [[ "$DOCKER_REPO_DISTRO" == ubuntu || "$DOCKER_REPO_DISTRO" == debian ]]; then
+    docker_pm=apt
+  elif command -v dnf >/dev/null; then
+    docker_pm=dnf
+  else
+    docker_pm=yum
+  fi
+  if [[ "$docker_pm" == apt ]]; then
+    command -v apt-get >/dev/null
+  else
+    command -v "$docker_pm" >/dev/null
+  fi
+}
+
+docker_setup_probe() {
+  local kind="$1" url="$2" limit="$3"
+  shift 3
+  local result status elapsed
+  result="$(LC_ALL=C curl --disable --silent --location --proto '=https' --proto-redir '=https' \
+    --output /dev/null --write-out '%{http_code} %{time_total}' --max-time "$limit" "$@" "$url")" || return 1
+  read -r status elapsed <<<"$result"
+  if [[ "$status" == 2?? || "$status" == 3?? || ( "$kind" == registry && "$status" == 401 ) ]]; then
+    printf '%s\n' "$elapsed"
+  else
+    return 1
+  fi
+}
+
+docker_setup_rank() {
+  local kind="$1" suffix="$2" limit="$3"
+  shift 3
+  local endpoint latency
+  for endpoint in "$@"; do
+    (
+      if latency="$(docker_setup_probe "$kind" "${endpoint%%|*}$suffix" "$limit")"; then
+        printf '%s %s\n' "$latency" "$endpoint"
+      fi
+    ) &
+  done
+  wait
+}
+
+setup_docker() {
+  local source=auto mirror=auto
+  while (( $# )); do
+    case "$1" in
+      --source|--mirror)
+        (( $# >= 2 )) || fail "$1 requires a value"
+        if [[ "$1" == --source ]]; then source="$2"; else mirror="$2"; fi
+        shift 2
+        ;;
+      *) fail "unknown setup-docker option: $1" ;;
+    esac
+  done
+  [[ "$(id -u)" == 0 && "$test_mode" != 1 ]] || fail "run sudo palpanelctl setup-docker on the Linux host"
+  local -A sources=(
+    [official]=https://download.docker.com
+    [aliyun]=https://mirrors.aliyun.com/docker-ce
+    [tuna]=https://mirrors.tuna.tsinghua.edu.cn/docker-ce
+    [azurecn]=https://mirror.azure.cn/docker-ce
+  )
+  local -A registry=(
+    [daocloud]=https://docker.m.daocloud.io
+    [one_ms]=https://docker.1ms.run
+    [registry_cyou]=https://registry.cyou
+    [dockerproxy_net]=https://dockerproxy.net
+    [dockerproxy_link]=https://dockerproxy.link
+    [docker_jiaxin]=https://docker.jiaxin.site
+    [docker_xuanyuan]=https://docker.xuanyuan.me
+    [free_hubfast]=https://free.hubfast.cn
+  )
+  [[ "$source" =~ ^(auto|official|aliyun|tuna|azurecn)$ ]] || fail "unknown Docker source: $source"
+  [[ "$mirror" =~ ^[a-z_]+$ ]] && [[ "$mirror" == auto || "$mirror" == none || -n "${registry[$mirror]:-}" ]] ||
+    fail "unknown Docker mirror: $mirror"
+  lock_docker_setup
+  local DOCKER_REPO_DISTRO='' DOCKER_CODENAME='' DOCKER_RPM_RELEASE='' docker_pm=''
+  local VERSION_ID='' VERSION_CODENAME='' UBUNTU_CODENAME='' ID_LIKE='' ID=''
+  local SOURCE_URL DOCKER_REPO_URL MIRRORS_JSON='[]'
+  local id suffix fastest endpoint elapsed selected data_dir='' server_dir='' target_user
+  local -a candidates=() urls=()
+  if docker_setup_detect_distribution; then
+    if ! command -v curl >/dev/null; then
+      if [[ "$docker_pm" == apt ]]; then
+        apt-get update
+        apt-get install -y ca-certificates curl
+      else
+        "$docker_pm" -y install ca-certificates curl
+      fi
+    fi
+    if [[ "$source" == auto ]]; then
+      suffix=/docker-ce.repo
+      [[ "$docker_pm" != apt ]] || suffix=/gpg
+      for id in official aliyun tuna azurecn; do
+        candidates+=("${sources[$id]}/linux/$DOCKER_REPO_DISTRO|$id")
+      done
+      fastest="$(docker_setup_rank source "$suffix" 2.5 "${candidates[@]}" | LC_ALL=C sort -s -n | awk 'NR == 1 { print $2 }')"
+      source="${fastest##*|}"
+      source="${source:-official}"
+    fi
+    SOURCE_URL="${sources[$source]}"
+    DOCKER_REPO_URL="$SOURCE_URL/linux/$DOCKER_REPO_DISTRO"
+    if ! command -v docker >/dev/null; then
+      printf 'Using Docker source: %s (%s)\n' "$source" "$DOCKER_REPO_URL"
+      install_docker_packages "$docker_pm"
+    fi
+  elif ! command -v docker >/dev/null; then
+    fail "Docker installation requires a supported apt, dnf, or yum distribution"
+  fi
+
+  if [[ "$mirror" != none ]]; then
+    if [[ "$mirror" != auto ]]; then
+      urls=("${registry[$mirror]}")
+    elif ! command -v curl >/dev/null; then
+      fail "curl is required to probe Docker registry mirrors"
+    elif [[ "$source" =~ ^(aliyun|tuna|azurecn)$ ]] ||
+      ! docker_setup_probe registry https://registry-1.docker.io/v2/ 2.5 --noproxy '*' >/dev/null; then
+      candidates=()
+      for id in daocloud one_ms registry_cyou dockerproxy_net dockerproxy_link docker_jiaxin docker_xuanyuan free_hubfast; do
+        candidates+=("${registry[$id]}")
+      done
+      while read -r elapsed endpoint; do
+        [[ -n "$elapsed" && -n "$endpoint" ]] && urls+=("$endpoint")
+      done < <(docker_setup_rank registry /v2/ 3.5 "${candidates[@]}" | LC_ALL=C sort -s -n | awk 'NR <= 4')
+    fi
+    if (( ${#urls[@]} )); then
+      printf -v selected '"%s",' "${urls[@]}"
+      MIRRORS_JSON="[${selected%,}]"
+    fi
+  fi
+
+  target_user="$(systemd_palpanel_user)"
+  target_user="${target_user:-$service_user}"
+  if ! id "$target_user" >/dev/null 2>&1; then
+    target_user="${SUDO_USER:-root}"
+  fi
+  if [[ -f "$etc_dir/palpanel.env" ]]; then
+    data_dir="$(configured_system_path PALPANEL_DATA_DIR "$system_data_dir")"
+    server_dir="$(configured_system_path PALPANEL_SERVER_DIR "$data_dir/server")"
+    data_dir="$(realpath -ms -- "$data_dir")"
+    server_dir="$(realpath -ms -- "$server_dir")"
+  fi
+  finish_docker_setup "$target_user" "$data_dir" "$server_dir"
+  restart_palpanel_after_docker_setup
+}
+
 usage() {
   cat <<'EOF'
 Usage: palpanelctl COMMAND [OPTIONS]
@@ -1072,6 +1466,8 @@ Commands:
   steam-login ACCOUNT  securely create/refresh the Linux SteamCMD login cache
   install [--docker] [--listen HOST:PORT]
                        install under /opt and enable systemd services
+  setup-docker [--source auto|aliyun|tuna|azurecn|official] [--mirror auto|none|ID]
+                       install Docker, configure registry mirrors, and restart PalPanel
   self-update [--version TAG] [--mirror HTTPS_URL] [--rollback]
                        update or restore a systemd or portable release
   uninstall [--purge]  remove programs; preserve config/data unless purged
@@ -1117,6 +1513,7 @@ case "$command" in
   config) show_config "$@" ;;
   steam-login) steam_login "$@" ;;
   install) install_system "$@" ;;
+  setup-docker) setup_docker "$@" ;;
   self-update) self_update "$@" ;;
   uninstall) uninstall_system "$@" ;;
   -h|--help|help) usage ;;
