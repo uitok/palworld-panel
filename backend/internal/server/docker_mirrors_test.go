@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +93,126 @@ func TestDockerSharedInstallerBlocksMatchStandaloneController(t *testing.T) {
 		if !strings.Contains(string(body), block) {
 			t.Errorf("shared installer block %s differs in palpanelctl", name)
 		}
+	}
+}
+
+func TestDockerMirrorSupport(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, tc := range []struct {
+		name string
+		host HostCapabilities
+		code string
+	}{
+		{"Windows", HostCapabilities{OS: "windows"}, "unsupported_os"},
+		{"missing CLI", HostCapabilities{OS: "linux", Systemd: true}, "docker_not_installed"},
+		{"missing service manager", HostCapabilities{OS: "linux", Docker: DockerCapability{CLIInstalled: true}}, "no_service_manager"},
+		{"systemd", HostCapabilities{OS: "linux", Systemd: true, Docker: DockerCapability{CLIInstalled: true}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, code, message := dockerMirrorSupport(tc.host)
+			if ok != (tc.code == "") || code != tc.code || (message == "") != ok {
+				t.Errorf("support = %t, %q, %q, want code %q", ok, code, message, tc.code)
+			}
+		})
+	}
+}
+
+func TestDockerMirrorPlanWithoutDocker(t *testing.T) {
+	m := offlineDockerTestManager(t)
+	const mirrorURL = "https://docker.1ms.run"
+	defer stubDockerMirrorProbe(func(_ context.Context, url string) sourceProbeResult {
+		return sourceProbeResult{Available: url == mirrorURL}
+	})()
+
+	plan, err := m.DockerMirrorPlan(t.Context(), "auto")
+	code := "unsupported_os"
+	if runtime.GOOS == "linux" {
+		code = "docker_not_installed"
+	}
+	if err != nil || plan.Supported || plan.DockerInstalled || plan.CanAutoConfigure || plan.RequiresManual ||
+		plan.ErrorCode != code || !slices.Equal(plan.SelectedMirrors, []string{mirrorURL}) {
+		t.Fatalf("mirror plan = %+v, %v", plan, err)
+	}
+	if runtime.GOOS == "linux" {
+		if plan.ScriptPath != filepath.Join(m.cfg.ToolsDir, dockerMirrorScriptName) ||
+			!strings.Contains(plan.Script, mirrorURL) || !strings.HasPrefix(plan.ManualCommand, "sudo bash ") {
+			t.Fatalf("unexpected manual script details: %+v", plan)
+		}
+		assertMigrationFile(t, plan.ScriptPath, plan.Script)
+	} else if plan.ScriptPath != "" || plan.ManualCommand != "" {
+		t.Fatalf("unexpected script for non-Linux host: %+v", plan)
+	}
+	_, err = m.ConfigureDockerMirrors(t.Context(), DockerMirrorRequest{Mirror: "auto"})
+	assertDockerValidationError(t, err, http.StatusBadRequest, code)
+}
+
+func TestDockerMirrorPlanWithReadyEngine(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("mirror configuration is supported only on Linux")
+	}
+	m := offlineDockerTestManager(t)
+	m.cfg.DockerBinary = writeExecutableFixture(t, m.cfg.ToolsDir, "fixture-docker", "echo 28.0.1")
+
+	serviceDir := t.TempDir()
+	writeExecutableFixture(t, serviceDir, "service", "exit 99")
+	t.Setenv("PATH", serviceDir)
+	defer stubDockerMirrorProbe(func(context.Context, string) sourceProbeResult {
+		return sourceProbeResult{Error: "offline"}
+	})()
+
+	plan, err := m.DockerMirrorPlan(t.Context(), "auto")
+	if err != nil || !plan.Supported || !plan.DockerReady || plan.ErrorCode != "no_mirror_available" ||
+		plan.Message == "" || plan.CanAutoConfigure || plan.RequiresManual || len(plan.SelectedMirrors) != 0 {
+		t.Fatalf("unavailable mirror plan = %+v, %v", plan, err)
+	}
+	_, err = m.ConfigureDockerMirrors(t.Context(), DockerMirrorRequest{Mirror: "auto"})
+	assertDockerValidationError(t, err, http.StatusConflict, "no_mirror_available")
+
+	plan, err = m.DockerMirrorPlan(t.Context(), "none")
+	if err != nil || plan.ErrorCode != "" || plan.Message == "" || plan.ScriptPath != "" {
+		t.Fatalf("disabled mirror plan = %+v, %v", plan, err)
+	}
+
+	// The isolated PATH contains no sudo. Root can still configure a
+	// reachable mirror, while non-root callers receive a manual command.
+	const mirrorURL = "https://docker.1ms.run"
+	defer stubDockerMirrorProbe(func(_ context.Context, url string) sourceProbeResult {
+		return sourceProbeResult{Available: url == mirrorURL}
+	})()
+	plan, err = m.DockerMirrorPlan(t.Context(), "one_ms")
+	isRoot := os.Geteuid() == 0
+	if err != nil || !plan.Supported || !slices.Equal(plan.SelectedMirrors, []string{mirrorURL}) ||
+		plan.CanAutoConfigure != isRoot || plan.RequiresManual == isRoot {
+		t.Fatalf("mirror plan with an available mirror = %+v, %v", plan, err)
+	}
+	if !isRoot {
+		if plan.ErrorCode != "sudo_required" || plan.ManualCommand == "" {
+			t.Fatalf("expected manual mirror configuration: %+v", plan)
+		}
+		_, err := m.ConfigureDockerMirrors(t.Context(), DockerMirrorRequest{Mirror: "one_ms"})
+		assertDockerValidationError(t, err, http.StatusConflict, "sudo_required")
+	}
+}
+
+func TestWriteDockerMirrorScript(t *testing.T) {
+	checkDockerScriptWriter(t, dockerMirrorScriptName, "empty Docker mirror script", Manager.writeDockerMirrorScript)
+}
+
+func TestReadDockerDaemonMirrors(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "daemon.json")
+	if mirrors, err := readDockerDaemonMirrors(path); err != nil || len(mirrors) != 0 {
+		t.Fatalf("missing daemon config = %v, %v", mirrors, err)
+	}
+	writeFile(t, path, `{"registry-mirrors":["https://mirror.example/"]}`)
+	if mirrors, err := readDockerDaemonMirrors(path); err != nil || !slices.Equal(mirrors, []string{"https://mirror.example"}) {
+		t.Fatalf("saved daemon config = %v, %v", mirrors, err)
+	}
+	writeFile(t, path, "{ broken JSON")
+	if _, err := readDockerDaemonMirrors(path); err == nil {
+		t.Error("readDockerDaemonMirrors accepted malformed JSON")
+	}
+	if _, err := readDockerDaemonMirrors(dir); err == nil {
+		t.Error("readDockerDaemonMirrors accepted a directory")
 	}
 }

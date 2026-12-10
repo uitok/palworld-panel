@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
+	"palpanel/internal/appconfig"
 	"palpanel/internal/docker"
 	"palpanel/internal/palconfig"
 )
@@ -397,4 +400,182 @@ func copyMigrationFixture(source, target string) error {
 		}
 		return os.WriteFile(destination, payload, 0o600)
 	})
+}
+
+func TestRemoveMigrationSettingsIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "GameUserSettings.ini")
+	writeFile(t, path, "migration settings")
+	for range 2 {
+		if err := removeMigrationSettings(path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("settings file still present or unreadable: %v", err)
+		}
+	}
+	writeFile(t, filepath.Join(path, "child"), "keep")
+	if err := removeMigrationSettings(path); err == nil {
+		t.Fatal("removed a nonempty directory")
+	}
+	assertMigrationFile(t, filepath.Join(path, "child"), "keep")
+}
+
+func TestUIDRemapperPathPrecedence(t *testing.T) {
+	const env = "PALPANEL_UID_REMAPPER_PATH"
+	root := t.TempDir()
+	name := "palworld-uid-remap"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	m := Manager{cfg: appconfig.Config{
+		RuntimeRoot:    filepath.Join(root, "runtime"),
+		RepositoryRoot: filepath.Join(root, "repo"),
+	}}
+	runtimePath := filepath.Join(m.cfg.RuntimeRoot, "bin", name)
+	repoPath := filepath.Join(m.cfg.RepositoryRoot, "tools", "palworld-uid-remap", "target", "release", name)
+	override := filepath.Join(root, "custom remapper")
+	t.Setenv(env, "  "+override+"  ")
+	if got := m.uidRemapperPath(); got != override {
+		t.Fatalf("configured remapper = %q, want %q", got, override)
+	}
+
+	// A remapper bundled next to the test executable legitimately wins over
+	// the runtime and repository directories.
+	t.Setenv(env, " ")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bundled := filepath.Join(filepath.Dir(exe), name); fileExists(bundled) {
+		if got := m.uidRemapperPath(); got != bundled {
+			t.Fatalf("bundled remapper = %q, want %q", got, bundled)
+		}
+		return
+	}
+	if got := m.uidRemapperPath(); got != name {
+		t.Fatalf("fallback remapper = %q, want %q", got, name)
+	}
+	writeFile(t, repoPath, "repository fixture")
+	if got := m.uidRemapperPath(); got != repoPath {
+		t.Fatalf("repository remapper = %q, want %q", got, repoPath)
+	}
+	writeFile(t, runtimePath, "runtime fixture")
+	if got := m.uidRemapperPath(); got != runtimePath {
+		t.Fatalf("runtime remapper = %q, want %q", got, runtimePath)
+	}
+}
+
+func TestMigrationErrorDetail(t *testing.T) {
+	for _, tc := range []struct {
+		err            error
+		fallback, want string
+	}{
+		{errors.New("migration failed"), "fallback", "migration failed"},
+		{nil, "fallback", "fallback"},
+		{nil, " \t", "unknown error"},
+	} {
+		if got := errorDetail(tc.err, tc.fallback); got != tc.want {
+			t.Errorf("errorDetail(%v, %q) = %q, want %q", tc.err, tc.fallback, got, tc.want)
+		}
+	}
+}
+
+func TestMigrateWorldRejectsInvalidRequests(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	writeFile(t, filepath.Join(source, "Level.sav"), "imported world")
+	move := UIDMapping{SourceUID: "aaaaaaaa-0000-0000-0000-000000000000", TargetUID: "bbbbbbbb-0000-0000-0000-000000000000"}
+	m := Manager{} // Validation must finish before any job is submitted.
+	for _, tc := range []struct {
+		name, path, confirmation, want string
+		mappings                       []UIDMapping
+	}{
+		{"confirmation", source, "invalid", "confirmation must be exactly", nil},
+		{"no source", " ", saveMigrationConfirmation, "source path is required", nil},
+		{"missing level", root, saveMigrationConfirmation, "requires a non-empty Level.sav", nil},
+		{"missing mappings", source, saveMigrationConfirmation, "requires at least one UID mapping", nil},
+		{"invalid UID", source, saveMigrationConfirmation, "canonical lowercase GUIDs", []UIDMapping{{SourceUID: "bad", TargetUID: move.TargetUID}}},
+		{"identical UIDs", source, saveMigrationConfirmation, "identical", []UIDMapping{{SourceUID: move.SourceUID, TargetUID: move.SourceUID}}},
+		{"duplicate source", source, saveMigrationConfirmation, "duplicate", []UIDMapping{move, {SourceUID: move.SourceUID, TargetUID: "cccccccc-0000-0000-0000-000000000000"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			job, err := m.MigrateWorld(t.Context(), SaveMigrationRequest{
+				SourcePath: tc.path, Confirmation: tc.confirmation, Mappings: tc.mappings,
+			}, WorldMigrationHooks{})
+			if err == nil || !strings.Contains(err.Error(), tc.want) || job.ID != "" {
+				t.Fatalf("job = %+v, error = %v, want %q", job, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSaveMigrationRollsBackNewWorldSettings(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		name := "new settings"
+		if existing {
+			name = "existing settings"
+		}
+		t.Run(name, func(t *testing.T) {
+			m := newStartupConfigTestManager(t)
+			m.migrationStatus = stoppedMigrationStatus
+			const worldID = "A1B2C3D4E5F600112233445566778899"
+			const original = "[Unrelated]\nVolume=0.4\n"
+			source := filepath.Join(m.cfg.DataDir, worldID)
+			writeFile(t, filepath.Join(source, "Level.sav"), "imported world")
+			gameSettings := m.migrationGameUserSettingsPath()
+			if existing {
+				writeFile(t, gameSettings, original)
+			}
+
+			verifyCalled := false
+			m.migrationVerify = func(path string, _ []UIDMapping) error {
+				verifyCalled = true
+				if path != m.worldPath(worldID) {
+					t.Errorf("deployed world path = %q", path)
+				}
+				content, err := os.ReadFile(gameSettings)
+				if err != nil || !strings.Contains(string(content), "DedicatedServerName="+worldID) {
+					t.Errorf("deployed world settings = %q, %v", content, err)
+				}
+				return errors.New("verification rejected world")
+			}
+			ctx := t.Context()
+			job, err := m.store.CreateJob(ctx, "rollback-fixture", "save_migration", "queued")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Run the worker synchronously so fixture teardown cannot race it.
+			m.runSaveMigration(ctx, job.ID, SaveMigrationRequest{SourcePath: source}, WorldMigrationHooks{})
+			job, err = m.store.GetJob(ctx, job.ID)
+			if err != nil || !verifyCalled || job.Status != "failed" || !strings.Contains(job.Error, "rolled back") {
+				t.Fatalf("rollback job = %+v, %v, verified=%t", job, err, verifyCalled)
+			}
+			for _, path := range []string{m.worldPath(worldID), m.cfg.PalWorldSettingsPath()} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Errorf("rollback left %s: %v", path, err)
+				}
+			}
+			if existing {
+				assertMigrationFile(t, gameSettings, original)
+			} else if _, err := os.Stat(gameSettings); !os.IsNotExist(err) {
+				t.Errorf("rollback left GameUserSettings.ini: %v", err)
+			}
+			assertMigrationFile(t, filepath.Join(source, "Level.sav"), "imported world")
+		})
+	}
+}
+
+func TestRunUIDRemapperReportsMissingExecutableAndCleansMapping(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PALPANEL_UID_REMAPPER_PATH", filepath.Join(root, "missing-remapper"))
+	output := filepath.Join(root, "staging", "converted")
+	m := Manager{}
+	err := m.runUIDRemapper(t.Context(), filepath.Join(root, "input"), output, []UIDMapping{})
+	if err == nil || !(errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound)) || !strings.Contains(err.Error(), "palworld-uid-remap failed") {
+		t.Fatalf("missing remapper error = %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(output))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("staging after failed remap = %v, %v", entries, err)
+	}
 }
