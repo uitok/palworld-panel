@@ -67,12 +67,12 @@ func TestSaveMigrationStartRejectsUnconfirmedManualMode(t *testing.T) {
 	}
 }
 
-func TestSaveMigrationPreviewRejectsTargetUIDAlreadyOnServer(t *testing.T) {
+func TestSaveMigrationPreviewRejectsSameWorldTargetUIDUnlessReplaced(t *testing.T) {
 	router, cleanup := newSaveMigrationAPITestRouter(t, true)
 	defer cleanup()
 
 	preview := requestMigrationJSON(t, router, http.MethodPost, "/api/save-migrations/preview", map[string]any{
-		"source_id":   "import-one",
+		"source_id":   "server",
 		"target_mode": "auto",
 		"mappings": []map[string]any{{
 			"source_uid": "25527209-0000-0000-0000-000000000000",
@@ -80,11 +80,24 @@ func TestSaveMigrationPreviewRejectsTargetUIDAlreadyOnServer(t *testing.T) {
 		}},
 	}, http.StatusOK)
 	if preview["ready"] != false {
-		t.Fatalf("preview should reject an existing target UID: %#v", preview)
+		t.Fatalf("preview should reject an existing same-world target UID when replace_existing_targets is false: %#v", preview)
 	}
 	conflicts := preview["conflicts"].([]any)
-	if len(conflicts) != 1 || !strings.Contains(conflicts[0].(string), "already exists in the current server save") {
+	if len(conflicts) != 1 {
 		t.Fatalf("target conflicts = %#v", conflicts)
+	}
+
+	replaced := requestMigrationJSON(t, router, http.MethodPost, "/api/save-migrations/preview", map[string]any{
+		"source_id":                "server",
+		"target_mode":              "auto",
+		"replace_existing_targets": true,
+		"mappings": []map[string]any{{
+			"source_uid": "25527209-0000-0000-0000-000000000000",
+			"steam_id":   "76561199049872899",
+		}},
+	}, http.StatusOK)
+	if replaced["ready"] != true {
+		t.Fatalf("preview should allow replacing an occupied same-world target UID when consented: %#v", replaced)
 	}
 }
 
@@ -114,16 +127,17 @@ func newSaveMigrationAPITestRouter(t *testing.T, detectableMode bool) (http.Hand
 			SaveDir string `json:"save_dir"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&request)
-		player := map[string]any{"player_uid": "25527209-0000-0000-0000-000000000000", "nickname": "旧玩家", "level": 55}
+		players := []any{map[string]any{"player_uid": "25527209-0000-0000-0000-000000000000", "nickname": "旧玩家", "level": 55}}
 		if strings.Contains(request.SaveDir, "server-world") {
-			player = map[string]any{"player_uid": detectionPair.NoSteam, "nickname": "当前玩家", "level": 1}
+			current := map[string]any{"player_uid": detectionPair.NoSteam, "nickname": "当前玩家", "level": 1}
 			if detectableMode {
-				player["steam_id"] = "76561199049872899"
+				current["steam_id"] = "76561199049872899"
 			}
+			players = append([]any{current}, players...)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]any{
 			"version": 1, "generated_at": "2026-07-24T00:00:00Z", "parser": "test", "warnings": []string{},
-			"players": []any{player}, "guilds": []any{}, "bases": []any{}, "pals": []any{}, "containers": []any{}, "map_entities": []any{},
+			"players": players, "guilds": []any{}, "bases": []any{}, "pals": []any{}, "containers": []any{}, "map_entities": []any{},
 		}})
 	}))
 
