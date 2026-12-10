@@ -60,7 +60,7 @@ export async function refreshLivePlayers(previous: MapEntitiesResponse, includeD
       x: position.x, y: position.y, z: position.z, is_online: isOnline, live,
       source: live ? 'live' : 'save',
       guild_id: player.guild_id || old?.guild_id, guild_name: player.guild_name || old?.guild_name,
-      level: player.level, ping: player.ping,
+      level: player.level ?? undefined, ping: player.ping ?? undefined,
     });
   }
 
