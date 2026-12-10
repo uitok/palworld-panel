@@ -20,6 +20,11 @@ x-success: &success
   content:
     application/json:
       schema: {$ref: '#/components/schemas/SuccessEnvelope'}
+x-job: &job
+  description: Current state of a job.
+  content:
+    application/json:
+      schema: {$ref: '#/components/schemas/JobEnvelope'}
 x-accepted: &accepted
   description: Asynchronous job accepted.
   content:
@@ -242,9 +247,30 @@ paths:
       parameters: *communityServerQueryParameters
       responses: {'200': *communityServerResult, '400': *error, '401': *error, '403': *error, '429': *error, '502': *error, '503': *error}
   /health:
-    get: {operationId: getHealth, tags: [system], security: [], x-palpanel-permission: public, responses: {'200': *success}}
+    get:
+      operationId: getHealth
+      tags: [system]
+      security: []
+      x-palpanel-permission: public
+      responses:
+        '200':
+          description: Process health and build metadata.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthEnvelope'}
   /ready:
-    get: {operationId: getReadiness, tags: [system], security: [], x-palpanel-permission: public, responses: {'200': *success, '503': *error}}
+    get:
+      operationId: getReadiness
+      tags: [system]
+      security: []
+      x-palpanel-permission: public
+      responses:
+        '200':
+          description: Required directories and database are ready.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadinessEnvelope'}
+        '503': *error
   /auth/status:
     get:
       operationId: getAuthenticationStatus
@@ -310,10 +336,21 @@ paths:
   /events:
     get: {operationId: streamAdminEvents, tags: [system], x-palpanel-permission: read, responses: *readResponses}
   /jobs:
-    get: {operationId: listJobs, tags: [system], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: listJobs
+      tags: [system]
+      x-palpanel-permission: read
+      responses:
+        '200':
+          description: Recent jobs, or null when there are no jobs.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobListEnvelope'}
+        '401': *error
+        '500': *error
   /jobs/{id}:
     parameters: [*idParameter]
-    get: {operationId: getJob, tags: [system], x-palpanel-permission: read, responses: *readResponses}
+    get: {operationId: getJob, tags: [system], x-palpanel-permission: read, responses: {'200': *job, '401': *error, '404': *error, '500': *error}}
   /audit-logs:
     get: {operationId: listAuditLogs, tags: [system], x-palpanel-permission: 'audit:read', responses: *readResponses}
   /system/debug:
@@ -376,7 +413,18 @@ paths:
     parameters: [*idParameter]
     post: {operationId: runSchedule, tags: [system], x-palpanel-permission: 'server:control', responses: *writeResponses}
   /server/status:
-    get: {operationId: getServerStatus, tags: [server], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: getServerStatus
+      tags: [server]
+      x-palpanel-permission: read
+      responses:
+        '200':
+          description: Managed server installation, runtime, and process state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ServerStatusEnvelope'}
+        '401': *error
+        '500': *error
   /server/prerequisites:
     get: {operationId: getServerPrerequisites, tags: [server], x-palpanel-permission: read, responses: *readResponses}
   /server/host:
@@ -1023,7 +1071,18 @@ paths:
   /save/index/rebuild:
     post: {operationId: rebuildSaveIndex, tags: [world], x-palpanel-permission: 'server:control', responses: *writeResponses}
   /save-sources:
-    get: {operationId: listSaveSources, tags: [world], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: listSaveSources
+      tags: [world]
+      x-palpanel-permission: read
+      responses:
+        '200':
+          description: Known save sources and the active index status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaveSourceListEnvelope'}
+        '401': *error
+        '500': *error
   /save-sources/import/inspect:
     post:
       operationId: inspectSaveSourceImport
@@ -1324,11 +1383,22 @@ components:
         online_stale: {type: boolean}
         gm_user_id: {type: string}
         last_online_time: {type: string}
-        location_x: {type: number}
-        location_y: {type: number}
-        location_z: {type: number}
-        inventory_summary: {type: object, additionalProperties: true}
-        ping: {type: number}
+        location_x: {type: number, description: Canonical X world coordinate.}
+        location_y: {type: number, description: Canonical Y world coordinate.}
+        location_z: {type: number, description: Canonical Z world coordinate.}
+        location:
+          description: Compatibility view of the same world coordinates.
+          type: object
+          required: [x, y, z]
+          properties:
+            x: {type: number}
+            y: {type: number}
+            z: {type: number}
+        x: {type: number, description: Legacy alias for location_x.}
+        y: {type: number, description: Legacy alias for location_y.}
+        z: {type: number, description: Legacy alias for location_z.}
+        inventory_summary: {anyOf: [{type: object, additionalProperties: true}, {type: 'null'}]}
+        ping: {anyOf: [{type: number}, {type: 'null'}]}
         ip: {type: string}
     PlayerDataView:
       type: object
@@ -1459,11 +1529,12 @@ components:
         admin_password: {$ref: '#/components/schemas/PalworldSecretConfigured'}
         server_password: {$ref: '#/components/schemas/PalworldSecretConfigured'}
     PalworldFormatIssue:
+      description: A formatting diagnostic for a specific PalWorldSettings.ini field.
       type: object
       required: [field, code, severity, message]
       properties:
         field: {type: string}
-        code: {type: string}
+        code: {type: string, description: Machine-readable diagnostic code.}
         severity: {type: string, enum: [warning, error]}
         message: {type: string}
     PalworldValidationIssue:
@@ -1500,7 +1571,7 @@ components:
       required: [valid, issues]
       properties:
         valid: {type: boolean}
-        issues: {type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}
+        issues: {anyOf: [{type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}, {type: 'null'}]}
     PalworldConfig:
       type: object
       required: [path, settings, revision_sha256, secret_state, format_issues, issues, pending_restart]
@@ -1510,7 +1581,7 @@ components:
         revision_sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
         secret_state: {$ref: '#/components/schemas/PalworldSecretState'}
         format_issues: {type: array, items: {$ref: '#/components/schemas/PalworldFormatIssue'}}
-        issues: {type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}
+        issues: {anyOf: [{type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}, {type: 'null'}]}
         pending_restart: {type: boolean}
         draft: {$ref: '#/components/schemas/PalworldConfigDraft'}
     PalworldConfigEnvelope:
@@ -2099,6 +2170,18 @@ components:
         indexed_at: {type: string, format: date-time}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    SaveSourceList:
+      type: object
+      required: [items, active_status]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SaveSource'}}
+        active_status: {$ref: '#/components/schemas/SaveIndexStatus'}
+    SaveSourceListEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {$ref: '#/components/schemas/SaveSourceList'}
     SaveMigrationPlayer:
       type: object
       required: [player_uid, nickname, level]
@@ -2763,25 +2846,89 @@ components:
           properties:
             code: {type: string}
             message: {type: string}
+    HealthEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data:
+          type: object
+          required: [status, version, commit, build_time]
+          properties:
+            status: {type: string, const: ok}
+            version: {type: string}
+            commit: {type: string}
+            build_time: {type: string}
+    ReadinessEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data:
+          type: object
+          required: [status, schema_version]
+          properties:
+            status: {type: string, const: ready}
+            schema_version: {type: integer, minimum: 0}
+    ServerContainerStatus:
+      type: object
+      required: [exists, status, lifecycle_available, oom_killed, exit_code, restart_count]
+      properties:
+        exists: {type: boolean}
+        status: {type: string}
+        lifecycle_available: {type: boolean}
+        oom_killed: {type: boolean}
+        exit_code: {type: integer}
+        restart_count: {type: integer}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+    ServerStatus:
+      type: object
+      required: [installed, pending_restart, runtime_mode, setup_step, config_exists, container, startup_args, ports, warnings, paths, server_imported]
+      properties:
+        installed: {type: boolean}
+        pending_restart: {type: boolean}
+        runtime_mode: {type: string, enum: [wine_docker, windows_steamcmd]}
+        setup_step: {type: string, enum: [prerequisites, installed, configured, ready]}
+        config_exists: {type: boolean}
+        container: {$ref: '#/components/schemas/ServerContainerStatus'}
+        startup_args: {type: array, items: {type: string}}
+        ports: {type: object, additionalProperties: {type: integer}}
+        warnings: {anyOf: [{type: array, items: {type: string}}, {type: 'null'}]}
+        paths: {type: object, additionalProperties: {type: string}}
+        server_imported: {type: boolean}
+    ServerStatusEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {$ref: '#/components/schemas/ServerStatus'}
     Job:
       type: object
       required: [id, type, status, progress, message, created_at, updated_at]
       properties:
         id: {type: string}
         type: {type: string}
-        status: {type: string, enum: [queued, waiting, running, completed, failed]}
+        status: {type: string, enum: [queued, waiting, running, paused, completed, failed, canceled]}
         progress: {type: integer, minimum: 0, maximum: 100}
         message: {type: string}
         error: {type: string}
         error_code: {type: string}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time, description: Optional completion timestamp. For terminal jobs that omit it, clients may use updated_at.}
     JobEnvelope:
       type: object
       required: [ok, data]
       properties:
         ok: {type: boolean, const: true}
         data: {$ref: '#/components/schemas/Job'}
+    JobListEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {anyOf: [{type: array, items: {$ref: '#/components/schemas/Job'}}, {type: 'null'}]}
     WebDAVConfig:
       type: object
       required: [enabled, base_url, username, remote_path, upload_after_backup, password_configured]

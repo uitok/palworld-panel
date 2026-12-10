@@ -1,7 +1,9 @@
 import type { components } from '../api/generated/contracts';
 
-export type RuntimeMode = 'wine_docker' | 'windows_steamcmd';
-export type Role = 'admin' | 'operator' | 'viewer';
+type Schema = components['schemas'];
+
+export type RuntimeMode = Schema['ServerStatus']['runtime_mode'];
+export type Role = SessionInfo['role'];
 export type Permission =
   | 'read'
   | 'server:control'
@@ -14,55 +16,28 @@ export type Permission =
   | 'world:reset'
   | 'ai:config';
 
-export interface SessionInfo {
-  name: string;
-  role: Role;
-  permissions: Permission[];
-}
+export type SessionInfo = Schema['SessionInfo'];
 
-export interface AuthStatus {
-	initialized: boolean;
-	authenticated: boolean;
-	user?: SessionInfo;
-}
+export type AuthStatus = Schema['AuthStatus'];
 
-export interface DevelopmentKey {
-	id: string;
-	name: string;
-	prefix: string;
-	created_at: string;
-	last_used_at?: string;
-	revoked_at?: string;
-	token?: string;
-}
+export type DevelopmentKey = Schema['DevelopmentKey'];
 
 export type ServerProcessStatus = 'running' | 'stopped' | 'starting' | 'stopping' | 'updating' | 'error';
 
-export interface ContainerStatus {
-  exists: boolean;
-  status: string;
-}
+export type ContainerStatus = Pick<Schema['ServerContainerStatus'], 'exists' | 'status'>;
 
-export interface ServerStatus {
+export type ServerStatus = Omit<Schema['ServerStatus'], 'container' | 'setup_step' | 'warnings'> & {
   status: ServerProcessStatus;
-  installed: boolean;
-  pending_restart: boolean;
-  runtime_mode: RuntimeMode;
-  setup_step: 'prerequisites' | 'installed' | 'config_initialized' | 'configured' | 'started' | 'ready' | string;
-  config_exists: boolean;
   container: ContainerStatus;
-  startup_args: string[];
-  ports: Record<string, number>;
-  warnings: string[];
-  paths: Record<string, string>;
-  server_imported: boolean;
+  setup_step: string;
+  warnings: NonNullable<Schema['ServerStatus']['warnings']>;
   cpu_percent?: number;
   memory_usage_bytes?: number;
   port?: number;
   settings_path?: string;
   pid?: number;
   version?: string;
-}
+};
 
 export interface ServerVersionInfo {
   installed: boolean;
@@ -107,44 +82,9 @@ export interface WorldInfo {
   reset_unavailable_reason?: string;
 }
 
-export interface MonitorSample {
-  id: string;
-  created_at: string;
-  cpu_available: boolean;
-  cpu_percent: number;
-  memory_available: boolean;
-  memory_usage_bytes: number;
-  memory_limit_bytes: number;
-  host_memory_available: boolean;
-  host_memory_total_bytes: number;
-  host_memory_available_bytes: number;
-  host_swap_total_bytes: number;
-  host_swap_free_bytes: number;
-  workload_memory_available: boolean;
-  workload_memory_usage_bytes: number;
-  workload_memory_limit_bytes: number;
-  oom_killed: boolean;
-  lifecycle_available: boolean;
-  exit_code: number;
-  restart_count: number;
-  started_at?: string;
-  finished_at?: string;
-  risk_reasons: MonitorRiskReason[];
-  disk_available: boolean;
-  disk_free_bytes: number;
-  disk_total_bytes: number;
-  current_players: number;
-  max_players: number;
-  rest_healthy: boolean;
-  rcon_healthy: boolean;
-  game_port_healthy: boolean;
-  query_port_healthy: boolean;
-  unavailable_reason?: string;
-}
+export type MonitorSample = Omit<Schema['MonitorSample'], 'risk_reasons'> & { risk_reasons: MonitorRiskReason[] };
 
-export interface MonitorSnapshot {
-  sample: MonitorSample;
-}
+export type MonitorSnapshot = Omit<Schema['MonitorSnapshot'], 'sample'> & { sample: MonitorSample };
 
 export interface DebugLogStatus {
   enabled: boolean;
@@ -279,11 +219,7 @@ export interface DockerMirrorRequest {
   mirror?: DockerMirrorID;
 }
 
-export interface ValidationIssue {
-  field?: string;
-  severity: 'error' | 'warning' | 'info' | string;
-  message: string;
-}
+export type ValidationIssue = Omit<Schema['PalworldValidationIssue'], 'severity'> & { severity: string };
 
 export interface StartupConfig {
   port: number;
@@ -306,202 +242,66 @@ export interface StartupResponse {
   issues: ValidationIssue[];
 }
 
-export type FieldType = 'string' | 'bool' | 'int' | 'float' | 'enum' | 'list';
+export type FieldType = FieldSchema['type'];
 
-export interface FieldSchema {
-  key: string;
-  label?: string;
-  group: string;
-  type: FieldType;
-  default?: string;
-  enum?: string[];
-  enum_labels?: Record<string, string>;
-  min?: number;
-  max?: number;
-  requires_restart: boolean;
-  risk?: string;
-  description: string;
-}
+export type FieldSchema = Omit<Schema['PalworldConfigFieldSchema'], 'default' | 'label'> & {
+  default?: NonNullable<Schema['PalworldConfigFieldSchema']['default']>;
+  label?: Schema['PalworldConfigFieldSchema']['label'];
+};
 
 export type PalworldSettings = Record<string, string | number | boolean | undefined>;
 
-export interface PalworldConfigDraft {
-  id: string;
-  revision_sha256: string;
-  status: 'draft' | 'applying' | 'completed' | 'failed' | string;
-  created_at: string;
-  updated_at: string;
-  applied_job_id?: string;
-}
+export type PalworldConfigDraft = Schema['PalworldConfigDraft'];
 
-export interface MonitorRiskReason {
-  code: string;
-  message: string;
-  severity: 'warning' | 'critical';
-}
+export type MonitorRiskReason = Omit<Schema['MonitorRiskReason'], 'code'> & { code: string };
 
-export interface PalworldSecretState {
-  admin_password: { configured: boolean };
-  server_password: { configured: boolean };
-}
+export type PalworldSecretState = Schema['PalworldSecretState'];
 
-export interface PalworldFormatIssue extends ValidationIssue {
-  code: string;
-}
+export type PalworldFormatIssue = Schema['PalworldFormatIssue'];
 
-export interface PalworldConfigResponse {
-  settings: PalworldSettings;
-  path: string;
-  pending_restart: boolean;
-  revision_sha256?: string;
-  secret_state?: PalworldSecretState;
-  format_issues?: PalworldFormatIssue[];
-  draft?: PalworldConfigDraft;
-  issues?: ValidationIssue[];
-}
+export type PalworldConfigResponse = Pick<Schema['PalworldConfig'], 'path' | 'pending_restart'> &
+  Partial<Pick<Schema['PalworldConfig'], 'revision_sha256' | 'secret_state' | 'format_issues' | 'draft'>> & {
+    settings: PalworldSettings;
+    issues?: ValidationIssue[];
+  };
 
-export interface PalworldSchemaResponse {
-  version: string;
-  fields: FieldSchema[];
-}
+export type PalworldSchemaResponse = Omit<Schema['PalworldConfigSchema'], 'fields'> & { fields: FieldSchema[] };
 
-export interface PalworldValidateResponse {
-  valid: boolean;
-  issues: ValidationIssue[];
-}
+export type PalworldValidateResponse = Omit<Schema['PalworldConfigValidation'], 'issues'> & { issues: ValidationIssue[] };
 
-type JobContract = components['schemas']['Job'];
+type JobWire = Schema['Job'];
 
-export interface Job extends Omit<JobContract, 'type' | 'status' | 'message' | 'updated_at'> {
-  id: string;
-  type:
-    | 'backup'
-    | 'restart'
-    | 'broadcast'
-    | 'install'
-    | 'update'
-    | 'save'
-    | 'shutdown'
-    | 'bootstrap'
-    | 'workshop_download'
-    | 'paldefender_install'
-    | 'paldefender_update'
-    | 'safe_restart'
-    | 'safe_stop'
-    | 'restore'
-    | 'version_check'
-    | 'smart_update'
-    | string;
-  status: 'waiting' | 'running' | 'success' | 'failed';
-  progress: number;
-  message?: string;
-  error?: string;
-  error_code?: string;
-  created_at: string;
-  updated_at?: string;
-  finished_at?: string;
-}
+// The UI keeps the existing progress states and supports locally queued jobs.
 
-export interface ModItem {
-  id: string;
-  name: string;
-  source: 'upload' | 'workshop' | string;
-  package_name: string;
-  path: string;
-  version?: string;
-  enabled: boolean;
-  workshop_id?: string;
-  preview_url?: string;
-  steam_url?: string;
-  summary?: string;
-  tags?: string[];
-  file_size?: number;
-  subscriptions?: number;
-  time_updated?: number;
-  last_checked_at?: string;
-  created_at?: string;
-  updated_at?: string;
-}
+export type Job = Omit<JobWire, 'status' | 'message' | 'updated_at'> &
+  Partial<Pick<JobWire, 'message' | 'updated_at'>> & {
+    status: Exclude<JobWire['status'], 'queued' | 'completed' | 'paused' | 'canceled'> | 'success';
+  };
 
-export interface ModConfigFile {
-  id: string;
-  name: string;
-  path: string;
-  extension: string;
-  size: number;
-  modified_at: string;
-  revision: string;
-  executable: boolean;
-  risk?: string;
-}
+export type ModItem = Omit<Schema['ModRecord'], 'created_at' | 'updated_at'> &
+  Partial<Pick<Schema['ModRecord'], 'created_at' | 'updated_at'>>;
 
-export interface ModConfigurationField {
-  path: string;
-  label: string;
-  description?: string;
-  group?: string;
-  type: 'boolean' | 'integer' | 'number' | 'string';
-  value: unknown;
-  min?: number;
-  max?: number;
-  options?: Array<{ value: unknown; label: string }>;
-  unit?: string;
-}
+export type ModConfigFile = Omit<Schema['ModConfigFile'], 'extension'> & { extension: string };
 
-export interface ModConfigDocument {
-  file: ModConfigFile;
-  content: string;
-  format: string;
-  fields?: ModConfigurationField[];
-}
+export type ModConfigurationField = Schema['ModConfigurationField'];
 
-export interface ModConfigurationAdapter {
-  id: string;
-  name: string;
-  description: string;
-  workshop_id?: string;
-  available: boolean;
-  installed: boolean;
-  configured: boolean;
-  enabled: boolean;
-  status: 'not_installed' | 'dependency_missing' | 'not_configured' | 'disabled' | 'restart_required' | 'ready';
-  status_detail?: string;
-  reload_behavior: 'online_reload' | 'restart_required' | string;
-  dependencies: ModConfigurationDependency[];
-  actions: ModConfigurationAction[];
-  reference_urls?: Record<string, string>;
+export type ModConfigDocument = Omit<Schema['ModConfigDocument'], 'file'> & { file: ModConfigFile };
+
+export type ModConfigurationAdapter = Omit<Schema['ModConfigurationAdapter'], 'files' | 'reload_behavior'> & {
   files: ModConfigFile[];
-}
+  reload_behavior: string;
+};
 
-export interface ModConfigurationDependency {
-  id: string;
-  name: string;
-  workshop_id?: string;
-  mod_id?: string;
-  installed: boolean;
-  enabled: boolean;
-  required: boolean;
-}
+export type ModConfigurationDependency = Schema['ModConfigurationAdapter']['dependencies'][number];
 
-export interface ModConfigurationAction {
-  id: 'initialize' | 'enable';
-  available: boolean;
-  restart_required: boolean;
-}
+export type ModConfigurationAction = Schema['ModConfigurationAdapter']['actions'][number];
 
-export interface ModConfigurationActionResult {
+export type ModConfigurationActionResult = Omit<Schema['ModConfigurationActionResult'], 'adapter' | 'document'> & {
   adapter: ModConfigurationAdapter;
   document?: ModConfigDocument;
-  changed: string[];
-  restart_required: boolean;
-}
+};
 
-export interface ModConfigBackup {
-  id: string;
-  revision: string;
-  size: number;
-  created_at: string;
-}
+export type ModConfigBackup = Schema['ModConfigBackup'];
 
 export type ImportCandidate = components['schemas']['ImportCandidate'];
 export type ImportInspection = components['schemas']['ImportInspection'];
@@ -580,24 +380,9 @@ export interface BackupInfo {
   status?: string;
 }
 
-export interface WebDAVConfig {
-  enabled: boolean;
-  base_url: string;
-  username: string;
-  remote_path: string;
-  upload_after_backup: boolean;
-  password_configured: boolean;
-}
+export type WebDAVConfig = Schema['WebDAVConfig'];
 
-export interface WebDAVConfigUpdate {
-  enabled?: boolean;
-  base_url?: string;
-  username?: string;
-  password?: string;
-  clear_password?: boolean;
-  remote_path?: string;
-  upload_after_backup?: boolean;
-}
+export type WebDAVConfigUpdate = Schema['WebDAVConfigUpdate'];
 
 export interface BackupVerifyResult {
   name: string;
@@ -611,10 +396,7 @@ export interface BackupRestoreRequest {
   name: string;
 }
 
-export interface SafeRestartRequest {
-  waittime: number;
-  message: string;
-}
+export type SafeRestartRequest = Required<Schema['SafeLifecycleRequest']>;
 
 export interface AuditLog {
   id: string;
@@ -639,24 +421,9 @@ export interface Alert {
   ack_at?: string;
 }
 
-export type ScheduleType = 'save' | 'backup' | 'safe_restart' | 'update' | 'version_check';
+export type ScheduleType = Schema['ScheduleInput']['type'];
 
-type ScheduleContract = components['schemas']['Schedule'];
-
-export interface Schedule extends Omit<ScheduleContract, 'type'> {
-  id: string;
-  type: ScheduleType | string;
-  enabled: boolean;
-  interval_minutes?: number;
-  time_of_day?: string;
-  timezone: string;
-  waittime?: number;
-  message?: string;
-  last_run_at?: string;
-  next_run_at?: string;
-  created_at: string;
-  updated_at: string;
-}
+export type Schedule = Omit<Schema['Schedule'], 'type'> & { type: string };
 
 export interface ApiErrorShape {
   code?: string;
@@ -762,9 +529,7 @@ export type PalDefenderTeleportRequest =
   | { Mode: 'coordinates'; X: number; Y: number; Z?: number }
   | { Mode: 'player'; TargetPlayer: string };
 
-export interface PalDefenderTechnologyRequest {
-  Technology: string | string[];
-}
+export type PalDefenderTechnologyRequest = Schema['PalDefenderTechnologyRequest'] & { Technology: string | string[] };
 
 export interface PalDefenderProgression {
   Meta: { PlayerUID: string; Player: string };
@@ -858,65 +623,34 @@ export interface TokenResult {
   path: string;
 }
 
-export interface Player {
-  id: string;
-  player_uid?: string;
-  steam_id: string;
-  nickname: string;
-  level: number;
-  guild_id?: string;
-  guild_name: string;
-  is_online: boolean;
-  online_source: 'none' | 'rest' | 'paldefender' | 'rest+paldefender';
-  online_stale: boolean;
-  gm_user_id?: string;
-  last_online_time: string;
-  x: number;
-  y: number;
-  z: number;
-  ping?: number;
-  ip?: string;
-  inventory_summary?: Record<string, unknown>;
-}
+export type Player = Omit<Schema['Player'], 'x' | 'y' | 'z'> & {
+  // Existing views use these aliases for the canonical location_* coordinates.
+  x: Schema['Player']['location_x'];
+  y: Schema['Player']['location_y'];
+  z: Schema['Player']['location_z'];
+};
 
-export interface SaveInventorySlot {
-  slot: number;
-  item_id: string;
-  item_name: string;
-  count: number;
-  durability: number;
-}
+export type SaveInventorySlot = Omit<Schema['SaveInventorySlot'], 'durability'> & {
+  durability: NonNullable<Schema['SaveInventorySlot']['durability']>;
+};
 
-export interface SaveInventoryContainer {
-  container_id: string;
-  owner_type: string;
-  owner_id: string;
-  slots: SaveInventorySlot[];
-}
+export type SaveInventoryContainer = Omit<Schema['SaveInventoryContainer'], 'slots'> & { slots: SaveInventorySlot[] };
 
-export interface PlayerDataView {
-  scope: 'active' | 'server';
-  source_id: string;
-  source_kind: 'server' | 'import';
-  source_name: string;
-  online_overlay: boolean;
-}
+export type PlayerDataView = Schema['PlayerDataView'];
 
 export interface PlayerListResponse extends EntityListResponse<Player> {
   view: PlayerDataView;
 }
 
-export interface SavePlayerDetail {
+export type SavePlayerDetail = Omit<Schema['PlayerDetailResult'], 'player' | 'status'> & {
   player: Player;
   status: SaveIndexStatus;
-  view: PlayerDataView;
-}
+};
 
-export interface SavePlayerInventory {
+export type SavePlayerInventory = Omit<Schema['PlayerInventoryResult'], 'containers' | 'status'> & {
   containers: SaveInventoryContainer[];
   status: SaveIndexStatus;
-  view: PlayerDataView;
-}
+};
 
 export interface PalSkill {
   name: string;
@@ -1016,45 +750,11 @@ export interface Guild {
   online_member_count: number;
 }
 
-export interface SaveIndexCounts {
-  players: number;
-  guilds: number;
-  bases: number;
-  pals: number;
-  containers: number;
-  map_entities: number;
-}
+export type SaveIndexCounts = Schema['SaveIndexCounts'];
 
-export interface SaveIndexStatus {
-  enabled: boolean;
-  state: 'disabled' | 'missing' | 'not_indexed' | 'ready' | 'stale' | 'error' | string;
-  stale: boolean;
-  source_path: string;
-  updated_at: string;
-  duration_ms: number;
-  error?: string;
-  error_code?: string;
-  error_detail?: string;
-  oodle_available?: boolean;
-  warnings: string[];
-  counts: SaveIndexCounts;
-  parser?: string;
-  cache_path?: string;
-}
+export type SaveIndexStatus = Omit<Schema['SaveIndexStatus'], 'state'> & { state: string };
 
-export interface SaveSource {
-  id: string;
-  name: string;
-  kind: 'server' | 'import' | string;
-  path?: string;
-  active: boolean;
-  fingerprint?: string;
-  parser_version?: string;
-  warnings?: string[];
-  indexed_at?: string;
-  created_at: string;
-  updated_at: string;
-}
+export type SaveSource = Omit<Schema['SaveSource'], 'kind'> & { kind: string };
 
 export interface BreedingCatalogItem {
   id: string;
@@ -1147,13 +847,7 @@ export interface MapEntitiesResponse {
   live: MapLiveStatus;
 }
 
-export interface ListSummary {
-  total: number;
-  limit: number;
-  offset: number;
-  returned: number;
-  page: number;
-}
+export type ListSummary = Schema['ListSummary'];
 
 export interface EntityListResponse<T> {
   items: T[];

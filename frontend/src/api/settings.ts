@@ -1,7 +1,9 @@
 import { apiClient, handleRequest } from './client';
+import type { components } from './generated/contracts';
 import type {
   FieldSchema,
   PalworldConfigResponse,
+  PalworldFormatIssue,
   PalworldSchemaResponse,
   PalworldSettings,
   PalworldValidateResponse,
@@ -28,18 +30,24 @@ const mapIssues = (raw: unknown): ValidationIssue[] => {
   });
 };
 
-const mapFormatIssues = (raw: unknown) => mapIssues(raw).map((issue, index) => ({
-  ...issue,
-  code: String((Array.isArray(raw) && raw[index] && typeof raw[index] === 'object'
-    ? (raw[index] as Record<string, unknown>).code
-    : '') || ''),
-}));
+const mapFormatIssues = (raw: unknown): PalworldFormatIssue[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item) => {
+    const issue = (item && typeof item === 'object' ? item : {}) as Partial<PalworldFormatIssue>;
+    return {
+      field: String(issue.field || ''),
+      code: String(issue.code || ''),
+      severity: issue.severity === 'error' ? 'error' : 'warning',
+      message: String(issue.message || ''),
+    };
+  });
+};
 
 export const mapPalworldConfig = (raw: unknown): PalworldConfigResponse => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<components['schemas']['PalworldConfig']>;
   const settings =
     data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)
-      ? (data.settings as PalworldSettings)
+      ? data.settings
       : {};
 
   return {
@@ -48,11 +56,11 @@ export const mapPalworldConfig = (raw: unknown): PalworldConfigResponse => {
     pending_restart: Boolean(data.pending_restart),
     revision_sha256: data.revision_sha256 ? String(data.revision_sha256) : undefined,
     secret_state: data.secret_state && typeof data.secret_state === 'object'
-      ? data.secret_state as PalworldConfigResponse['secret_state']
+      ? data.secret_state
       : undefined,
     format_issues: mapFormatIssues(data.format_issues),
     draft: data.draft && typeof data.draft === 'object'
-      ? data.draft as PalworldConfigResponse['draft']
+      ? data.draft
       : undefined,
     issues: mapIssues(data.issues),
   };

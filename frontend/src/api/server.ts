@@ -1,4 +1,5 @@
 import { apiClient, handleRequest } from './client';
+import type { components } from './generated/contracts';
 import type {
   Job,
   ServerLogResponse,
@@ -88,22 +89,22 @@ const mapContainerState = (state?: string): ServerProcessStatus => {
   }
 };
 
+type ServerStatusWire = components['schemas']['ServerStatus'];
+type LegacyServerStatus = Pick<ServerStatus, 'status' | 'pid' | 'cpu_percent' | 'memory_usage_bytes' | 'port' | 'settings_path' | 'version'>;
+
 export const mapServerStatus = (raw: unknown): ServerStatus => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const container =
-    data.container && typeof data.container === 'object'
-      ? (data.container as Record<string, unknown>)
-      : {};
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<ServerStatusWire & LegacyServerStatus>;
+  const container = data.container && typeof data.container === 'object' ? data.container : undefined;
   const paths =
     data.paths && typeof data.paths === 'object' && !Array.isArray(data.paths)
-      ? (data.paths as Record<string, string>)
+      ? data.paths
       : {};
   const ports =
     data.ports && typeof data.ports === 'object' && !Array.isArray(data.ports)
-      ? (data.ports as Record<string, number>)
+      ? data.ports
       : stoppedStatus.ports;
 
-  const status = mapContainerState(String(container.status || data.status || ''));
+  const status = mapContainerState(String(container?.status || data.status || ''));
 
   return {
     status,
@@ -113,8 +114,8 @@ export const mapServerStatus = (raw: unknown): ServerStatus => {
     setup_step: String(data.setup_step || stoppedStatus.setup_step),
     config_exists: Boolean(data.config_exists),
     container: {
-      exists: Boolean(container.exists),
-      status: String(container.status || 'missing'),
+      exists: Boolean(container?.exists),
+      status: String(container?.status || 'missing'),
     },
     startup_args: Array.isArray(data.startup_args) ? data.startup_args.map(String) : [],
     ports,

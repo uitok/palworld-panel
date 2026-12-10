@@ -1,14 +1,18 @@
 import { apiClient, handleRequest } from './client';
 import { emptySaveIndexStatus, mapSaveIndexStatus } from './saveIndex';
+import type { components } from './generated/contracts';
 import type { SaveIndexStatus, SaveSource } from '../types';
 import type { Job } from '../types';
 import { mapJob } from './tasks';
 import { SAVE_ARCHIVE_IMPORT_TIMEOUT_MS, SAVE_INDEX_OPERATION_TIMEOUT_MS } from './requestTimeouts';
 
-export interface SaveSourcesResponse {
+type Schemas = components['schemas'];
+type SaveSourceListWire = Schemas['SaveSourceList'];
+
+export type SaveSourcesResponse = Omit<SaveSourceListWire, 'items' | 'active_status'> & {
   items: SaveSource[];
   active_status: SaveIndexStatus;
-}
+};
 
 export interface SaveImportCandidate {
   id: string;
@@ -82,7 +86,7 @@ export interface SaveMigrationPlayersResponse {
 }
 
 const mapSource = (raw: unknown): SaveSource => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<Schemas['SaveSource']>;
   return {
     id: String(data.id || ''),
     name: String(data.name || data.id || '未命名存档'),
@@ -169,7 +173,7 @@ export const saveSourcesApi = {
       {
         fallbackOnError: false,
         map: (raw) => {
-          const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+          const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<SaveSourceListWire>;
           return {
             items: Array.isArray(data.items) ? data.items.map(mapSource) : [],
             active_status: data.active_status ? mapSaveIndexStatus(data.active_status) : emptySaveIndexStatus,

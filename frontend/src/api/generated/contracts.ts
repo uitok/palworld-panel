@@ -181,6 +181,15 @@ export interface components {
       };
       "ok": false;
     };
+    "HealthEnvelope": {
+      "data": {
+        "build_time": string;
+        "commit": string;
+        "status": "ok";
+        "version": string;
+      };
+      "ok": true;
+    };
     "ImportCandidate": {
       "action": "new" | "update" | "unknown";
       "existing_mod_id"?: string;
@@ -210,15 +219,20 @@ export interface components {
       "created_at": string;
       "error"?: string;
       "error_code"?: string;
+      "finished_at"?: string;
       "id": string;
       "message": string;
       "progress": number;
-      "status": "queued" | "waiting" | "running" | "completed" | "failed";
+      "status": "queued" | "waiting" | "running" | "paused" | "completed" | "failed" | "canceled";
       "type": string;
       "updated_at": string;
     };
     "JobEnvelope": {
       "data": components["schemas"]["Job"];
+      "ok": true;
+    };
+    "JobListEnvelope": {
+      "data": Array<components["schemas"]["Job"]> | null;
       "ok": true;
     };
     "JsonObject": Record<string, unknown>;
@@ -732,7 +746,7 @@ export interface components {
     "PalworldConfig": {
       "draft"?: components["schemas"]["PalworldConfigDraft"];
       "format_issues": Array<components["schemas"]["PalworldFormatIssue"]>;
-      "issues": Array<components["schemas"]["PalworldValidationIssue"]>;
+      "issues": Array<components["schemas"]["PalworldValidationIssue"]> | null;
       "path": string;
       "pending_restart": boolean;
       "revision_sha256": string;
@@ -785,7 +799,7 @@ export interface components {
       "settings": Record<string, unknown>;
     };
     "PalworldConfigValidation": {
-      "issues": Array<components["schemas"]["PalworldValidationIssue"]>;
+      "issues": Array<components["schemas"]["PalworldValidationIssue"]> | null;
       "valid": boolean;
     };
     "PalworldConfigValidationEnvelope": {
@@ -819,20 +833,28 @@ export interface components {
       "guild_id": string;
       "guild_name": string;
       "id": string;
-      "inventory_summary"?: Record<string, unknown>;
+      "inventory_summary"?: Record<string, unknown> | null;
       "ip"?: string;
       "is_online": boolean;
       "last_online_time": string;
       "level": number;
+      "location"?: {
+        "x": number;
+        "y": number;
+        "z": number;
+      };
       "location_x": number;
       "location_y": number;
       "location_z": number;
       "nickname": string;
       "online_source": "none" | "rest" | "paldefender" | "rest+paldefender";
       "online_stale": boolean;
-      "ping"?: number;
+      "ping"?: number | null;
       "player_uid": string;
       "steam_id": string;
+      "x"?: number;
+      "y"?: number;
+      "z"?: number;
     };
     "PlayerDataView": {
       "online_overlay": boolean;
@@ -868,6 +890,13 @@ export interface components {
       "status": components["schemas"]["SaveIndexStatus"];
       "summary": components["schemas"]["ListSummary"];
       "view": components["schemas"]["PlayerDataView"];
+    };
+    "ReadinessEnvelope": {
+      "data": {
+        "schema_version": number;
+        "status": "ready";
+      };
+      "ok": true;
     };
     "SafeLifecycleRequest": {
       "message"?: string;
@@ -1030,6 +1059,14 @@ export interface components {
       "file": string;
       "name"?: string;
     };
+    "SaveSourceList": {
+      "active_status": components["schemas"]["SaveIndexStatus"];
+      "items": Array<components["schemas"]["SaveSource"]>;
+    };
+    "SaveSourceListEnvelope": {
+      "data": components["schemas"]["SaveSourceList"];
+      "ok": true;
+    };
     "Schedule": components["schemas"]["ScheduleInput"] & {
       "created_at": string;
       "enabled": boolean;
@@ -1047,6 +1084,33 @@ export interface components {
       "timezone"?: string;
       "type": "save" | "backup" | "safe_restart" | "update" | "version_check";
       "waittime"?: number;
+    };
+    "ServerContainerStatus": {
+      "exists": boolean;
+      "exit_code": number;
+      "finished_at"?: string;
+      "lifecycle_available": boolean;
+      "oom_killed": boolean;
+      "restart_count": number;
+      "started_at"?: string;
+      "status": string;
+    };
+    "ServerStatus": {
+      "config_exists": boolean;
+      "container": components["schemas"]["ServerContainerStatus"];
+      "installed": boolean;
+      "paths": Record<string, string>;
+      "pending_restart": boolean;
+      "ports": Record<string, number>;
+      "runtime_mode": "wine_docker" | "windows_steamcmd";
+      "server_imported": boolean;
+      "setup_step": "prerequisites" | "installed" | "configured" | "ready";
+      "startup_args": Array<string>;
+      "warnings": Array<string> | null;
+    };
+    "ServerStatusEnvelope": {
+      "data": components["schemas"]["ServerStatus"];
+      "ok": true;
     };
     "SessionEnvelope": {
       "data": components["schemas"]["SessionInfo"];

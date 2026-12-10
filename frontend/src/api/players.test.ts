@@ -61,6 +61,23 @@ describe('save player detail mappers', () => {
     });
   });
 
+  it('prefers canonical coordinates even when they are zero', () => {
+    expect(mapPlayer({
+      player_uid: 'uid-1',
+      location_x: 0,
+      location_y: 2,
+      location_z: 3,
+      x: 99,
+    })).toMatchObject({
+      location_x: 0,
+      location_y: 2,
+      location_z: 3,
+      x: 0,
+      y: 2,
+      z: 3,
+    });
+  });
+
   it('maps parsed inventory slots and ignores entries without an ItemID', () => {
     expect(mapSaveInventoryContainers({
       containers: [{
