@@ -114,11 +114,6 @@ export function AdvancedSetupPanel({ open, setOpen, server, docker, isJobRunning
               <StatusItem label={t('setupComponents.gameVersion')} value={versionInfo?.game_version || t('setupComponents.offlineUnknown')} ok={versionInfo?.compatible === true} />
               <StatusItem label={t('setupComponents.currentBuild')} value={versionInfo?.current_build_id || t('setupComponents.unknown')} ok={Boolean(versionInfo?.current_build_id)} />
               <StatusItem label={t('setupComponents.latestBuild')} value={versionInfo?.latest_build_id || t('setupComponents.unchecked')} ok={Boolean(versionInfo?.latest_build_id)} />
-              <StatusItem
-                label={t('setupComponents.compatibilityRange', { value1: versionInfo?.compatibility_target || '1.x' })}
-                value={versionInfo?.compatible === true ? t('setupComponents.compatible') : versionInfo?.compatible === false ? t('setupComponents.incompatible') : t('setupComponents.verifyWhenRunning')}
-                ok={versionInfo?.compatible === true}
-              />
             </div>
 
             {versionInfo?.error && (

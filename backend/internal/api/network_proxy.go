@@ -10,6 +10,7 @@ import (
 	"palpanel/internal/communityservers"
 	"palpanel/internal/docker"
 	"palpanel/internal/networkproxy"
+	"palpanel/internal/server"
 )
 
 type communityProxyFetcher struct {
@@ -74,7 +75,16 @@ func (s *Server) testNetworkProxy(c *gin.Context) {
 		ok(c, result)
 		return
 	}
-	if request.Scope == "install" {
+	if result.Scope == "install" {
+		mode, err := s.server.RuntimeMode(c.Request.Context())
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "runtime_read_failed", err.Error())
+			return
+		}
+		if mode != server.RuntimeWineDocker {
+			ok(c, result)
+			return
+		}
 		container, containerErr := docker.NewRunner(s.cfg).TestInstallProxy(c.Request.Context(), result.Target)
 		result.DockerOK = container.OK
 		result.DockerLatencyMS = container.Latency.Milliseconds()

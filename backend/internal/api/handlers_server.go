@@ -403,32 +403,56 @@ func (s *Server) serverForceStop(c *gin.Context) {
 }
 
 func (s *Server) getStartup(c *gin.Context) {
-	startup, err := s.server.StartupConfig(c.Request.Context())
+	ctx := c.Request.Context()
+	startup, err := s.server.StartupConfig(ctx)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "startup_read_failed", err.Error())
 		return
 	}
-	ok(c, gin.H{"startup": startup, "args": startup.Args(s.cfg), "issues": startup.Validate()})
+	room, err := s.server.StartupRoom(ctx)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "startup_read_failed", err.Error())
+		return
+	}
+	s.respondStartup(c, startup, room)
 }
 
 func (s *Server) putStartup(c *gin.Context) {
-	var startup server.StartupConfig
-	if err := c.ShouldBindJSON(&startup); err != nil {
+	ctx := c.Request.Context()
+	startup, err := s.server.StartupConfig(ctx)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "startup_read_failed", err.Error())
+		return
+	}
+	request := struct {
+		server.StartupConfig
+		server.StartupRoomUpdate
+	}{StartupConfig: startup}
+	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
 		return
 	}
-	issues := startup.Validate()
+	issues := request.StartupConfig.Validate()
 	if hasServerValidationErrors(issues) {
 		fail(c, http.StatusBadRequest, "startup_invalid", "startup config has validation errors")
 		return
 	}
-	saved, err := s.server.SetStartupConfig(c.Request.Context(), startup)
+	saved, room, err := s.server.SaveStartupConfig(ctx, request.StartupConfig, request.StartupRoomUpdate)
 	if err != nil {
 		fail(c, http.StatusBadRequest, "startup_write_failed", err.Error())
 		return
 	}
 	s.invalidateServerCaches()
-	ok(c, gin.H{"startup": saved, "args": saved.Args(s.cfg), "issues": issues})
+	s.respondStartup(c, saved, room)
+}
+
+func (s *Server) respondStartup(c *gin.Context, startup server.StartupConfig, room server.StartupRoom) {
+	ok(c, struct {
+		Startup server.StartupConfig     `json:"startup"`
+		Args    []string                 `json:"args"`
+		Issues  []server.ValidationIssue `json:"issues"`
+		server.StartupRoom
+	}{startup, startup.Args(s.cfg), startup.Validate(), room})
 }
 
 func (s *Server) initializeConfig(c *gin.Context) {

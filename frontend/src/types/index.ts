@@ -236,10 +236,21 @@ export interface StartupConfig {
   no_mods: boolean;
 }
 
+export interface StartupRoomUpdate {
+  server_name?: string;
+  server_password?: string;
+  clear_server_password?: boolean;
+}
+
+export type StartupUpdate = StartupConfig & StartupRoomUpdate;
+
 export interface StartupResponse {
   startup: StartupConfig;
   args: string[];
   issues: ValidationIssue[];
+  server_name: string;
+  server_password_configured: boolean;
+  pending_restart: boolean;
 }
 
 export type FieldType = FieldSchema['type'];

@@ -18,6 +18,7 @@ export default {
   'settings.proxyKeepExisting': 'Leave blank to keep the saved proxy',
   'settings.proxyClear': 'Clear saved proxy',
   'settings.proxyTest': 'Test saved proxy',
+  'settings.proxySaveAndTest': 'Save & Test',
   'settings.proxySecurityNote': 'Proxy passwords are never returned or logged. Windows SteamCMD temporarily uses the current-user proxy; Linux Docker/Wine uses a credential-free bridge bound only to host loopback. Docker base-image pulls still require a daemon proxy or registry mirror.',
   'settings.proxySaved': 'Network proxy settings saved for subsequent tasks and queries',
   'settings.proxyTestPassed': 'Proxy test passed: HTTP {status}, {latency} ms',

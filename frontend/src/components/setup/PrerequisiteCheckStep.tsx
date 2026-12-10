@@ -20,17 +20,12 @@ export function PrerequisiteCheckStep({ items, status, versionInfo, criticalStat
       <SimpleStatusStrip items={items} />
 
       {status?.installed && versionInfo && (
-        <section className="grid grid-cols-2 gap-3 border-y border-slate-100 bg-white px-4 py-4 sm:grid-cols-4">
+        <section className="grid grid-cols-2 gap-3 border-y border-slate-100 bg-white px-4 py-4 sm:grid-cols-3">
           <StatusItem label={t('setupComponents.gameVersion')} value={versionInfo.game_version || t('setupComponents.offlineUnknown')} ok={versionInfo.compatible === true} />
           <StatusItem label={t('setupComponents.currentBuild')} value={versionInfo.current_build_id || t('setupComponents.unknown')} ok={Boolean(versionInfo.current_build_id)} />
           <StatusItem label={t('setupComponents.latestBuild')} value={versionInfo.latest_build_id || t('setupComponents.unchecked')} ok={Boolean(versionInfo.latest_build_id)} />
-          <StatusItem
-            label={t('setupComponents.compatibilityRange', { value1: versionInfo.compatibility_target || '1.x' })}
-            value={versionInfo.compatible === true ? t('setupComponents.compatible') : versionInfo.compatible === false ? t('setupComponents.incompatible') : t('setupComponents.verifyWhenRunning')}
-            ok={versionInfo.compatible === true}
-          />
           {versionInfo.compatibility_warnings.length > 0 && (
-            <p className="col-span-2 text-[11px] font-semibold leading-relaxed text-amber-700 sm:col-span-4">
+            <p className="col-span-full text-[11px] font-semibold leading-relaxed text-amber-700">
               {versionInfo.compatibility_warnings.join(' / ')}
             </p>
           )}
