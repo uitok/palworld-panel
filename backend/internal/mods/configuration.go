@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,7 +22,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
+	yamlast "github.com/goccy/go-yaml/ast"
+	yamlparser "github.com/goccy/go-yaml/parser"
 	"github.com/pelletier/go-toml/v2"
+	tomlspan "github.com/pelletier/go-toml/v2/unstable"
 
 	"palpanel/internal/id"
 )
@@ -27,7 +33,7 @@ import (
 const MaxConfigFileBytes int64 = 1 << 20
 
 var editableConfigExtensions = map[string]bool{
-	".json": true, ".ini": true, ".cfg": true, ".toml": true,
+	".json": true, ".jsonc": true, ".ini": true, ".cfg": true, ".toml": true,
 	".yaml": true, ".yml": true, ".txt": true, ".lua": true,
 }
 
@@ -135,6 +141,7 @@ type ConfigurationField struct {
 	Unit        string                     `json:"unit,omitempty"`
 	Min         *int64                     `json:"min,omitempty"`
 	Max         *int64                     `json:"max,omitempty"`
+	span        configValueSpan
 }
 
 type ConfigurationFieldOption struct {
@@ -190,11 +197,13 @@ func adapterRegistry() []adapterDefinition {
 
 func (m Manager) ListConfigurations(ctx context.Context) ([]ConfigurationAdapter, error) {
 	out := make([]ConfigurationAdapter, 0, len(adapterRegistry()))
+	claimed := make(map[string]bool)
 	for _, definition := range adapterRegistry() {
 		targets, err := definition.resolve(m, ctx)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
+		recordConfigRoots(claimed, targets)
 		files := make([]ConfigFile, 0, len(targets))
 		for _, target := range targets {
 			file, fileErr := m.describeConfigTarget(target)
@@ -220,7 +229,11 @@ func (m Manager) ListConfigurations(ctx context.Context) ([]ConfigurationAdapter
 		}
 		out = append(out, adapter)
 	}
-	return out, nil
+	universal, err := m.listUniversalConfigurations(ctx, claimed)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, universal...), nil
 }
 
 func (m Manager) GetConfiguration(ctx context.Context, adapterID, fileID string) (ConfigDocument, error) {
@@ -305,6 +318,9 @@ func (m Manager) RestoreModConfigBackup(ctx context.Context, modID, fileID, back
 }
 
 func (m Manager) resolveAdapterTarget(ctx context.Context, adapterID, fileID string) (configTarget, error) {
+	if strings.HasPrefix(adapterID, universalConfigPrefix) {
+		return m.resolveUniversalConfigTarget(ctx, adapterID, fileID)
+	}
 	for _, definition := range adapterRegistry() {
 		if definition.ID != adapterID {
 			continue
@@ -554,8 +570,12 @@ func (m Manager) describeConfigTarget(target configTarget) (ConfigFile, error) {
 	if err != nil {
 		return ConfigFile{}, err
 	}
+	return describeConfigContent(target, content, info), nil
+}
+
+func describeConfigContent(target configTarget, content []byte, info fs.FileInfo) ConfigFile {
 	extension := strings.ToLower(filepath.Ext(target.path))
-	executable := extension == ".lua"
+	executable := extension == ".lua" && executableLuaConfig(target, content)
 	risk := ""
 	if executable {
 		risk = "Lua 是可执行代码；保存前必须确认，并在重启服务器前审查差异。"
@@ -564,21 +584,22 @@ func (m Manager) describeConfigTarget(target configTarget) (ConfigFile, error) {
 		ID: configFileID(target.scope, target.relative), Name: filepath.Base(target.path), Path: target.relative,
 		Extension: extension, Size: info.Size(), ModifiedAt: info.ModTime().UTC(), Revision: configRevision(content),
 		Executable: executable, Risk: risk,
-	}, nil
+	}
+}
+
+func executableLuaConfig(target configTarget, content []byte) bool {
+	return strings.HasPrefix(target.scope, "discovery:") ||
+		!isLuaConfigName(filepath.Base(target.path)) || !safeLuaConfiguration(content)
 }
 
 func (m Manager) readConfigTarget(target configTarget) (ConfigDocument, error) {
-	content, _, err := m.secureReadTarget(target)
+	content, info, err := m.secureReadTarget(target)
 	if err != nil {
 		return ConfigDocument{}, err
 	}
-	file, err := m.describeConfigTarget(target)
-	if err != nil {
-		return ConfigDocument{}, err
-	}
+	file := describeConfigContent(target, content, info)
 	var fields []ConfigurationField
-	// Lua discovery does not imply that the mod's executable fields have a known schema.
-	if file.Extension != ".lua" || !strings.HasPrefix(target.scope, "discovery:") {
+	if file.Extension != ".lua" || !file.Executable || target.scope == "adapter:extended-base-range" {
 		fields = configFields(file.Extension, content)
 	}
 	return ConfigDocument{File: file, Content: string(content), Format: strings.TrimPrefix(file.Extension, "."), Fields: fields}, nil
@@ -599,9 +620,17 @@ func (m Manager) secureReadTarget(target configTarget) ([]byte, fs.FileInfo, err
 	if info.Size() > MaxConfigFileBytes {
 		return nil, nil, configFailure("configuration_file_too_large", fmt.Errorf("configuration file exceeds 1 MiB"))
 	}
-	content, err := os.ReadFile(target.path)
+	file, err := os.Open(target.path)
 	if err != nil {
 		return nil, nil, configFailure("configuration_read_failed", err)
+	}
+	defer file.Close()
+	content, err := io.ReadAll(io.LimitReader(file, MaxConfigFileBytes+1))
+	if err != nil {
+		return nil, nil, configFailure("configuration_read_failed", err)
+	}
+	if int64(len(content)) > MaxConfigFileBytes {
+		return nil, nil, configFailure("configuration_file_too_large", fmt.Errorf("configuration file exceeds 1 MiB"))
 	}
 	if err := validateTextSafety(content); err != nil {
 		return nil, nil, err
@@ -644,9 +673,6 @@ func (m Manager) writeConfigTarget(target configTarget, request ConfigWriteReque
 		return ConfigDocument{}, configFailure("configuration_file_too_large", fmt.Errorf("configuration file exceeds 1 MiB"))
 	}
 	extension := strings.ToLower(filepath.Ext(target.path))
-	if extension == ".lua" && !request.ConfirmExecutable {
-		return ConfigDocument{}, configFailure("executable_confirmation_required", fmt.Errorf("saving Lua requires explicit confirmation"))
-	}
 	if err := validateTextContent(extension, content); err != nil {
 		return ConfigDocument{}, err
 	}
@@ -659,6 +685,9 @@ func (m Manager) writeConfigTarget(target configTarget, request ConfigWriteReque
 	}
 	if strings.TrimSpace(request.Revision) == "" || request.Revision != configRevision(current) {
 		return ConfigDocument{}, configFailure("configuration_revision_conflict", fmt.Errorf("configuration changed since it was opened"))
+	}
+	if extension == ".lua" && !request.ConfirmExecutable && (executableLuaConfig(target, current) || executableLuaConfig(target, content)) {
+		return ConfigDocument{}, configFailure("executable_confirmation_required", fmt.Errorf("saving Lua requires explicit confirmation"))
 	}
 	if string(current) == request.Content {
 		return m.readConfigTarget(target)
@@ -720,6 +749,10 @@ func validateTextContent(extension string, content []byte) error {
 		if err := json.Unmarshal(content, &value); err != nil {
 			return configFailure("configuration_parse_failed", fmt.Errorf("invalid JSON: %w", err))
 		}
+	case ".jsonc":
+		if err := validateJSONC(content); err != nil {
+			return configFailure("configuration_parse_failed", err)
+		}
 	case ".yaml", ".yml":
 		var value any
 		if err := yaml.Unmarshal(content, &value); err != nil {
@@ -739,31 +772,35 @@ func validateTextContent(extension string, content []byte) error {
 }
 
 func validateINIContent(content []byte) error {
-	for index, rawLine := range strings.Split(string(content), "\n") {
-		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
-		if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
+	index := 0
+	for raw := range strings.SplitSeq(string(content), "\n") {
+		index++
+		line := iniConfigLine(raw)
+		if line == "" {
 			continue
 		}
 		if strings.HasPrefix(line, "[") {
-			if !strings.HasSuffix(line, "]") || strings.TrimSpace(line[1:len(line)-1]) == "" {
-				return fmt.Errorf("invalid INI section on line %d", index+1)
+			if _, ok := iniSection(line); !ok {
+				return fmt.Errorf("invalid INI section on line %d", index)
 			}
 			continue
 		}
-		separator := strings.IndexByte(line, '=')
-		if separator < 0 {
-			separator = strings.IndexByte(line, ':')
-		}
+		separator := iniSeparator(line)
 		if separator <= 0 || strings.TrimSpace(line[:separator]) == "" {
-			return fmt.Errorf("invalid INI assignment on line %d", index+1)
+			return fmt.Errorf("invalid INI assignment on line %d", index)
 		}
 	}
 	return nil
 }
 
 func validateTextSafety(content []byte) error {
-	if !utf8.Valid(content) || strings.IndexByte(string(content), 0) >= 0 {
-		return configFailure("configuration_not_utf8", fmt.Errorf("configuration must be UTF-8 text without NUL bytes"))
+	if !utf8.Valid(content) {
+		return configFailure("configuration_not_utf8", fmt.Errorf("configuration must be UTF-8 text"))
+	}
+	for _, char := range content {
+		if char < 0x20 && char != '\t' && char != '\r' && char != '\n' {
+			return configFailure("configuration_not_utf8", fmt.Errorf("configuration contains a non-text control byte"))
+		}
 	}
 	return nil
 }
@@ -947,7 +984,8 @@ func resolvePalSchemaAdapter(m Manager, ctx context.Context) ([]configTarget, er
 	}
 	jsonTargets := targets[:0]
 	for _, target := range targets {
-		if strings.EqualFold(filepath.Ext(target.path), ".json") {
+		switch strings.ToLower(filepath.Ext(target.path)) {
+		case ".json", ".jsonc":
 			jsonTargets = append(jsonTargets, target)
 		}
 	}
@@ -1000,13 +1038,20 @@ func (m Manager) findKnownModRoot(ctx context.Context, workshopID, name string) 
 		return "", err
 	}
 	for _, mod := range mods {
-		if mod.WorkshopID == workshopID {
+		if mod.WorkshopID == workshopID || (mod.WorkshopID == "" && strings.EqualFold(mod.Source, "workshop") && mod.ID == workshopID) {
 			root, targetErr := palPanelOwnedModTarget(m.cfg.WorkshopModsDir(), mod.ID, mod.Path)
 			if targetErr != nil {
 				return "", configFailure("unsafe_configuration_path", targetErr)
 			}
 			return m.validateConfigRoot(root)
 		}
+	}
+	// A manually installed Workshop mod can have its numeric directory but
+	// lack both a database record and Info.json metadata.
+	if root, found, err := m.findDiscoveredModDirectory(m.cfg.ServerDirectory(), "Mods", "Workshop", workshopID); err != nil {
+		return "", err
+	} else if found {
+		return m.validateConfigRoot(root)
 	}
 	scan, err := m.ScanLocal(ctx)
 	if err != nil {
@@ -1054,119 +1099,570 @@ func existingTargets(scope, root string, relatives []string) ([]configTarget, er
 
 func configFields(extension string, content []byte) []ConfigurationField {
 	switch strings.ToLower(extension) {
-	case ".json":
-		var value any
-		if json.Unmarshal(content, &value) == nil {
-			var fields []ConfigurationField
-			flattenJSONFields("", value, &fields)
-			if len(fields) > 160 {
-				fields = fields[:160]
-			}
-			return fields
-		}
-	case ".ini", ".cfg", ".toml":
-		return keyValueFields(string(content))
+	case ".json", ".jsonc":
+		return jsonConfigFields(content, extension == ".jsonc")
+	case ".ini", ".cfg":
+		return iniConfigFields(string(content))
+	case ".toml":
+		return tomlConfigFields(content)
+	case ".yaml", ".yml":
+		return yamlConfigFields(string(content))
 	case ".lua":
-		return luaNumericFields(string(content))
+		fields, _ := luaConfigFields(string(content))
+		return fields
 	}
 	return nil
 }
 
-func flattenJSONFields(path string, value any, out *[]ConfigurationField) {
-	switch typed := value.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			next := key
-			if path != "" {
-				next = path + "." + key
+func iniComment(line string) bool {
+	return strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") ||
+		strings.HasPrefix(line, "//") || strings.HasPrefix(line, "--")
+}
+
+func iniConfigLine(line string) string {
+	line = strings.TrimSpace(strings.TrimPrefix(line, utf8BOM))
+	if iniComment(line) {
+		return ""
+	}
+	return line
+}
+
+func iniSection(line string) (string, bool) {
+	end := strings.IndexByte(line, ']')
+	if !strings.HasPrefix(line, "[") || end < 2 {
+		return "", false
+	}
+	tail := strings.TrimSpace(line[end+1:])
+	name := strings.TrimSpace(line[1:end])
+	return name, name != "" && (tail == "" || iniComment(tail))
+}
+
+func iniSeparator(line string) int {
+	return strings.IndexAny(line, "=:")
+}
+
+func iniValueEnd(raw string) int {
+	// INI strings often contain backslashes (paths). Only a quote at the
+	// start of the value opens a quoted literal.
+	var quote byte
+	for i := 0; i < len(raw); i++ {
+		char := raw[i]
+		switch {
+		case quote != 0:
+			if char == '\\' && i+1 < len(raw) && (raw[i+1] == quote || raw[i+1] == '\\') {
+				i++
+			} else if char == quote {
+				quote = 0
 			}
-			flattenJSONFields(next, typed[key], out)
+		case i == 0 && (char == '"' || char == '\''):
+			quote = char
+		case (i == 0 || raw[i-1] == ' ' || raw[i-1] == '\t') && iniComment(raw[i:]):
+			return i
 		}
-	case bool:
-		*out = append(*out, decorateConfigurationField(ConfigurationField{Path: path, Type: "boolean", Value: typed}))
-	case float64:
-		fieldType := "number"
-		if typed == float64(int64(typed)) {
-			fieldType = "integer"
-		}
-		*out = append(*out, decorateConfigurationField(ConfigurationField{Path: path, Type: fieldType, Value: typed}))
-	case string:
-		*out = append(*out, decorateConfigurationField(ConfigurationField{Path: path, Type: "string", Value: typed}))
 	}
+	return len(raw)
 }
 
-func keyValueFields(content string) []ConfigurationField {
+func iniConfigFields(source string) []ConfigurationField {
+	if validateINIContent([]byte(source)) != nil {
+		return nil
+	}
+	var fields []ConfigurationField
+	section, offset := "", 0
+	for rawLine := range strings.SplitSeq(source, "\n") {
+		line := iniConfigLine(rawLine)
+		lineStart := offset
+		offset += len(rawLine) + 1
+		if line == "" {
+			continue
+		}
+		if name, ok := iniSection(line); ok {
+			section = configKeyPath("", name)
+			continue
+		}
+		separator := iniSeparator(line)
+		key := strings.TrimSpace(line[:separator])
+		keyStart := lineStart + strings.Index(rawLine, line)
+		start := keyStart + separator + 1
+		for start < lineStart+len(rawLine) && (source[start] == ' ' || source[start] == '\t') {
+			start++
+		}
+		raw := source[start : lineStart+len(rawLine)]
+		raw = strings.TrimRight(raw[:iniValueEnd(raw)], " \t\r")
+		if raw == "" && start < lineStart+len(rawLine) && source[start] != '\r' {
+			// An empty value followed by a comment has no unambiguous
+			// replacement range that also preserves the separator spacing.
+			continue
+		}
+		value, kind := any(raw), "string"
+		if len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[0] == raw[len(raw)-1] {
+			inner := raw[1 : len(raw)-1]
+			unescape := strings.NewReplacer("\\"+raw[:1], raw[:1], "\\\\", "\\")
+			value = unescape.Replace(inner)
+		} else if strings.EqualFold(raw, "true") || strings.EqualFold(raw, "false") {
+			value, kind = strings.EqualFold(raw, "true"), "boolean"
+		} else if decimalConfigNumber.MatchString(raw) {
+			value, kind = simpleConfigNumber(raw)
+		}
+		hint := leadingConfigComments(source, keyStart, "#", ";", "//", "--")
+		fields = append(fields, newConfigField(configKeyPath(section, key), kind, value, start, start+len(raw), hint))
+		if len(fields) == maxVisualFields {
+			break
+		}
+	}
+	return fields
+}
+
+var decimalConfigNumber = regexp.MustCompile("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
+var luaLiteralNumber = regexp.MustCompile("^-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+func simpleConfigNumber(raw string) (any, string) {
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
+		return raw, "number"
+	}
+	if !strings.ContainsAny(raw, ".eE") {
+		if value > (1<<53)-1 || value < -((1<<53)-1) {
+			return raw, "integer"
+		}
+		return value, "integer"
+	}
+	return value, "number"
+}
+
+func tomlConfigFields(content []byte) []ConfigurationField {
+	source := string(content)
+	var decoded any
+	if toml.Unmarshal(content, &decoded) != nil {
+		return nil
+	}
+
+	var parser tomlspan.Parser
+	parser.Reset(content)
+	var fields []ConfigurationField
+	keys := func(node *tomlspan.Node, parent string, arrays map[string]int) (string, int) {
+		iter := node.Key()
+		start := -1
+		for iter.Next() {
+			key := iter.Node()
+			if start < 0 {
+				start = int(key.Raw.Offset)
+			}
+			if index, ok := arrays[parent]; ok {
+				parent = configIndexPath(parent, index-1)
+			}
+			parent = configKeyPath(parent, string(key.Data))
+		}
+		return parent, start
+	}
+	var visit func(*tomlspan.Node, string, string, int)
+	visit = func(node *tomlspan.Node, path string, hint string, depth int) {
+		if len(fields) >= maxVisualFields || depth > maxVisualDepth {
+			return
+		}
+		switch node.Kind {
+		case tomlspan.InlineTable:
+			for children := node.Children(); children.Next(); {
+				child := children.Node()
+				if child.Kind == tomlspan.KeyValue {
+					childPath, start := keys(child, path, nil)
+					visit(child.Value(), childPath, leadingConfigComments(source, start, "#"), depth+1)
+				}
+			}
+			return
+		case tomlspan.Array:
+			index := 0
+			for children := node.Children(); children.Next(); {
+				if child := children.Node(); child.Kind != tomlspan.Comment {
+					visit(child, configIndexPath(path, index), "", depth+1)
+					index++
+				}
+			}
+			return
+		}
+		raw := node.Raw
+		var kind string
+		var value any
+		switch node.Kind {
+		case tomlspan.String:
+			value, kind = string(node.Data), "string"
+		case tomlspan.Bool:
+			raw = parser.Range(node.Data)
+			value, kind = string(node.Data) == "true", "boolean"
+		case tomlspan.Integer:
+			number := strings.ReplaceAll(string(node.Data), "_", "")
+			integer, err := strconv.ParseInt(number, 0, 64)
+			if err != nil {
+				return
+			}
+			value, kind = configNumber(json.Number(strconv.FormatInt(integer, 10)), true)
+		case tomlspan.Float:
+			number, err := strconv.ParseFloat(strings.ReplaceAll(string(node.Data), "_", ""), 64)
+			if err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
+				return
+			}
+			value, kind = number, "number"
+		default:
+			return
+		}
+		if raw.Length != 0 {
+			fields = append(fields, newConfigField(path, kind, value, int(raw.Offset), int(raw.Offset+raw.Length), hint))
+		}
+	}
 	section := ""
-	var out []ConfigurationField
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			section = strings.TrimSpace(trimmed[1 : len(trimmed)-1])
-			continue
-		}
-		if trimmed == "" || strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		key, raw, ok := strings.Cut(trimmed, "=")
-		if !ok {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		path := key
-		if section != "" {
-			path = section + "." + key
-		}
-		value, fieldType := parseScalar(strings.TrimSpace(raw))
-		out = append(out, decorateConfigurationField(ConfigurationField{Path: path, Type: fieldType, Value: value}))
-		if len(out) >= 160 {
-			break
+	arrays := make(map[string]int)
+	for len(fields) < maxVisualFields && parser.NextExpression() {
+		node := parser.Expression()
+		switch node.Kind {
+		case tomlspan.Table, tomlspan.ArrayTable:
+			section, _ = keys(node, "", arrays)
+			if node.Kind == tomlspan.ArrayTable {
+				index := arrays[section]
+				arrays[section]++
+				section = configIndexPath(section, index)
+			}
+		case tomlspan.KeyValue:
+			path, start := keys(node, section, nil)
+			visit(node.Value(), path, leadingConfigComments(source, start, "#"), 0)
 		}
 	}
-	return out
+	return fields
 }
 
-func luaNumericFields(content string) []ConfigurationField {
-	var out []ConfigurationField
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
-			continue
-		}
-		left, right, ok := strings.Cut(trimmed, "=")
-		if !ok {
-			continue
-		}
-		name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(left), "local "))
-		if name == "" || strings.ContainsAny(name, " [](){}") {
-			continue
-		}
-		raw := strings.TrimSpace(strings.SplitN(right, "--", 2)[0])
-		value, err := strconv.ParseFloat(raw, 64)
-		if err != nil {
-			continue
-		}
-		min, max := int64(0), int64(1000000)
-		out = append(out, decorateConfigurationField(ConfigurationField{Path: name, Type: "number", Value: value, Min: &min, Max: &max}))
-		if len(out) >= 80 {
-			break
+func yamlConfigFields(source string) []ConfigurationField {
+	// Normalize line endings for the YAML lexer, which reports rune columns.
+	// Compute offsets against the original source to retain CRLF and Unicode.
+	input := strings.ReplaceAll(strings.TrimPrefix(source, utf8BOM), "\r\n", "\n")
+	tree, err := yamlparser.ParseBytes([]byte(input), 0)
+	if err != nil || len(tree.Docs) == 0 {
+		return nil
+	}
+	first := len(source) - len(strings.TrimPrefix(source, utf8BOM))
+	lines := []int{first}
+	for index := range len(source) {
+		if source[index] == '\n' {
+			lines = append(lines, index+1)
 		}
 	}
-	return out
+	tokenStart := func(node yamlast.Node) (int, bool) {
+		position := node.GetToken().Position
+		if position == nil || position.Line < 1 || position.Line > len(lines) || position.Column < 1 {
+			return 0, false
+		}
+		start := lines[position.Line-1]
+		column, ok := configRuneColumn(source[start:], position.Column)
+		return start + column, ok
+	}
+	var fields []ConfigurationField
+	var visit func(yamlast.Node, string, string, int)
+	visit = func(node yamlast.Node, path, hint string, depth int) {
+		if node == nil || len(fields) >= maxVisualFields || depth > maxVisualDepth {
+			return
+		}
+		switch value := node.(type) {
+		case *yamlast.MappingNode:
+			for _, entry := range value.Values {
+				visit(entry, path, "", depth+1)
+			}
+			return
+		case *yamlast.MappingValueNode:
+			var description string
+			if start, ok := tokenStart(value.Key); ok {
+				description = leadingConfigComments(source, start, "#")
+			}
+			visit(value.Value, configKeyPath(path, value.Key.GetToken().Value), description, depth+1)
+			return
+		case *yamlast.SequenceNode:
+			for index, item := range value.Values {
+				visit(item, configIndexPath(path, index), "", depth+1)
+			}
+			return
+		}
+		start, ok := tokenStart(node)
+		raw := strings.TrimSpace(node.GetToken().Origin)
+		// Folded, literal and multi-line values can own surrounding layout.
+		// Offer fields only when the original token has a precise scalar span.
+		if !ok || raw == "" || strings.ContainsAny(raw, "\r\n") || !strings.HasPrefix(source[start:], raw) {
+			return
+		}
+		var kind string
+		var value any
+		switch scalar := node.(type) {
+		case *yamlast.StringNode:
+			value, kind = scalar.GetValue(), "string"
+		case *yamlast.BoolNode:
+			value, kind = scalar.GetValue(), "boolean"
+		case *yamlast.IntegerNode:
+			value, kind = configNumber(json.Number(fmt.Sprint(scalar.GetValue())), true)
+		case *yamlast.FloatNode:
+			number := scalar.Value
+			if math.IsInf(number, 0) || math.IsNaN(number) {
+				return
+			}
+			value, kind = number, "number"
+		default:
+			return
+		}
+		fields = append(fields, newConfigField(path, kind, value, start, start+len(raw), hint))
+	}
+	for index, document := range tree.Docs {
+		path := ""
+		if len(tree.Docs) > 1 {
+			path = configIndexPath("", index)
+		}
+		visit(document.Body, path, "", 0)
+	}
+	return fields
 }
 
-func parseScalar(raw string) (any, string) {
-	if value, err := strconv.ParseBool(strings.ToLower(raw)); err == nil {
-		return value, "boolean"
+var luaReserved = map[string]bool{
+	"and": true, "break": true, "do": true, "else": true, "elseif": true, "end": true,
+	"false": true, "for": true, "function": true, "goto": true, "if": true, "in": true,
+	"local": true, "nil": true, "not": true, "or": true, "repeat": true, "return": true,
+	"then": true, "true": true, "until": true, "while": true,
+}
+
+type luaConfigParser struct {
+	source string
+	at     int
+	fields []ConfigurationField
+}
+
+func safeLuaConfiguration(content []byte) bool {
+	_, ok := luaConfigFields(string(content))
+	return ok
+}
+
+func luaConfigFields(source string) ([]ConfigurationField, bool) {
+	p := luaConfigParser{source: source}
+	if strings.HasPrefix(source, utf8BOM) {
+		p.at = len(utf8BOM)
 	}
-	if value, err := strconv.ParseFloat(raw, 64); err == nil {
-		return value, "number"
+	declared := make(map[string]bool)
+	for p.skip(); p.at < len(source); p.skip() {
+		start := p.at
+		word := p.word()
+		switch word {
+		case "local":
+			p.skip()
+			start = p.at
+			word = p.word()
+		case "return":
+			p.skip()
+			if p.peek() == '{' {
+				if !p.value("", "", 0) {
+					return nil, false
+				}
+			} else if !declared[p.word()] {
+				return nil, false
+			}
+			p.skip()
+			p.consume(';')
+			p.skip()
+			if p.at != len(source) {
+				return nil, false
+			}
+			return p.fields, true
+		}
+		if word == "" || luaReserved[word] || !p.consume('=') {
+			return nil, false
+		}
+		hint := leadingConfigComments(source, start, "--")
+		if hint == "" {
+			lineStart := strings.LastIndexByte(source[:start], '\n') + 1
+			if local := strings.Index(source[lineStart:start], "local"); local >= 0 {
+				hint = leadingConfigComments(source, lineStart+local, "--")
+			}
+		}
+		if !p.value(word, hint, 0) {
+			return nil, false
+		}
+		declared[word] = true
+		p.consume(';')
 	}
-	return strings.Trim(raw, `"'`), "string"
+	return p.fields, len(declared) > 0
+}
+
+func (p *luaConfigParser) peek() byte {
+	if p.at == len(p.source) {
+		return 0
+	}
+	return p.source[p.at]
+}
+
+func (p *luaConfigParser) skip() {
+	for p.at < len(p.source) {
+		char := p.peek()
+		if jsonSpace(char) {
+			p.at++
+			continue
+		}
+		if !strings.HasPrefix(p.source[p.at:], "--") {
+			break
+		}
+		p.at += 2
+		rest := p.source[p.at:]
+		if len(rest) > 1 && rest[0] == '[' {
+			open := 1
+			for open < len(rest) && rest[open] == '=' {
+				open++
+			}
+			if open < len(rest) && rest[open] == '[' {
+				close := "]" + rest[1:open] + "]"
+				index := strings.Index(rest[open+1:], close)
+				if index < 0 {
+					// Leave the unmatched '[' for the grammar to reject.
+					return
+				}
+				p.at += open + 1 + index + len(close)
+				continue
+			}
+		}
+		end := strings.IndexAny(rest, "\r\n")
+		if end < 0 {
+			p.at = len(p.source)
+		} else {
+			p.at += end
+		}
+	}
+}
+
+func (p *luaConfigParser) consume(char byte) bool {
+	p.skip()
+	if p.peek() != char {
+		return false
+	}
+	p.at++
+	return true
+}
+
+func isLuaLetter(char byte) bool {
+	return char == '_' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'
+}
+
+func (p *luaConfigParser) word() string {
+	start := p.at
+	if !isLuaLetter(p.peek()) {
+		return ""
+	}
+	p.at++
+	for char := p.peek(); isLuaLetter(char) || char >= '0' && char <= '9'; char = p.peek() {
+		p.at++
+	}
+	return p.source[start:p.at]
+}
+
+func (p *luaConfigParser) value(path, hint string, depth int) bool {
+	if depth > maxVisualDepth {
+		return false
+	}
+	p.skip()
+	start := p.at
+	var value any
+	var kind string
+	switch p.peek() {
+	case '{':
+		p.at++
+		for index := 1; !p.consume('}'); {
+			keyStart := p.at
+			description := leadingConfigComments(p.source, keyStart, "--")
+			key := p.word()
+			child := configIndexPath(path, index)
+			if key != "" && !luaReserved[key] && p.consume('=') {
+				child = configKeyPath(path, key)
+			} else {
+				p.at = keyStart
+				index++
+			}
+			if !p.value(child, description, depth+1) {
+				return false
+			}
+			if !p.consume(',') && !p.consume(';') {
+				return p.consume('}')
+			}
+		}
+		return true
+	case '"', '\'':
+		text, ok := p.quoted()
+		if !ok {
+			return false
+		}
+		value, kind = text, "string"
+	default:
+		switch name := p.word(); name {
+		case "true", "false":
+			value, kind = name == "true", "boolean"
+		case "nil":
+			return true
+		case "":
+			raw := luaLiteralNumber.FindString(p.source[p.at:])
+			if raw == "" {
+				return false
+			}
+			p.at += len(raw)
+			value, kind = simpleConfigNumber(raw)
+		default:
+			return false
+		}
+	}
+	if len(p.fields) < maxVisualFields {
+		p.fields = append(p.fields, newConfigField(path, kind, value, start, p.at, hint))
+	}
+	return true
+}
+
+func (p *luaConfigParser) quoted() (string, bool) {
+	quote := p.peek()
+	p.at++
+	var decoded strings.Builder
+	for p.at < len(p.source) {
+		start := p.at
+		char := p.peek()
+		p.at++
+		switch char {
+		case quote:
+			text := decoded.String()
+			return text, utf8.ValidString(text)
+		case '\n', '\r':
+			return "", false
+		case '\\':
+			if p.at == len(p.source) {
+				return "", false
+			}
+			if next := p.peek(); next >= '0' && next <= '9' {
+				for p.at-start <= 3 && p.peek() >= '0' && p.peek() <= '9' {
+					p.at++
+				}
+				value, err := strconv.ParseUint(p.source[start+1:p.at], 10, 8)
+				if err != nil {
+					return "", false
+				}
+				decoded.WriteByte(byte(value))
+				continue
+			}
+			if next := p.peek(); next == '\'' || next == '"' {
+				decoded.WriteByte(next)
+				p.at++
+				continue
+			}
+			if !strings.ContainsRune("abfnrtvx\\", rune(p.peek())) {
+				return "", false
+			}
+			char, multi, tail, err := strconv.UnquoteChar(p.source[start:], quote)
+			if err != nil {
+				return "", false
+			}
+			p.at = len(p.source) - len(tail)
+			if multi {
+				decoded.WriteRune(char)
+			} else {
+				decoded.WriteByte(byte(char))
+			}
+		default:
+			decoded.WriteByte(char)
+		}
+	}
+	return "", false
 }
 
 func fieldLabel(path string) string {
@@ -1197,9 +1693,12 @@ func fieldLabel(path string) string {
 }
 
 func decorateConfigurationField(field ConfigurationField) ConfigurationField {
+	hasAuthorDescription := field.Description != ""
 	field.Label = fieldLabel(field.Path)
 	field.Group = "常规设置"
-	field.Description = "配置路径：" + field.Path
+	if field.Description == "" {
+		field.Description = "配置路径：" + field.Path
+	}
 	leaf := field.Path
 	if separator := strings.LastIndex(field.Path, "."); separator >= 0 {
 		leaf = field.Path[separator+1:]
@@ -1207,7 +1706,9 @@ func decorateConfigurationField(field ConfigurationField) ConfigurationField {
 	if field.Label == leaf {
 		field.Label = "自定义配置项"
 		field.Group = "自定义设置"
-		field.Description = "此字段尚未收录中文说明，请结合原始配置路径确认含义。"
+		if !hasAuthorDescription {
+			field.Description = "此字段尚未收录中文说明，请结合原始配置路径确认含义。"
+		}
 	}
 	return field
 }

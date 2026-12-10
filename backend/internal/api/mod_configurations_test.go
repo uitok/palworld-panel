@@ -160,3 +160,41 @@ func newModConfigurationPermissionRouter(t *testing.T, role Role) (*gin.Engine, 
 	server.registerModConfigurationRoutes(api)
 	return router, files[0]
 }
+
+func TestModConfigurationPreviewUsesUnsavedJSONC(t *testing.T) {
+	router, file := newModConfigurationPermissionRouter(t, RoleOperator)
+	draft := "{\n  // A 🐾 hint\n  \"Enabled\": false,\n}\n"
+	body, err := json.Marshal(map[string]string{"format": "jsonc", "content": draft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/mods/configurations/preview", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	authorizeTestRequest(request)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("preview status = %d: %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Data []mods.ConfigurationPreviewField `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || len(result.Data) != 1 {
+		t.Fatalf("preview = %#v, %v", result, err)
+	}
+	field := result.Data[0]
+	if field.Path != "Enabled" || field.Value != false || field.Description != "A 🐾 hint" || field.End-field.Start != 5 {
+		t.Fatalf("field = %#v", field)
+	}
+	get := httptest.NewRequest(http.MethodGet, "/api/mods/mod_permission/files/"+file.ID, nil)
+	authorizeTestRequest(get)
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, get)
+	var document struct {
+		Data mods.ConfigDocument `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil || document.Data.File.Revision != file.Revision ||
+		document.Data.Content != "{\"Enabled\":true}" {
+		t.Fatalf("on-disk content = %#v, %v", document, err)
+	}
+}

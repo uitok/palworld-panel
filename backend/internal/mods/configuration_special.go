@@ -230,6 +230,9 @@ func findCaseInsensitiveChild(parent, name string, directory bool) (string, bool
 }
 
 func adapterReloadBehavior(adapterID string) string {
+	if strings.HasPrefix(adapterID, universalConfigPrefix) {
+		return "restart_required"
+	}
 	for _, definition := range adapterRegistry() {
 		if definition.ID == adapterID {
 			return definition.ReloadBehavior
@@ -402,7 +405,14 @@ func configurationRestartPending(ctx context.Context, m Manager) bool {
 }
 
 func (m Manager) RunConfigurationAction(ctx context.Context, adapterID string, request ConfigurationActionRequest) (ConfigurationActionResult, error) {
-	switch strings.TrimSpace(adapterID) {
+	adapterID = strings.TrimSpace(adapterID)
+	if strings.HasPrefix(adapterID, universalConfigPrefix) {
+		if request.Action != ConfigurationActionInitialize {
+			return ConfigurationActionResult{}, configFailure("configuration_action_not_supported", fmt.Errorf("discovered adapters only support initialize"))
+		}
+		return m.initializeUniversalConfiguration(ctx, adapterID)
+	}
+	switch adapterID {
 	case "palzones":
 		if request.Action != ConfigurationActionInitialize {
 			return ConfigurationActionResult{}, configFailure("configuration_action_not_supported", fmt.Errorf("PalZones only supports initialize"))
