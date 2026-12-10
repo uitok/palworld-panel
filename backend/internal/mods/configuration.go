@@ -183,6 +183,8 @@ func adapterRegistry() []adapterDefinition {
 		{ID: "quality-of-life", Name: "QualityOfLife", Description: "多人服务器专用 JSON 文件（字段随 Mod 版本）", WorkshopID: "3761921027", ReloadBehavior: "restart_required", resolve: resolveQualityOfLifeAdapter},
 		{ID: "palzones", Name: "PalZones", Description: "区域权限、等级限制与伤害规则配置", ReloadBehavior: "restart_required", resolve: resolvePalZonesAdapter},
 		{ID: "glider-restoration", Name: "滑翔帕鲁外观恢复", Description: "恢复滑翔帕鲁外观，并检查 PalSchema 与 UE4SS 依赖", WorkshopID: gliderRestorationWorkshopID, ReloadBehavior: "restart_required", resolve: resolveGliderRestorationAdapter},
+		{ID: "palsync", Name: "PalSync", Description: "发现服务器上已安装的配置文件（字段随 Mod 版本）", WorkshopID: palSyncWorkshopID, ReloadBehavior: "restart_required", resolve: resolvePalSyncAdapter},
+		{ID: "resource-sharing", Name: "资源互通", Description: "发现服务器上已安装的配置文件（字段随 Mod 版本）", WorkshopID: resourceSharingWorkshopID, ReloadBehavior: "restart_required", resolve: resolveResourceSharingAdapter},
 	}
 }
 
@@ -493,6 +495,10 @@ func (m Manager) listConfigTargets(base configTarget) ([]ConfigFile, error) {
 }
 
 func (m Manager) scanConfigTargets(base configTarget) ([]configTarget, error) {
+	return m.scanEditableConfigTargets(base, isEditableConfigName)
+}
+
+func (m Manager) scanEditableConfigTargets(base configTarget, editableName func(string) bool) ([]configTarget, error) {
 	root, err := m.validateConfigRoot(base.root)
 	if err != nil {
 		return nil, err
@@ -526,7 +532,7 @@ func (m Manager) scanConfigTargets(base configTarget) ([]configTarget, error) {
 			}
 			return nil
 		}
-		if !info.Mode().IsRegular() || !isEditableConfigName(entry.Name()) || info.Size() > MaxConfigFileBytes {
+		if !info.Mode().IsRegular() || !editableName(entry.Name()) || info.Size() > MaxConfigFileBytes {
 			return nil
 		}
 		relative, err := filepath.Rel(root, path)
@@ -570,7 +576,12 @@ func (m Manager) readConfigTarget(target configTarget) (ConfigDocument, error) {
 	if err != nil {
 		return ConfigDocument{}, err
 	}
-	return ConfigDocument{File: file, Content: string(content), Format: strings.TrimPrefix(file.Extension, "."), Fields: configFields(file.Extension, content)}, nil
+	var fields []ConfigurationField
+	// Lua discovery does not imply that the mod's executable fields have a known schema.
+	if file.Extension != ".lua" || !strings.HasPrefix(target.scope, "discovery:") {
+		fields = configFields(file.Extension, content)
+	}
+	return ConfigDocument{File: file, Content: string(content), Format: strings.TrimPrefix(file.Extension, "."), Fields: fields}, nil
 }
 
 func (m Manager) secureReadTarget(target configTarget) ([]byte, fs.FileInfo, error) {

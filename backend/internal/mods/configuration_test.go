@@ -302,7 +302,7 @@ func TestDedicatedConfigurationAdapters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(adapters) != 7 {
+	if len(adapters) != 9 {
 		t.Fatalf("adapters = %#v", adapters)
 	}
 	for _, adapter := range adapters[:5] {
@@ -334,6 +334,121 @@ func TestDedicatedConfigurationAdapters(t *testing.T) {
 		Revision: qualityDocument.File.Revision,
 	}); configurationErrorCode(err) != "configuration_parse_failed" {
 		t.Fatalf("invalid quality-of-life JSON error = %v", err)
+	}
+}
+
+func TestDiscoveredWorkshopConfigurationAdapters(t *testing.T) {
+	for _, test := range []struct {
+		id, name, workshopID string
+		dependencies         int
+	}{
+		{"palsync", "PalSync", "3609943545", 2},
+		{"resource-sharing", "资源互通", "3763145359", 1},
+	} {
+		t.Run(test.id, func(t *testing.T) {
+			manager, store, _ := newConfigurationTestManager(t)
+			modRoot := filepath.Join(manager.cfg.WorkshopModsDir(), test.id)
+			if err := store.UpsertMod(t.Context(), db.Mod{
+				ID: test.id, Name: test.name, WorkshopID: test.workshopID, Path: modRoot,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			adapter := findConfigurationAdapter(t, manager, test.id)
+			if adapter.Name != test.name || adapter.WorkshopID != test.workshopID ||
+				adapter.ReloadBehavior != "restart_required" ||
+				adapter.ReferenceURLs["steam"] != "https://steamcommunity.com/sharedfiles/filedetails/?id="+test.workshopID ||
+				adapter.Status != ConfigurationStatusNotInstalled || adapter.Installed || adapter.Configured {
+				t.Fatalf("missing installation = %#v", adapter)
+			}
+			for _, filename := range []string{"INFO.json", "InstallManifest.json", "PalModSettings.ini", "README.txt", "mod.dll"} {
+				writeConfigurationTestFile(t, filepath.Join(modRoot, filename), "{}")
+			}
+			writeConfigurationTestFile(t, filepath.Join(modRoot, "binary.cfg"), "\x00\xff")
+			adapter = findConfigurationAdapter(t, manager, test.id)
+			if adapter.Status != ConfigurationStatusNotConfigured || !adapter.Installed || adapter.Configured || len(adapter.Files) != 0 {
+				t.Fatalf("empty installation = %#v", adapter)
+			}
+			for name, body := range map[string]string{
+				"settings.JSON": `{"UpstreamNewOption":true}`, "options.ini": "enabled=true\n",
+				"options.toml": "enabled=true\n", "options.cfg": "enabled=true\n", "options.yml": "enabled: true\n",
+				"options.yaml": "enabled: true\n", "config.lua": "Count = 1\n",
+			} {
+				writeConfigurationTestFile(t, filepath.Join(modRoot, "Config", name), body)
+			}
+			for _, dependency := range adapter.Dependencies {
+				dependencyRoot := filepath.Join(manager.cfg.WorkshopModsDir(), dependency.ID)
+				if err := os.MkdirAll(dependencyRoot, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.UpsertMod(t.Context(), db.Mod{
+					ID: dependency.ID, WorkshopID: dependency.WorkshopID, Path: dependencyRoot,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			adapter = findConfigurationAdapter(t, manager, test.id)
+			if adapter.Status != ConfigurationStatusReady || !adapter.Installed || !adapter.Available || !adapter.Configured ||
+				len(adapter.Files) != 7 || len(adapter.Dependencies) != test.dependencies {
+				t.Fatalf("configured installation = %#v", adapter)
+			}
+			for _, dependency := range adapter.Dependencies {
+				if !dependency.Required || !dependency.Installed || dependency.ModID == "" {
+					t.Fatalf("dependency = %#v", dependency)
+				}
+			}
+			for _, file := range adapter.Files {
+				switch file.Name {
+				case "settings.JSON":
+					document, err := manager.GetConfiguration(t.Context(), adapter.ID, file.ID)
+					if err != nil || len(document.Fields) != 1 || document.Fields[0].Path != "UpstreamNewOption" {
+						t.Fatalf("discovered fields = %#v, %v", document, err)
+					}
+					written, err := manager.WriteConfiguration(t.Context(), adapter.ID, file.ID, ConfigWriteRequest{
+						Content: `{"UpstreamNewOption":false}`, Revision: document.File.Revision,
+					})
+					if err != nil || written.Content != `{"UpstreamNewOption":false}` {
+						t.Fatalf("JSON write = %#v, %v", written, err)
+					}
+				case "config.lua":
+					if !file.Executable {
+						t.Fatalf("Lua file risk omitted: %#v", file)
+					}
+					document, err := manager.GetConfiguration(t.Context(), adapter.ID, file.ID)
+					if err != nil || document.Content != "Count = 1\n" || len(document.Fields) != 0 {
+						t.Fatalf("Lua raw editor document = %#v, %v", document, err)
+					}
+					if _, err := manager.WriteConfiguration(t.Context(), adapter.ID, file.ID, ConfigWriteRequest{
+						Content: "Count = 2\n", Revision: file.Revision,
+					}); configurationErrorCode(err) != "executable_confirmation_required" {
+						t.Fatalf("unconfirmed Lua write error = %v", err)
+					}
+				}
+			}
+			if adapter = findConfigurationAdapter(t, manager, test.id); adapter.Status != ConfigurationStatusRestartRequired {
+				t.Fatalf("post-write status = %#v", adapter)
+			}
+		})
+	}
+}
+
+func TestDiscoveredNativeConfigurationAdapters(t *testing.T) {
+	for _, test := range []struct {
+		id, modDirectory string
+	}{
+		{"palsync", "pAlSyNc"},
+		{"resource-sharing", "rEsOuRcEsHaRiNg"},
+	} {
+		for _, loader := range []string{"uE4sS", "pAlScHeMa"} {
+			t.Run(test.id+"/"+loader, func(t *testing.T) {
+				manager, _, _ := newConfigurationTestManager(t)
+				modRoot := filepath.Join(manager.cfg.Win64Dir(), loader, "mOdS", test.modDirectory)
+				writeConfigurationTestFile(t, filepath.Join(modRoot, "settings.yml"), "enabled: true\n")
+				adapter := findConfigurationAdapter(t, manager, test.id)
+				if !adapter.Installed || !adapter.Configured || len(adapter.Files) != 1 || adapter.Files[0].Path != "settings.yml" {
+					t.Fatalf("native installation = %#v", adapter)
+				}
+			})
+		}
 	}
 }
 

@@ -133,6 +133,8 @@ func TestRunWorkshopImportKeepsDockerWineBranch(t *testing.T) {
 	}
 	fake := &fakeNativeWorkshopDownloader{ensureErr: errors.New("native path must not run")}
 	manager.native = fake
+	runner := &fakeWorkshopDownloadRunner{imageErr: errors.New("fixture image check failed")}
+	manager.runner = runner
 	job, directory := newWorkshopImportJob(t, manager, store, "wine-workshop")
 
 	manager.runWorkshopImport(t.Context(), job.ID, "123456789", false, WorkshopItem{}, directory)
@@ -145,6 +147,9 @@ func TestRunWorkshopImportKeepsDockerWineBranch(t *testing.T) {
 	}
 	if fake.ensureCalls != 0 || fake.downloadCalls != 0 {
 		t.Fatalf("native path ran in Wine mode: %#v", fake)
+	}
+	if runner.inspectCalls != 1 || runner.buildCalls != 0 || runner.downloadCalls != 0 {
+		t.Fatalf("Wine runner calls = inspect %d, build %d, download %d", runner.inspectCalls, runner.buildCalls, runner.downloadCalls)
 	}
 }
 
