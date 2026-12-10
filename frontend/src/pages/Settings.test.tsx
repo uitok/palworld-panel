@@ -276,6 +276,7 @@ describe('Settings page', () => {
   it('saves separate installation and community proxy credentials without displaying passwords', async () => {
     renderSettings();
 
+    fireEvent.click(await screen.findByRole('button', { name: /高级：按用途分别配置代理/ }));
     const proxyInputs = await screen.findAllByLabelText('代理 URL');
     fireEvent.change(proxyInputs[0], { target: { value: 'http://proxy-user:install-secret@127.0.0.1:7890' } });
     fireEvent.change(proxyInputs[1], { target: { value: 'socks5://community-user:community-secret@127.0.0.1:10808' } });

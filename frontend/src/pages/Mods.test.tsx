@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
     list: vi.fn(),
     workshopStatus: vi.fn(),
     workshopAuthStatus: vi.fn(),
+    workshopQRAuthStatus: vi.fn().mockResolvedValue({ state: 'idle' }),
+    startWorkshopQRAuth: vi.fn().mockResolvedValue({ state: 'idle' }),
+    cancelWorkshopQRAuth: vi.fn().mockResolvedValue({ state: 'idle' }),
     startWorkshopAuth: vi.fn(),
     verifyWorkshopAuth: vi.fn(),
     clearWorkshopAuth: vi.fn(),
@@ -212,6 +215,7 @@ describe('Mods Workshop store', () => {
     await waitFor(() => expect(mocks.modsApi.searchWorkshop).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: '配置 Steam 登录' }));
     const dialog = await screen.findByRole('dialog', { name: '登录 Steam 以使用 Workshop' });
+    fireEvent.click(screen.getByRole('button', { name: '账号密码登录（SteamCMD 兼容）' }));
     expect(dialog.querySelector('input[type="password"]')).not.toBeNull();
 
     fireEvent.change(screen.getByLabelText('Steam 账户名'), { target: { value: 'steam_account' } });
@@ -237,6 +241,7 @@ describe('Mods Workshop store', () => {
 
     renderMods();
     fireEvent.click(await screen.findByRole('button', { name: '配置 Steam 登录' }));
+    fireEvent.click(await screen.findByRole('button', { name: '账号密码登录（SteamCMD 兼容）' }));
     fireEvent.change(screen.getByLabelText('Steam 账户名'), { target: { value: 'steam_account' } });
     fireEvent.change(screen.getByLabelText('Steam 密码'), { target: { value: 'fixture password' } });
     fireEvent.click(screen.getByRole('button', { name: '保存并验证登录' }));

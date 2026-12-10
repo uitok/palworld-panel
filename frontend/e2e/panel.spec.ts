@@ -206,6 +206,7 @@ test('Workshop credential dialog uses the full viewport instead of the transform
   expect(box?.height).toBe(720);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(dialog.getByText('请输入用于 Workshop 下载的 Steam 账户名和密码。')).toBeVisible();
+  await dialog.getByRole('button', { name: '账号密码登录（SteamCMD 兼容）' }).click();
   await expect(dialog.getByLabel('Steam 密码')).toBeVisible();
 });
 

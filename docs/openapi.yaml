@@ -839,6 +839,13 @@ paths:
     post: {operationId: downloadWorkshopItem, tags: [content], x-palpanel-permission: 'mods:write', requestBody: *jsonRequest, responses: *writeResponses}
   /mods/configurations:
     get: {operationId: listModConfigurations, tags: [content], x-palpanel-permission: read, responses: {'200': *modConfigAdapters, '401': *error}}
+  /mods/configurations/preview:
+    post:
+      operationId: previewModConfiguration
+      tags: [content]
+      x-palpanel-permission: read
+      requestBody: *jsonRequest
+      responses: {'200': *success, '400': *error, '401': *error, '413': *error}
   /mods/configurations/{adapter}:
     parameters: [{name: adapter, in: path, required: true, schema: {type: string}}]
     get:
