@@ -46,6 +46,14 @@ const warningLabel = (warnings: string[], t: Translator) => {
   return parts.join(t('saveIndex.warningSeparator')) || t('saveIndex.warningCount', { count: warnings.length });
 };
 
+const SaveIndexAutoRefresh: React.FC<{ onRefresh: () => void | Promise<unknown> }> = ({ onRefresh }) => {
+  useEventStream({
+    topics: ['save.index'],
+    onRefresh,
+  });
+  return null;
+};
+
 export const SaveIndexStatusBar: React.FC<SaveIndexStatusBarProps> = ({
   status,
   loading = false,
@@ -61,6 +69,7 @@ export const SaveIndexStatusBar: React.FC<SaveIndexStatusBarProps> = ({
   const syncing = isRebuilding || Boolean(status?.stale && !hasError);
   const showError = hasError && !syncing;
   const oodleUnavailable = status?.oodle_available === false;
+  const shouldListenSaveIndex = Boolean(status?.enabled && status.stale);
   const tone = showError
     ? 'border-amber-200/80 bg-amber-50 text-amber-900'
     : syncing
@@ -68,14 +77,6 @@ export const SaveIndexStatusBar: React.FC<SaveIndexStatusBarProps> = ({
       : state === 'ready'
         ? 'border-emerald-200/80 bg-emerald-50 text-emerald-800'
         : 'border-slate-200/80 bg-slate-50 text-slate-700';
-
-  // List responses include the status. Refetch them together when the
-  // rebuild completes. The stream's fallback also covers a missed event.
-  useEventStream({
-    topics: ['save.index'],
-    enabled: Boolean(status?.enabled && status.stale),
-    onRefresh,
-  });
   const counts = status?.counts;
   const warnings = status?.warnings ?? [];
   const errorKey = status?.error_code ? errorCodeHint[status.error_code] : undefined;
@@ -90,6 +91,7 @@ export const SaveIndexStatusBar: React.FC<SaveIndexStatusBarProps> = ({
 
   return (
     <div className={`rounded-xl border px-3 py-2.5 text-sm font-semibold ${tone}`}>
+      {shouldListenSaveIndex && <SaveIndexAutoRefresh onRefresh={onRefresh} />}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/60">

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"unicode"
 
 	"palpanel/internal/appconfig"
+	"palpanel/internal/atomicfile"
 	"palpanel/internal/palconfig"
 )
 
@@ -81,7 +83,14 @@ func (m Manager) InitializeConfig(_ context.Context) error {
 	if err != nil {
 		return err
 	}
-	return atomicWritePrivate(path, []byte(palconfig.Serialize(settings)))
+	return writePalworldSettingsFile(path, []byte(palconfig.Serialize(settings)))
+}
+
+func writePalworldSettingsFile(path string, content []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(path, content, 0o600)
 }
 
 func (m Manager) validatePalworldSettingsPath(path string) error {
@@ -215,14 +224,14 @@ func (m Manager) saveStartupRoom(ctx context.Context, rawStartup string, room St
 	} else {
 		content = patchStartupRoomINI(string(original), updates)
 	}
-	if err := atomicWritePrivate(path, []byte(content)); err != nil {
+	if err := writePalworldSettingsFile(path, []byte(content)); err != nil {
 		return StartupRoom{}, err
 	}
 	if err := m.store.SetKVs(ctx, values); err != nil {
 		if original == nil {
 			return StartupRoom{}, errors.Join(err, os.Remove(path))
 		}
-		return StartupRoom{}, errors.Join(err, atomicWritePrivate(path, original))
+		return StartupRoom{}, errors.Join(err, writePalworldSettingsFile(path, original))
 	}
 	return startupRoom(settings, pending), nil
 }
