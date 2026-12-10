@@ -1,9 +1,15 @@
+import { useI18n, type TranslationKey } from '../../i18n';
+import { dictionaries } from '../../i18n/locales/index.ts';
 import type React from 'react';
 import { AlertTriangle, CheckCircle2, Plus, Save, Shield } from 'lucide-react';
 import type { FieldSchema } from '../../types';
 import { coerceInitialValue, groupLabels, type usePalworldIni } from './usePalworldIni';
 
+const isKnownSchemaKey = (key: string): key is TranslationKey =>
+  Object.prototype.hasOwnProperty.call(dictionaries['en-US'], key);
+
 export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldIni> }> = ({ config }) => {
+  const { t } = useI18n();
   const {
     activeFields, activeGroup, applyConfigDraft, clearSecrets, configDraft, dirtyKeys, draft, errorCount, formatIssues,
     groups, issues, originalKeys, path, pendingRestart, save, setActiveGroup, setClearSecrets,
@@ -16,10 +22,10 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
         <div className="rounded-2xl border border-amber-100 bg-amber-50 px-5 py-4">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-800">
             <AlertTriangle size={16} />
-            配置已写入，等待重启生效
+            {t('settingsComponents.iniRestartPending')}
           </div>
           <p className="mt-1 text-[11px] font-medium leading-relaxed text-amber-700">
-            PalWorldSettings.ini 修改后需要重启 Palworld 服务端。启动后的状态接口会清除待重启标记。
+            {t('settingsComponents.restartForIniHelp')}
           </p>
         </div>
       )}
@@ -27,26 +33,26 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
       {formatIssues.some((issue) => issue.code === 'string_not_quoted') && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
           <AlertTriangle size={15} />
-          密码字符串格式不正确，将在应用草稿时自动修复。
+          {t('settingsComponents.malformedPasswords')}
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="rounded-3xl border border-slate-100 bg-white p-4 shadow-[0_2px_12px_-3px_rgba(15,23,42,0.02)]">
           <div className="mb-4 rounded-2xl bg-slate-50 p-4">
-            <p className="text-[11px] font-semibold text-slate-400">配置规范</p>
-            <p className="mt-1 text-sm font-bold text-slate-800">配置规范 {version}</p>
+            <p className="text-[11px] font-semibold text-slate-400">{t('settingsComponents.configSpec')}</p>
+            <p className="mt-1 text-sm font-bold text-slate-800">{t('settingsComponents.configSpec') + ' '}{version}</p>
             <dl className="mt-3 grid gap-1.5 text-[10px] font-semibold text-slate-500">
-              <div className="flex justify-between gap-3"><dt>游戏版本</dt><dd>{versionInfo?.game_version || '离线未知'}</dd></div>
-              <div className="flex justify-between gap-3"><dt>当前 Build</dt><dd>{versionInfo?.current_build_id || '未知'}</dd></div>
-              <div className="flex justify-between gap-3"><dt>最新 Build</dt><dd>{versionInfo?.latest_build_id || '未检查'}</dd></div>
+              <div className="flex justify-between gap-3"><dt>{t('settingsComponents.iniGameVersion')}</dt><dd>{versionInfo?.game_version || t('settingsComponents.iniOfflineUnknown')}</dd></div>
+              <div className="flex justify-between gap-3"><dt>{t('settingsComponents.iniCurrentBuild')}</dt><dd>{versionInfo?.current_build_id || t('settingsComponents.iniUnknown')}</dd></div>
+              <div className="flex justify-between gap-3"><dt>{t('settingsComponents.iniLatestBuild')}</dt><dd>{versionInfo?.latest_build_id || t('settingsComponents.iniUnchecked')}</dd></div>
               <div className="flex justify-between gap-3">
-                <dt>兼容状态</dt>
-                <dd>{versionInfo?.compatible === true ? '兼容' : versionInfo?.compatible === false ? '不匹配' : '待运行确认'}</dd>
+                <dt>{t('settingsComponents.iniCompatibilityStatus')}</dt>
+                <dd>{versionInfo?.compatible === true ? t('settingsComponents.iniCompatible') : versionInfo?.compatible === false ? t('settingsComponents.iniIncompatible') : t('settingsComponents.iniVerifyWhenRunning')}</dd>
               </div>
             </dl>
             <p className="mt-2 break-all text-[10px] font-medium leading-relaxed text-slate-400">
-              {path || '配置文件尚未初始化'}
+              {path || t('settingsComponents.iniUninitialized')}
             </p>
           </div>
 
@@ -74,7 +80,7 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
               ))
             ) : (
               <p className="rounded-2xl bg-slate-50 p-4 text-xs font-semibold text-slate-400">
-                后端未返回配置 schema。请先完成开服初始化，或检查 `/config/palworld/schema`。
+                {t('settingsComponents.missingSchema')}
               </p>
             )}
           </div>
@@ -83,9 +89,9 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
         <section className="min-w-0 rounded-3xl border border-slate-100 bg-white p-5 shadow-[0_2px_12px_-3px_rgba(15,23,42,0.02)]">
           <div className="mb-5 flex flex-col gap-3 border-b border-slate-100 pb-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h3 className="text-[16px] font-bold text-slate-800">{groupLabels[activeGroup] || activeGroup}</h3>
+              <h3 className="text-[16px] font-bold text-slate-800">{groupLabels[activeGroup] ? t(groupLabels[activeGroup]) : activeGroup}</h3>
               <p className="mt-1 text-xs font-medium text-slate-400">
-                字段来自后端 `/config/palworld/schema`，保存前会执行后端校验。
+                {t('settingsComponents.schemaHelp')}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -95,7 +101,7 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
                 className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 <CheckCircle2 size={14} />
-                校验
+                {t('settingsComponents.validate')}
               </button>
               <button
                 type="button"
@@ -103,7 +109,7 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
                 className="flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-600"
               >
                 <Save size={14} />
-                保存
+                {t('settingsComponents.saveIni')}
               </button>
               {configDraft && (configDraft.status === 'draft' || configDraft.status === 'failed') && (
                 <button
@@ -112,7 +118,7 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
                   className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
                 >
                   <CheckCircle2 size={14} />
-                  应用草稿
+                  {t('settingsComponents.applyDraft')}
                 </button>
               )}
             </div>
@@ -122,7 +128,7 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
             <div className="mb-5 rounded-2xl border border-slate-100 bg-slate-50 p-4">
               <div className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-700">
                 <Shield size={15} className={errorCount > 0 ? 'text-rose-500' : 'text-amber-500'} />
-                校验结果：{errorCount} 个错误，{warningCount} 个警告
+                {t('settingsComponents.validationResult', { errors: errorCount, warnings: warningCount })}
               </div>
               <div className="grid gap-2">
                 {issues.map((issue, index) => (
@@ -167,7 +173,7 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
             </div>
           ) : (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-12 text-center text-xs font-semibold text-slate-400">
-              暂无可编辑配置字段
+              {t('settingsComponents.noEditableFields')}
             </div>
           )}
 
@@ -178,7 +184,7 @@ export const PalworldIniPanel: React.FC<{ config: ReturnType<typeof usePalworldI
               className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-sky-500 px-6 py-3.5 text-xs font-bold text-white hover:bg-sky-600 sm:w-auto"
             >
               <Save size={15} />
-              保存全部参数
+              {t('settingsComponents.saveAllSettings')}
             </button>
           </div>
         </section>
@@ -196,17 +202,23 @@ const FieldControl: React.FC<{
   clearSecret?: boolean;
   onClearSecret?: (clear: boolean) => void;
 }> = ({ field, value, isSet, onChange, secretConfigured, clearSecret, onClearSecret }) => {
+  const { locale, t } = useI18n();
+  const schemaText = (suffix: string, fallback: string) => {
+    const key = `palworldSchema.${field.key}.${suffix}`;
+    return locale === 'en-US' && isKnownSchemaKey(key) ? t(key) : fallback;
+  };
+  const fieldLabel = schemaText('label', field.label || field.key);
   const commonLabel = (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <span className="break-all text-xs font-bold text-slate-700">{field.label || field.key}</span>
+        <span className="break-all text-xs font-bold text-slate-700">{fieldLabel}</span>
         <p className="mt-0.5 break-all font-mono text-[9px] font-semibold leading-relaxed text-slate-400">
           {field.key}
         </p>
-        <p className="mt-0.5 text-[10px] font-medium leading-relaxed text-slate-400">{field.description}</p>
+        <p className="mt-0.5 text-[10px] font-medium leading-relaxed text-slate-400">{schemaText('description', field.description)}</p>
       </div>
       {field.requires_restart && (
-        <span className="shrink-0 rounded-lg bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-600">需重启</span>
+        <span className="shrink-0 rounded-lg bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-600">{t('settingsComponents.restartRequired')}</span>
       )}
     </div>
   );
@@ -220,7 +232,7 @@ const FieldControl: React.FC<{
         {commonLabel}
         <div className="mt-3 flex items-center justify-between gap-3">
           <span className="text-[10px] font-semibold text-slate-400">
-            {field.default === undefined ? '当前未设置' : `当前未设置，服务端默认 ${field.default}`}
+            {field.default === undefined ? t('settingsComponents.notSet') : t('settingsComponents.unsetServerDefault', { default: String(field.default) })}
           </span>
           <button
             type="button"
@@ -228,7 +240,7 @@ const FieldControl: React.FC<{
             className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100"
           >
             <Plus size={12} />
-            设置
+            {t('settingsComponents.set')}
           </button>
         </div>
       </div>
@@ -246,7 +258,7 @@ const FieldControl: React.FC<{
             onChange={(event) => onChange(event.target.checked)}
             className="h-4 w-4 rounded border-slate-300 text-sky-500 focus:ring-sky-500"
           />
-          {value ? '开启' : '关闭'}
+          {value ? t('settingsComponents.on') : t('settingsComponents.off')}
         </div>
       </label>
     );
@@ -263,7 +275,7 @@ const FieldControl: React.FC<{
         >
           {(field.enum || []).map((item) => (
             <option key={item} value={item}>
-              {field.enum_labels?.[item] || item}
+              {schemaText(item, field.enum_labels?.[item] || item)}
             </option>
           ))}
         </select>
@@ -296,7 +308,7 @@ const FieldControl: React.FC<{
           max={field.max}
           value={String(value ?? '')}
 		  disabled={Boolean(clearSecret)}
-		  placeholder={isSecret && secretConfigured ? '留空以保留现有密码' : undefined}
+		  placeholder={isSecret && secretConfigured ? t('settingsComponents.keepSavedPassword') : undefined}
           onChange={(event) => {
             if (field.type === 'int' || field.type === 'float') {
               onChange(Number(event.target.value));
@@ -311,12 +323,12 @@ const FieldControl: React.FC<{
 		<span className="inline-flex items-center gap-2 text-[11px] font-semibold text-rose-600">
 		  <input
 			type="checkbox"
-			aria-label={`清除${field.label || field.key}`}
+			aria-label={t('settingsComponents.clearNamedPassword', { key: fieldLabel })}
 			checked={Boolean(clearSecret)}
 			onChange={(event) => onClearSecret?.(event.target.checked)}
 			className="h-4 w-4 rounded border-slate-300 text-rose-500 focus:ring-rose-500"
 		  />
-		  清除已保存的密码
+		  {t('settingsComponents.clearSavedPassword')}
 		</span>
 	  )}
     </label>

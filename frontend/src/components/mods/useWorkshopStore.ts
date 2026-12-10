@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, getErrorMessage } from '../../api/client';
 import { modsApi } from '../../api/mods';
@@ -16,6 +17,7 @@ export function useWorkshopStore(
   setActiveJob: (job: Job) => void,
   loadInstalled: () => Promise<void>,
 ) {
+  const { t } = useI18n();
   const [storeQuery, setStoreQuery] = useState('');
   const [storeSort, setStoreSort] = useState('popular');
   const [tagText, setTagText] = useState('');
@@ -129,7 +131,7 @@ export function useWorkshopStore(
   const trackJob = async (job: Job) => {
     setActiveJob(job);
     const done = await tasksApi.waitForJob(job.id, setActiveJob);
-    setMessage(done.status === 'success' ? '任务已完成，重启后生效' : done.error || '任务失败');
+    setMessage(done.status === 'success' ? t('modsComponents.jobRestartRequired') : done.error || t('modsComponents.jobFailed'));
     if (done.error_code && ['steam_login_required', 'steam_guard_required', 'steam_mobile_confirmation_required', 'invalid_steam_credentials'].includes(done.error_code)) {
       setWorkshopAuth((current) => current ? {
         ...current,
@@ -138,7 +140,7 @@ export function useWorkshopStore(
         steam_guard_required: done.error_code === 'steam_guard_required',
         message: done.error || done.message,
       } : current);
-      setWorkshopAuthError(done.error || done.message || 'Steam 登录失败');
+      setWorkshopAuthError(done.error || done.message || t('modsComponents.steamLoginFailed'));
       setWorkshopLoginOpen(true);
     }
     await loadInstalled();
@@ -151,7 +153,7 @@ export function useWorkshopStore(
       return;
     }
     if (!itemID.trim()) {
-      setMessage('请输入 Steam Workshop Item ID');
+      setMessage(t('modsComponents.enterWorkshopId'));
       return;
     }
     try {

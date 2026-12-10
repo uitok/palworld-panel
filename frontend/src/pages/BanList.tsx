@@ -6,8 +6,10 @@ import type { PlayerAccessEntry } from '../types';
 import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { useDialogs } from '../components/ui/useDialogs';
+import { useI18n } from '../i18n';
 
 export const BanList: React.FC = () => {
+  const { t } = useI18n();
   const { confirm } = useDialogs();
   const [players, setPlayers] = useState<PlayerAccessEntry[]>([]);
   const [search, setSearch] = useState('');
@@ -44,11 +46,11 @@ export const BanList: React.FC = () => {
   }, [players, search]);
 
   const unban = async (player: PlayerAccessEntry) => {
-    if (!await confirm({ message: `解除封禁 ${player.nickname || player.steam_id}？` })) return;
+    if (!await confirm({ message: t('ops.banList.unbanConfirm', { player: player.nickname || player.steam_id }) })) return;
     setPending(player.steam_id);
     try {
       await playersApi.unbanPlayer(player.steam_id);
-      setMessage('已向官方 REST 提交解封请求，并删除本地封禁记录');
+      setMessage(t('ops.banList.unbanSuccess'));
       setError(null);
       await load();
     } catch (actionError) {
@@ -60,11 +62,11 @@ export const BanList: React.FC = () => {
   };
 
   const deleteLocalRecord = async (player: PlayerAccessEntry) => {
-    if (!await confirm({ message: `只删除本地记录 ${player.nickname || player.steam_id}？不会调用 Palworld REST。` })) return;
+    if (!await confirm({ message: t('ops.banList.deleteLocalConfirm', { player: player.nickname || player.steam_id }) })) return;
     setPending(`local:${player.steam_id}`);
     try {
       await playersApi.deleteLocalBan(player.steam_id);
-      setMessage('已删除本地封禁记录');
+      setMessage(t('ops.banList.deleteLocalSuccess'));
       setError(null);
       await load();
     } catch (actionError) {
@@ -80,7 +82,7 @@ export const BanList: React.FC = () => {
     const normalizedSteamID = steamId.trim();
     if (!normalizedSteamID) {
       setMessage(null);
-      setError('SteamID 不能为空');
+      setError(t('ops.banList.steamIdRequired'));
       return;
     }
     setPending('add');
@@ -93,7 +95,7 @@ export const BanList: React.FC = () => {
       setSteamId('');
       setNickname('');
       setReason('');
-      setMessage('已新增本地封禁记录');
+      setMessage(t('ops.banList.addLocalSuccess'));
       setError(null);
       await load();
     } catch (actionError) {
@@ -112,10 +114,10 @@ export const BanList: React.FC = () => {
       <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-[0_2px_12px_-3px_rgba(15,23,42,0.02)]">
         <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-800">
           <ShieldAlert className="text-rose-500" size={18} />
-          封禁与黑名单
+          {t('ops.banList.title')}
         </h3>
         <p className="mt-2 text-xs font-medium leading-relaxed text-slate-400">
-          列表来自面板本地记录；封禁和解封会调用 Palworld 官方 REST API 后再更新本地记录。
+          {t('ops.banList.description')}
         </p>
         <form onSubmit={addLocalRecord} className="mt-5 grid grid-cols-1 gap-3 lg:grid-cols-[1.2fr_1fr_1.4fr_auto]">
           <input
@@ -129,14 +131,14 @@ export const BanList: React.FC = () => {
             type="text"
             value={nickname}
             onChange={(event) => setNickname(event.target.value)}
-            placeholder="昵称（可选）"
+            placeholder={t('ops.banList.nickname')}
             className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
           />
           <input
             type="text"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="原因（可选，本地备注）"
+            placeholder={t('ops.banList.reasonField')}
             className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
           />
           <button
@@ -145,7 +147,7 @@ export const BanList: React.FC = () => {
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
           >
             <Plus size={14} />
-            {pending === 'add' ? '提交中' : '新增本地记录'}
+            {pending === 'add' ? t('ops.banList.submitting') : t('ops.banList.addLocal')}
           </button>
         </form>
       </section>
@@ -154,23 +156,23 @@ export const BanList: React.FC = () => {
         {loading ? (
           <div className="py-12 text-center text-xs font-semibold text-slate-400">
             <RefreshCw className="mr-2 inline animate-spin text-sky-500" size={14} />
-            正在读取封禁列表...
+            {t('ops.banList.loading')}
           </div>
         ) : (
           <DataTable
-            title={`封禁列表 (${players.length})`}
+            title={t('ops.banList.list', { count: players.length })}
             headers={[
-              { key: 'nickname', label: '玩家' },
+              { key: 'nickname', label: t('ops.banList.player') },
               { key: 'steam', label: 'SteamID' },
-              { key: 'reason', label: '原因' },
-              { key: 'created_at', label: '记录时间' },
-              { key: 'status', label: '状态' },
-              { key: 'actions', label: '操作', align: 'center' as const },
+              { key: 'reason', label: t('ops.banList.reason') },
+              { key: 'created_at', label: t('ops.banList.recorded') },
+              { key: 'status', label: t('ops.banList.status') },
+              { key: 'actions', label: t('ops.banList.actions'), align: 'center' as const },
             ]}
             data={filtered}
             searchText={search}
             onSearchChange={setSearch}
-            searchPlaceholder="搜索封禁玩家"
+            searchPlaceholder={t('ops.banList.search')}
             headerActions={
               <button
                 type="button"
@@ -179,18 +181,18 @@ export const BanList: React.FC = () => {
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
               >
                 <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-                刷新
+                {t('common.refresh')}
               </button>
             }
-            emptyText={error ? '后端不可用或接口未实现' : '暂无封禁记录'}
+            emptyText={error ? t('ops.banList.backendUnavailable') : t('ops.banList.empty')}
             renderCard={(player) => (
               <div key={player.steam_id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-800">{player.nickname || '未知玩家'}</p>
+                    <p className="text-sm font-bold text-slate-800">{player.nickname || t('ops.banList.unknownPlayer')}</p>
                     <p className="mt-1 font-mono text-[11px] text-slate-400">{player.steam_id}</p>
                   </div>
-                  <StatusBadge status="Error" customText="已封禁" />
+                  <StatusBadge status="Error" customText={t('ops.banList.banned')} />
                 </div>
                 {player.reason && <p className="mt-2 text-[11px] font-semibold text-slate-500">{player.reason}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -201,7 +203,7 @@ export const BanList: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
                   >
                     <Trash2 size={14} />
-                    {pending === player.steam_id ? '提交中' : '解除封禁'}
+                    {pending === player.steam_id ? t('ops.banList.submitting') : t('ops.banList.unban')}
                   </button>
                   <button
                     type="button"
@@ -210,7 +212,7 @@ export const BanList: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-40"
                   >
                     <Trash2 size={14} />
-                    {pending === `local:${player.steam_id}` ? '删除中' : '删除本地记录'}
+                    {pending === `local:${player.steam_id}` ? t('ops.banList.deleting') : t('ops.banList.deleteLocal')}
                   </button>
                 </div>
               </div>
@@ -222,7 +224,7 @@ export const BanList: React.FC = () => {
                 <td className="px-6 py-4 text-xs font-medium text-slate-500">{player.reason || '-'}</td>
                 <td className="px-6 py-4 text-xs font-medium text-slate-400">{player.created_at || '-'}</td>
                 <td className="px-6 py-4">
-                  <StatusBadge status="Error" customText="已封禁" />
+                  <StatusBadge status="Error" customText={t('ops.banList.banned')} />
                 </td>
                 <td className="px-6 py-4 text-center">
                   <div className="flex justify-center gap-2">
@@ -233,7 +235,7 @@ export const BanList: React.FC = () => {
                       className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-[10px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
                     >
                       <Trash2 size={14} />
-                      {pending === player.steam_id ? '提交中' : '解封'}
+                      {pending === player.steam_id ? t('ops.banList.submitting') : t('ops.banList.unbanShort')}
                     </button>
                     <button
                       type="button"
@@ -242,7 +244,7 @@ export const BanList: React.FC = () => {
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-40"
                     >
                       <Trash2 size={14} />
-                      {pending === `local:${player.steam_id}` ? '删除中' : '删本地'}
+                      {pending === `local:${player.steam_id}` ? t('ops.banList.deleting') : t('ops.banList.deleteLocalShort')}
                     </button>
                   </div>
                 </td>

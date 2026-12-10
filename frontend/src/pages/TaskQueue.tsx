@@ -11,57 +11,63 @@ import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { useDialogs } from '../components/ui/useDialogs';
 import { useEventStream } from '../hooks/useEventStream';
+import { useI18n, type Locale, type TranslationKey } from '../i18n';
 
-const scheduleTypes: Array<{ value: ScheduleType; label: string }> = [
-  { value: 'save', label: '保存世界' },
-  { value: 'backup', label: '创建备份' },
-  { value: 'safe_restart', label: '定时安全重启' },
-  { value: 'update', label: '更新服务端' },
-  { value: 'version_check', label: '检查更新' },
+type Translate = ReturnType<typeof useI18n>['t'];
+
+const scheduleTypes: Array<{ value: ScheduleType; label: TranslationKey }> = [
+  { value: 'save', label: 'ops.taskQueue.saveWorld' },
+  { value: 'backup', label: 'ops.taskQueue.createBackup' },
+  { value: 'safe_restart', label: 'ops.taskQueue.scheduledSafeRestart' },
+  { value: 'update', label: 'ops.taskQueue.updateServer' },
+  { value: 'version_check', label: 'ops.taskQueue.checkUpdate' },
 ];
 
-const jobTypeLabel = (type: string) => {
+const jobTypeLabel = (t: Translate, type: string) => {
   switch (type) {
     case 'backup':
-      return '全服备份';
+      return t('ops.taskQueue.backupJob');
     case 'update':
-      return '服务端更新';
+      return t('ops.taskQueue.serverUpdateJob');
     case 'version_check':
-      return '检查更新';
+      return t('ops.taskQueue.checkUpdate');
     case 'smart_update':
-      return '检查后更新';
+      return t('ops.taskQueue.checkAndUpdateJob');
     case 'install':
-      return '服务端安装';
+      return t('ops.taskQueue.serverInstallJob');
     case 'bootstrap':
-      return '开服初始化';
+      return t('ops.taskQueue.initialSetupJob');
     case 'docker_install':
-      return 'Docker 安装';
+      return t('ops.taskQueue.dockerInstallJob');
     case 'workshop_download':
-      return 'Workshop 下载';
+      return t('ops.taskQueue.workshopDownloadJob');
     case 'paldefender_install':
-      return 'PalDefender 安装';
+      return t('ops.taskQueue.paldefenderInstallJob');
     case 'paldefender_update':
-      return 'PalDefender 更新';
+      return t('ops.taskQueue.paldefenderUpdateJob');
     case 'restart':
-      return '服务器重启';
+      return t('ops.taskQueue.serverRestartJob');
     case 'broadcast':
-      return '系统广播';
+      return t('ops.taskQueue.broadcastJob');
     case 'save':
-      return '保存世界';
+      return t('ops.taskQueue.saveWorld');
     case 'shutdown':
-      return '关闭服务器';
+      return t('ops.taskQueue.serverShutdownJob');
     case 'safe_restart':
-      return '安全重启';
+      return t('ops.taskQueue.safeRestartJob');
     case 'safe_stop':
-      return '安全关服';
+      return t('ops.taskQueue.safeShutdownJob');
     case 'restore':
-      return '备份恢复';
+      return t('ops.taskQueue.restoreBackupJob');
     default:
       return type;
   }
 };
 
-const scheduleTypeLabel = (type: string) => scheduleTypes.find((item) => item.value === type)?.label || type;
+const scheduleTypeLabel = (t: Translate, type: string) => {
+  const label = scheduleTypes.find((item) => item.value === type)?.label;
+  return label ? t(label) : type;
+};
 
 const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const jobsKey = ['task-queue', 'jobs'] as const;
@@ -71,6 +77,7 @@ const emptyJobs: Job[] = [];
 const emptyAlerts: Alert[] = [];
 
 export const TaskQueue: React.FC = () => {
+  const { locale, t } = useI18n();
   const { refreshKey } = useServerStore();
   const { confirm } = useDialogs();
   const queryClient = useQueryClient();
@@ -97,7 +104,7 @@ export const TaskQueue: React.FC = () => {
     time_of_day: '04:00',
     timezone: browserTimezone,
     waittime: 60,
-    message: '服务器即将保存并进行例行重启，请暂时停止操作。',
+    message: undefined as string | undefined,
   });
 
   const { refetch: fetchJobs } = jobsQuery;
@@ -134,7 +141,7 @@ export const TaskQueue: React.FC = () => {
     try {
       await tasksApi.createBackupJob();
       await fetchJobs();
-      setMessage('备份任务已提交');
+      setMessage(t('ops.taskQueue.backupSubmitted'));
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
     }
@@ -144,7 +151,7 @@ export const TaskQueue: React.FC = () => {
     try {
       await tasksApi.createUpdateJob();
       await fetchJobs();
-      setMessage('更新任务已提交');
+      setMessage(t('ops.taskQueue.updateSubmitted'));
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
     }
@@ -159,9 +166,9 @@ export const TaskQueue: React.FC = () => {
         time_of_day: draft.mode === 'daily' ? draft.time_of_day : undefined,
         timezone: draft.mode === 'daily' ? draft.timezone : undefined,
         waittime: draft.type === 'safe_restart' ? draft.waittime : undefined,
-        message: draft.type === 'safe_restart' ? draft.message : undefined,
+        message: draft.type === 'safe_restart' ? (draft.message ?? t('ops.taskQueue.defaultRestartMessage')) : undefined,
       });
-      setMessage('计划任务已创建');
+      setMessage(t('ops.taskQueue.scheduleCreated'));
       await fetchSchedulesAndAlerts();
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
@@ -180,7 +187,7 @@ export const TaskQueue: React.FC = () => {
   const runSchedule = async (schedule: Schedule) => {
     try {
       await schedulesApi.run(schedule.id);
-      setMessage(`已立即运行计划任务：${scheduleTypeLabel(schedule.type)}`);
+      setMessage(t('ops.taskQueue.scheduleRan', { type: scheduleTypeLabel(t, schedule.type) }));
       await Promise.all([fetchJobs(), fetchSchedulesAndAlerts()]);
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
@@ -188,7 +195,7 @@ export const TaskQueue: React.FC = () => {
   };
 
   const deleteSchedule = async (schedule: Schedule) => {
-    if (!await confirm({ message: `删除计划任务 ${scheduleTypeLabel(schedule.type)}？` })) return;
+    if (!await confirm({ message: t('ops.taskQueue.deleteScheduleConfirm', { type: scheduleTypeLabel(t, schedule.type) }) })) return;
     try {
       await schedulesApi.delete(schedule.id);
       await fetchSchedulesAndAlerts();
@@ -207,31 +214,31 @@ export const TaskQueue: React.FC = () => {
   };
 
   const jobHeaders = [
-    { key: 'id', label: '任务 ID' },
-    { key: 'type', label: '类型' },
-    { key: 'status', label: '状态' },
-    { key: 'progress', label: '进度' },
-    { key: 'message', label: '消息' },
-    { key: 'created_at', label: '创建时间' },
-    { key: 'updated_at', label: '最后活动' },
+    { key: 'id', label: t('ops.taskQueue.jobId') },
+    { key: 'type', label: t('ops.taskQueue.type') },
+    { key: 'status', label: t('ops.taskQueue.status') },
+    { key: 'progress', label: t('ops.taskQueue.progress') },
+    { key: 'message', label: t('ops.taskQueue.message') },
+    { key: 'created_at', label: t('ops.taskQueue.created') },
+    { key: 'updated_at', label: t('ops.taskQueue.lastActivity') },
   ];
 
   const scheduleHeaders = [
-    { key: 'type', label: '类型' },
-    { key: 'rule', label: '规则' },
-    { key: 'enabled', label: '状态' },
-    { key: 'last', label: '上次运行' },
-    { key: 'next', label: '下次运行' },
-    { key: 'actions', label: '操作', align: 'center' as const },
+    { key: 'type', label: t('ops.taskQueue.type') },
+    { key: 'rule', label: t('ops.taskQueue.rule') },
+    { key: 'enabled', label: t('ops.taskQueue.status') },
+    { key: 'last', label: t('ops.taskQueue.lastRun') },
+    { key: 'next', label: t('ops.taskQueue.nextRun') },
+    { key: 'actions', label: t('ops.taskQueue.actions'), align: 'center' as const },
   ];
 
   const alertHeaders = [
-    { key: 'severity', label: '级别' },
-    { key: 'title', label: '标题' },
-    { key: 'message', label: '消息' },
-    { key: 'source', label: '来源' },
-    { key: 'created_at', label: '创建时间' },
-    { key: 'actions', label: '操作', align: 'center' as const },
+    { key: 'severity', label: t('ops.taskQueue.severity') },
+    { key: 'title', label: t('ops.taskQueue.title') },
+    { key: 'message', label: t('ops.taskQueue.message') },
+    { key: 'source', label: t('ops.taskQueue.source') },
+    { key: 'created_at', label: t('ops.taskQueue.created') },
+    { key: 'actions', label: t('ops.taskQueue.actions'), align: 'center' as const },
   ];
 
   return (
@@ -246,7 +253,7 @@ export const TaskQueue: React.FC = () => {
           className="flex items-center justify-center gap-2 rounded-2xl bg-sky-500 px-5 py-3 text-xs font-semibold text-white hover:bg-sky-600"
         >
           <FolderDown size={14} />
-          立即执行备份
+          {t('ops.taskQueue.backupNow')}
         </button>
 
         <button
@@ -255,7 +262,7 @@ export const TaskQueue: React.FC = () => {
           className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-xs font-semibold text-slate-600 hover:bg-slate-50"
         >
           <DownloadCloud size={14} />
-          检查并更新服务端
+          {t('ops.taskQueue.checkAndUpdate')}
         </button>
       </div>
 
@@ -263,9 +270,9 @@ export const TaskQueue: React.FC = () => {
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center overflow-x-auto rounded-xl border border-slate-100/70 bg-slate-100/60 p-0.5">
             {[
-              ['jobs', `任务队列 (${jobs.length})`],
-              ['schedules', `计划任务 (${schedules.length})`],
-              ['alerts', `告警 (${openAlerts.length})`],
+              ['jobs', t('ops.taskQueue.jobsTab', { count: jobs.length })],
+              ['schedules', t('ops.taskQueue.schedulesTab', { count: schedules.length })],
+              ['alerts', t('ops.taskQueue.alertsTab', { count: openAlerts.length })],
             ].map(([id, label]) => (
               <button
                 key={id}
@@ -288,7 +295,7 @@ export const TaskQueue: React.FC = () => {
             className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
           >
             <RefreshCw size={14} />
-            刷新
+            {t('common.refresh')}
           </button>
         </div>
 
@@ -296,19 +303,19 @@ export const TaskQueue: React.FC = () => {
           (loading && jobs.length === 0 ? (
             <div className="py-12 text-center text-xs font-semibold text-slate-400">
               <RefreshCw className="mr-2 inline animate-spin text-sky-500" size={14} />
-              正在获取任务队列...
+              {t('ops.taskQueue.loadingJobs')}
             </div>
           ) : (
             <DataTable
               headers={jobHeaders}
               data={jobs}
-              title="最近任务运行记录"
-              emptyText={error ? '后端不可用或接口未实现' : '暂无任务'}
+              title={t('ops.taskQueue.jobHistory')}
+              emptyText={error ? t('ops.taskQueue.backendUnavailable') : t('ops.taskQueue.emptyJobs')}
               renderCard={(job) => <JobCard key={job.id} job={job} />}
               renderRow={(job) => (
                 <tr key={job.id} className="hover:bg-slate-50/50">
                   <td className="px-6 py-4 font-mono text-xs font-bold text-slate-600">#{job.id}</td>
-                  <td className="px-6 py-4 text-xs font-bold text-slate-700">{jobTypeLabel(job.type)}</td>
+                  <td className="px-6 py-4 text-xs font-bold text-slate-700">{jobTypeLabel(t, job.type)}</td>
                   <td className="px-6 py-4">
                     <StatusBadge status={job.status === 'running' ? 'running_job' : job.status} />
                   </td>
@@ -319,13 +326,13 @@ export const TaskQueue: React.FC = () => {
                     <p>{job.error || job.message || '-'}</p>
                     {isSteamCMDInstallStage(job) && (
                       <p className="mt-1.5 text-[10px] font-semibold leading-4 text-sky-700">
-                        SteamCMD 下载、解压和校验都处于 60% 阶段；最后活动时间持续更新即表示任务仍正常运行，请勿重启 PalPanel。
+                        {t('ops.taskQueue.steamcmdProgress')}
                       </p>
                     )}
                   </td>
-                  <td className="px-6 py-4 text-xs font-medium text-slate-400">{formatJobTime(job.created_at)}</td>
+                  <td className="px-6 py-4 text-xs font-medium text-slate-400">{formatJobTime(locale, job.created_at)}</td>
                   <td className="px-6 py-4 text-xs font-medium text-slate-400" title={job.updated_at || job.created_at}>
-                    {jobActivityText(job.updated_at || job.created_at)}
+                    {jobActivityText(t, locale, job.updated_at || job.created_at)}
                   </td>
                 </tr>
               )}
@@ -336,13 +343,13 @@ export const TaskQueue: React.FC = () => {
           <div className="flex flex-col gap-5">
             <ScheduleForm draft={draft} setDraft={setDraft} onSubmit={createSchedule} />
             {scheduleLoading && schedules.length === 0 ? (
-              <div className="py-12 text-center text-xs font-semibold text-slate-400">正在读取计划任务...</div>
+              <div className="py-12 text-center text-xs font-semibold text-slate-400">{t('ops.taskQueue.loadingSchedules')}</div>
             ) : (
               <DataTable
                 headers={scheduleHeaders}
                 data={schedules}
-                title="计划任务"
-                emptyText="暂无计划任务"
+                title={t('ops.taskQueue.schedules')}
+                emptyText={t('ops.taskQueue.emptySchedules')}
                 renderCard={(schedule) => (
                   <ScheduleCard
                     key={schedule.id}
@@ -354,8 +361,8 @@ export const TaskQueue: React.FC = () => {
                 )}
                 renderRow={(schedule) => (
                   <tr key={schedule.id} className="hover:bg-slate-50/50">
-                    <td className="px-6 py-4 text-xs font-bold text-slate-700">{scheduleTypeLabel(schedule.type)}</td>
-                    <td className="px-6 py-4 text-xs font-semibold text-slate-500">{scheduleRule(schedule)}</td>
+                    <td className="px-6 py-4 text-xs font-bold text-slate-700">{scheduleTypeLabel(t, schedule.type)}</td>
+                    <td className="px-6 py-4 text-xs font-semibold text-slate-500">{scheduleRule(t, schedule)}</td>
                     <td className="px-6 py-4">
                       <StatusBadge status={schedule.enabled ? 'enabled' : 'disabled'} />
                     </td>
@@ -380,8 +387,8 @@ export const TaskQueue: React.FC = () => {
           <DataTable
             headers={alertHeaders}
             data={alerts}
-            title="失败告警"
-            emptyText="暂无告警"
+            title={t('ops.taskQueue.failureAlerts')}
+            emptyText={t('ops.taskQueue.emptyAlerts')}
             renderCard={(alert) => (
               <AlertCard key={alert.id} alert={alert} onAck={() => ackAlert(alert)} />
             )}
@@ -402,7 +409,7 @@ export const TaskQueue: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-40"
                   >
                     <Check size={12} />
-                    确认
+                    {t('ops.taskQueue.acknowledge')}
                   </button>
                 </td>
               </tr>
@@ -414,9 +421,9 @@ export const TaskQueue: React.FC = () => {
   );
 };
 
-const scheduleRule = (schedule: Schedule) => {
-  if (schedule.interval_minutes) return `每 ${schedule.interval_minutes} 分钟`;
-  if (schedule.time_of_day) return `每日 ${schedule.time_of_day} (${schedule.timezone || 'UTC'})`;
+const scheduleRule = (t: Translate, schedule: Schedule) => {
+  if (schedule.interval_minutes) return t('ops.taskQueue.interval', { interval_minutes: schedule.interval_minutes });
+  if (schedule.time_of_day) return t('ops.taskQueue.daily', { time_of_day: schedule.time_of_day, timezone: schedule.timezone || 'UTC' });
   return '-';
 };
 
@@ -428,7 +435,7 @@ const ScheduleForm: React.FC<{
     time_of_day: string;
     timezone: string;
     waittime: number;
-    message: string;
+    message: string | undefined;
   };
   setDraft: React.Dispatch<
     React.SetStateAction<{
@@ -438,173 +445,186 @@ const ScheduleForm: React.FC<{
       time_of_day: string;
       timezone: string;
       waittime: number;
-      message: string;
+      message: string | undefined;
     }>
   >;
   onSubmit: () => void;
-}> = ({ draft, setDraft, onSubmit }) => (
-  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-    <p className="mb-4 text-[11px] font-semibold leading-5 text-slate-500">
-      选择“定时安全重启”可在指定时间先保存世界、向在线玩家发送公告，再按倒计时重启；自动备份可在“备份与恢复”中继续配置 WebDAV 上传。
-    </p>
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
-      <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-        类型
-        <select
-          value={draft.type}
-          onChange={(event) => setDraft((prev) => ({ ...prev, type: event.target.value as ScheduleType }))}
-          className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
-        >
-          {scheduleTypes.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-        规则
-        <select
-          value={draft.mode}
-          onChange={(event) => setDraft((prev) => ({ ...prev, mode: event.target.value as 'interval' | 'daily' }))}
-          className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
-        >
-          <option value="interval">每 N 分钟</option>
-          <option value="daily">每日 HH:mm</option>
-        </select>
-      </label>
-      {draft.mode === 'interval' ? (
+}> = ({ draft, setDraft, onSubmit }) => {
+  const { t } = useI18n();
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+      <p className="mb-4 text-[11px] font-semibold leading-5 text-slate-500">
+        {t('ops.taskQueue.scheduleInstructions')}
+      </p>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
         <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-          间隔分钟
+          {t('ops.taskQueue.type')}
+          <select
+            value={draft.type}
+            onChange={(event) => setDraft((prev) => ({ ...prev, type: event.target.value as ScheduleType }))}
+            className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
+          >
+            {scheduleTypes.map((item) => (
+              <option key={item.value} value={item.value}>
+                {t(item.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
+          {t('ops.taskQueue.rule')}
+          <select
+            value={draft.mode}
+            onChange={(event) => setDraft((prev) => ({ ...prev, mode: event.target.value as 'interval' | 'daily' }))}
+            className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
+          >
+            <option value="interval">{t('ops.taskQueue.intervalOption')}</option>
+            <option value="daily">{t('ops.taskQueue.dailyOption')}</option>
+          </select>
+        </label>
+        {draft.mode === 'interval' ? (
+          <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
+            {t('ops.taskQueue.intervalMinutes')}
+            <input
+              type="number"
+              min={1}
+              value={draft.interval_minutes}
+              onChange={(event) => setDraft((prev) => ({ ...prev, interval_minutes: Number(event.target.value) }))}
+              className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
+            />
+          </label>
+        ) : (
+          <>
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
+              {t('ops.taskQueue.dailyTime')}
+              <input
+                type="time"
+                value={draft.time_of_day}
+                onChange={(event) => setDraft((prev) => ({ ...prev, time_of_day: event.target.value }))}
+                className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
+              {t('ops.taskQueue.timezone')}
+              <input
+                type="text"
+                value={draft.timezone}
+                onChange={(event) => setDraft((prev) => ({ ...prev, timezone: event.target.value }))}
+                className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
+              />
+            </label>
+          </>
+        )}
+        <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
+          {t('ops.taskQueue.restartCountdown')}
           <input
             type="number"
-            min={1}
-            value={draft.interval_minutes}
-            onChange={(event) => setDraft((prev) => ({ ...prev, interval_minutes: Number(event.target.value) }))}
-            className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
+            min={5}
+            value={draft.waittime}
+            disabled={draft.type !== 'safe_restart'}
+            onChange={(event) => setDraft((prev) => ({ ...prev, waittime: Number(event.target.value) }))}
+            className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
           />
         </label>
-      ) : (
-        <>
-          <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-            每日时间
-            <input
-              type="time"
-              value={draft.time_of_day}
-              onChange={(event) => setDraft((prev) => ({ ...prev, time_of_day: event.target.value }))}
-              className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-            时区
-            <input
-              type="text"
-              value={draft.timezone}
-              onChange={(event) => setDraft((prev) => ({ ...prev, timezone: event.target.value }))}
-              className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
-            />
-          </label>
-        </>
-      )}
-      <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-        重启倒计时（秒）
-        <input
-          type="number"
-          min={5}
-          value={draft.waittime}
-          disabled={draft.type !== 'safe_restart'}
-          onChange={(event) => setDraft((prev) => ({ ...prev, waittime: Number(event.target.value) }))}
-          className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
-        />
-      </label>
-      <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500 xl:col-span-2">
-        消息
-        <input
-          type="text"
-          value={draft.message}
-          disabled={draft.type !== 'safe_restart'}
-          onChange={(event) => setDraft((prev) => ({ ...prev, message: event.target.value }))}
-          className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
-        />
-      </label>
+        <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500 xl:col-span-2">
+          {t('ops.taskQueue.message')}
+          <input
+            type="text"
+            value={draft.message ?? t('ops.taskQueue.defaultRestartMessage')}
+            disabled={draft.type !== 'safe_restart'}
+            onChange={(event) => setDraft((prev) => ({ ...prev, message: event.target.value }))}
+            className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+          />
+        </label>
+      </div>
+      <button type="button" onClick={onSubmit} className="mt-4 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-700">
+        {t('ops.taskQueue.addSchedule')}
+      </button>
     </div>
-    <button type="button" onClick={onSubmit} className="mt-4 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-700">
-      新增计划任务
-    </button>
-  </div>
-);
+  );
+};
 
 const ScheduleActions: React.FC<{ enabled: boolean; onToggle: () => void; onRun: () => void; onDelete: () => void }> = ({
   enabled,
   onToggle,
   onRun,
   onDelete,
-}) => (
-  <div className="flex justify-center gap-2">
-    <button type="button" onClick={onToggle} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-500 hover:bg-slate-50">
-      {enabled ? '停用' : '启用'}
-    </button>
-    <button type="button" onClick={onRun} className="rounded-lg border border-sky-200 p-2 text-sky-600 hover:bg-sky-50" title="立即运行">
-      <Play size={14} />
-    </button>
-    <button type="button" onClick={onDelete} className="rounded-lg border border-rose-200 p-2 text-rose-500 hover:bg-rose-50" title="删除">
-      <Trash2 size={14} />
-    </button>
-  </div>
-);
+}) => {
+  const { t } = useI18n();
+  return (
+    <div className="flex justify-center gap-2">
+      <button type="button" onClick={onToggle} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-500 hover:bg-slate-50">
+        {enabled ? t('ops.taskQueue.disable') : t('ops.taskQueue.enable')}
+      </button>
+      <button type="button" onClick={onRun} className="rounded-lg border border-sky-200 p-2 text-sky-600 hover:bg-sky-50" title={t('ops.taskQueue.runNow')}>
+        <Play size={14} />
+      </button>
+      <button type="button" onClick={onDelete} className="rounded-lg border border-rose-200 p-2 text-rose-500 hover:bg-rose-50" title={t('ops.taskQueue.delete')}>
+        <Trash2 size={14} />
+      </button>
+    </div>
+  );
+};
 
 const ScheduleCard: React.FC<{ schedule: Schedule; onToggle: () => void; onRun: () => void; onDelete: () => void }> = ({
   schedule,
   onToggle,
   onRun,
   onDelete,
-}) => (
-  <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <p className="text-sm font-bold text-slate-800">{scheduleTypeLabel(schedule.type)}</p>
-        <p className="mt-1 text-[11px] font-semibold text-slate-400">{scheduleRule(schedule)}</p>
+}) => {
+  const { t } = useI18n();
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-bold text-slate-800">{scheduleTypeLabel(t, schedule.type)}</p>
+          <p className="mt-1 text-[11px] font-semibold text-slate-400">{scheduleRule(t, schedule)}</p>
+        </div>
+        <StatusBadge status={schedule.enabled ? 'enabled' : 'disabled'} />
       </div>
-      <StatusBadge status={schedule.enabled ? 'enabled' : 'disabled'} />
+      <p className="mt-3 text-[11px] font-medium text-slate-500">{t('ops.taskQueue.nextRunValue', { time: schedule.next_run_at || '-' })}</p>
+      <div className="mt-4">
+        <ScheduleActions enabled={schedule.enabled} onToggle={onToggle} onRun={onRun} onDelete={onDelete} />
+      </div>
     </div>
-    <p className="mt-3 text-[11px] font-medium text-slate-500">下次运行：{schedule.next_run_at || '-'}</p>
-    <div className="mt-4">
-      <ScheduleActions enabled={schedule.enabled} onToggle={onToggle} onRun={onRun} onDelete={onDelete} />
-    </div>
-  </div>
-);
-
-const AlertSeverity: React.FC<{ alert: Alert }> = ({ alert }) => {
-  const status = alert.status === 'acked' ? 'disabled' : alert.severity === 'error' ? 'failed' : alert.severity === 'warning' ? 'Warning' : 'success';
-  return <StatusBadge status={status} customText={alert.status === 'acked' ? '已确认' : alert.severity} />;
+  );
 };
 
-const AlertCard: React.FC<{ alert: Alert; onAck: () => void }> = ({ alert, onAck }) => (
-  <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <p className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
-          <AlertTriangle size={14} className={alert.severity === 'error' ? 'text-rose-500' : 'text-amber-500'} />
-          {alert.title}
-        </p>
-        <p className="mt-2 text-[11px] font-medium text-slate-500">{alert.message}</p>
-      </div>
-      <AlertSeverity alert={alert} />
-    </div>
-    <div className="mt-4 flex items-center justify-between gap-3">
-      <span className="font-mono text-[10px] text-slate-400">{alert.created_at}</span>
-      <button type="button" onClick={onAck} disabled={alert.status === 'acked'} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-40">
-        确认
-      </button>
-    </div>
-  </div>
-);
+const AlertSeverity: React.FC<{ alert: Alert }> = ({ alert }) => {
+  const { t } = useI18n();
+  const status = alert.status === 'acked' ? 'disabled' : alert.severity === 'error' ? 'failed' : alert.severity === 'warning' ? 'Warning' : 'success';
+  return <StatusBadge status={status} customText={alert.status === 'acked' ? t('ops.taskQueue.acknowledged') : alert.severity} />;
+};
 
-const progressText = (status: Job['status']) => {
-  if (status === 'running') return '阶段进度';
-  if (status === 'success') return '已完成';
-  if (status === 'failed') return '中断于';
-  return '等待中';
+const AlertCard: React.FC<{ alert: Alert; onAck: () => void }> = ({ alert, onAck }) => {
+  const { t } = useI18n();
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+            <AlertTriangle size={14} className={alert.severity === 'error' ? 'text-rose-500' : 'text-amber-500'} />
+            {alert.title}
+          </p>
+          <p className="mt-2 text-[11px] font-medium text-slate-500">{alert.message}</p>
+        </div>
+        <AlertSeverity alert={alert} />
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <span className="font-mono text-[10px] text-slate-400">{alert.created_at}</span>
+        <button type="button" onClick={onAck} disabled={alert.status === 'acked'} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-40">
+          {t('ops.taskQueue.acknowledge')}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const progressText = (t: Translate, status: Job['status']) => {
+  if (status === 'running') return t('ops.taskQueue.stageProgress');
+  if (status === 'success') return t('ops.taskQueue.completed');
+  if (status === 'failed') return t('ops.taskQueue.interruptedAt');
+  return t('ops.taskQueue.waiting');
 };
 
 const isSteamCMDInstallStage = (job: Job) => (
@@ -613,56 +633,62 @@ const isSteamCMDInstallStage = (job: Job) => (
   && ['bootstrap', 'install', 'update', 'smart_update'].includes(job.type)
 );
 
-const formatJobTime = (value?: string) => {
+const formatJobTime = (locale: Locale, value?: string) => {
   if (!value) return '-';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('zh-CN', { hour12: false });
+  return parsed.toLocaleString(locale, { hour12: false });
 };
 
-const jobActivityText = (value?: string) => {
+const jobActivityText = (t: Translate, locale: Locale, value?: string) => {
   if (!value) return '-';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   const seconds = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000));
-  if (seconds < 60) return `${seconds} 秒前`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟前`;
-  return formatJobTime(value);
+  if (seconds < 60) return t('ops.taskQueue.secondsAgo', { seconds });
+  if (seconds < 3600) return t('ops.taskQueue.minutesAgo', { minutes: Math.floor(seconds / 60) });
+  return formatJobTime(locale, value);
 };
 
-const Progress: React.FC<{ job: Job }> = ({ job }) => (
-  <div className="flex w-36 max-w-full flex-col gap-1.5">
-    <div className="flex justify-between text-[10px] font-bold text-slate-400">
-      <span>{progressText(job.status)}</span>
-      <span>{job.progress || 0}%</span>
-    </div>
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-      <div
-        style={{ width: `${job.progress || 0}%` }}
-        className={`h-full rounded-full transition-all duration-300 ${
-          job.status === 'failed' ? 'bg-rose-500' : job.status === 'success' ? 'bg-emerald-500' : 'animate-pulse bg-sky-500'
-        }`}
-      />
-    </div>
-  </div>
-);
-
-const JobCard: React.FC<{ job: Job }> = ({ job }) => (
-  <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="text-sm font-bold text-slate-800">{jobTypeLabel(job.type)}</p>
-        <p className="mt-1 truncate font-mono text-[10px] text-slate-400">#{job.id}</p>
+const Progress: React.FC<{ job: Job }> = ({ job }) => {
+  const { t } = useI18n();
+  return (
+    <div className="flex w-36 max-w-full flex-col gap-1.5">
+      <div className="flex justify-between text-[10px] font-bold text-slate-400">
+        <span>{progressText(t, job.status)}</span>
+        <span>{job.progress || 0}%</span>
       </div>
-      <StatusBadge status={job.status === 'running' ? 'running_job' : job.status} />
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+        <div
+          style={{ width: `${job.progress || 0}%` }}
+          className={`h-full rounded-full transition-all duration-300 ${
+            job.status === 'failed' ? 'bg-rose-500' : job.status === 'success' ? 'bg-emerald-500' : 'animate-pulse bg-sky-500'
+          }`}
+        />
+      </div>
     </div>
-    <div className="mt-4">
-      <Progress job={job} />
+  );
+};
+
+const JobCard: React.FC<{ job: Job }> = ({ job }) => {
+  const { locale, t } = useI18n();
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-slate-800">{jobTypeLabel(t, job.type)}</p>
+          <p className="mt-1 truncate font-mono text-[10px] text-slate-400">#{job.id}</p>
+        </div>
+        <StatusBadge status={job.status === 'running' ? 'running_job' : job.status} />
+      </div>
+      <div className="mt-4">
+        <Progress job={job} />
+      </div>
+      <p className="mt-3 text-[11px] font-medium text-slate-500">{job.error || job.message || t('ops.taskQueue.noMessage')}</p>
+      {isSteamCMDInstallStage(job) && (
+        <p className="mt-2 text-[10px] font-semibold leading-4 text-sky-700">{t('ops.taskQueue.steamcmdProgressCompact')}</p>
+      )}
+      <p className="mt-2 text-[10px] text-slate-400">{t('ops.taskQueue.lastActivityValue', { time: jobActivityText(t, locale, job.updated_at || job.created_at) })}</p>
     </div>
-    <p className="mt-3 text-[11px] font-medium text-slate-500">{job.error || job.message || '无消息'}</p>
-    {isSteamCMDInstallStage(job) && (
-      <p className="mt-2 text-[10px] font-semibold leading-4 text-sky-700">60% 是 SteamCMD 下载、解压和校验阶段；最后活动时间持续更新即正常，请勿重启 PalPanel。</p>
-    )}
-    <p className="mt-2 text-[10px] text-slate-400">最后活动：{jobActivityText(job.updated_at || job.created_at)}</p>
-  </div>
-);
+  );
+};

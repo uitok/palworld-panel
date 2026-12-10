@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useI18n } from '../i18n';
 import { setupApi } from '../api/setup';
 import { serverApi } from '../api/server';
 import { isJobDone } from '../api/tasks';
@@ -15,6 +16,7 @@ import { useSetupServer } from '../components/setup/useSetupServer';
 import { useWindowsImport } from '../components/setup/useWindowsImport';
 
 export const Setup = () => {
+  const { t } = useI18n();
   const server = useSetupServer();
   const {
     loading, status, prerequisites, runtime, startup, versionInfo, host, activeJob, message,
@@ -29,7 +31,7 @@ export const Setup = () => {
   const requiredSystemMissing = prerequisites.filter((item) => item.required && !item.ok && !isDockerPrerequisite(item));
   const isWindowsHost = host?.os === 'windows';
   const isJobRunning = Boolean(activeJob && !isJobDone(activeJob));
-  const platformText = host ? platformLabel(host) : '检测中';
+  const platformText = host ? platformLabel(host, t) : t('setupComponents.platformLoading');
   const detectedNextAction = getNextAction({
     loading,
     status,
@@ -40,15 +42,15 @@ export const Setup = () => {
     requiredSystemMissing,
     isJobRunning,
     versionInfo,
-  });
+  }, t);
   const needsWindowsSource = Boolean(isWindowsHost && status && !status.installed);
   const nextAction: NextAction = needsWindowsSource && windowsServerSource !== 'install'
     ? {
         kind: 'blocked',
-        label: windowsServerSource === 'existing' ? '等待导入现有目录' : '先选择开服方式',
+        label: windowsServerSource === 'existing' ? t('setupComponents.waitingForImport') : t('setupComponents.chooseSetupMode'),
         description: windowsServerSource === 'existing'
-          ? '填写现有 Palworld 服务端目录并完成接管。'
-          : '先选择接管已有服务器，或由 PalPanel 自动安装。',
+          ? t('setupComponents.enterDirectoryToImport')
+          : t('setupComponents.chooseSetupHelp'),
         disabled: true,
       }
     : detectedNextAction;
@@ -61,7 +63,7 @@ export const Setup = () => {
     status,
     requiredSystemMissing,
     dockerManualVisible,
-  });
+  }, t);
 
   const handlePrimaryAction = async () => {
     switch (nextAction.kind) {

@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { ApiError, getErrorMessage } from '../../api/client';
@@ -17,14 +18,15 @@ export const WorkshopAuthModal: React.FC<{
   onStatusChange: (status: SteamWorkshopAuthStatus) => void;
   onVerified: (status: SteamWorkshopAuthStatus) => Promise<void>;
 }> = ({ status, initialError, canAuthenticate, onClose, onStatusChange, onVerified }) => {
+  const { t } = useI18n();
   const { confirm } = useDialogs();
   const [accountName, setAccountName] = useState(status?.account_name || '');
   const [password, setPassword] = useState('');
   const [steamGuardCode, setSteamGuardCode] = useState('');
   const [busy, setBusy] = useState<'login' | 'clear' | null>(null);
   const dialog = useModalFocus<HTMLDivElement>(() => { if (busy === null) onClose(); });
-  const [error, setError] = useState(localizeSteamAuthMessage(initialError));
-  const [notice, setNotice] = useState(initialError ? '' : localizeSteamAuthMessage(status?.message));
+  const [error, setError] = useState(localizeSteamAuthMessage(initialError, t));
+  const [notice, setNotice] = useState(initialError ? '' : localizeSteamAuthMessage(status?.message, t));
   const accountAvailable = Boolean(accountName.trim() || status?.account_name);
   const canUseSteamCMD = Boolean(status?.supported && status.steamcmd_installed && canAuthenticate);
 
@@ -34,16 +36,16 @@ export const WorkshopAuthModal: React.FC<{
 
   const startLogin = async () => {
     if (!accountAvailable) {
-      setError('请输入 Steam 账户名。');
+      setError(t('modsComponents.steamAccountRequired'));
       return;
     }
     if (!password && !status?.password_configured) {
-      setError('请输入 Steam 密码。');
+      setError(t('modsComponents.steamPasswordRequired'));
       return;
     }
     setBusy('login');
     setError('');
-    setNotice('提交后请留意 Steam 手机 App；如果出现新登录确认，请在 90 秒内批准。');
+    setNotice(t('modsComponents.steamMobilePrompt'));
     try {
       const next = password
         ? await modsApi.startWorkshopAuth({ accountName: accountName.trim(), password, steamGuardCode })
@@ -55,7 +57,7 @@ export const WorkshopAuthModal: React.FC<{
         await onVerified(next);
         return;
       }
-      setNotice(localizeSteamAuthMessage(next.message));
+      setNotice(localizeSteamAuthMessage(next.message, t));
     } catch (startError) {
       if (startError instanceof ApiError && startError.code === 'steam_guard_required') {
         onStatusChange({
@@ -74,14 +76,14 @@ export const WorkshopAuthModal: React.FC<{
           verification_required: true,
         });
       }
-      setError(localizeSteamAuthMessage(getErrorMessage(startError)));
+      setError(localizeSteamAuthMessage(getErrorMessage(startError), t));
     } finally {
       setBusy(null);
     }
   };
 
   const clearLogin = async () => {
-    if (!await confirm({ message: '删除 PalPanel 本机保存的 Steam 账号和密码？' })) return;
+    if (!await confirm({ message: t('modsComponents.clearSteamConfirmation') })) return;
     setBusy('clear');
     setError('');
     try {
@@ -90,9 +92,9 @@ export const WorkshopAuthModal: React.FC<{
       setPassword('');
       setSteamGuardCode('');
       onStatusChange(next);
-      setNotice('已删除本机保存的 Steam 凭据。');
+      setNotice(t('modsComponents.steamCredentialsCleared'));
     } catch (clearError) {
-      setError(localizeSteamAuthMessage(getErrorMessage(clearError)));
+      setError(localizeSteamAuthMessage(getErrorMessage(clearError), t));
     } finally {
       setBusy(null);
     }
@@ -104,12 +106,12 @@ export const WorkshopAuthModal: React.FC<{
       <div className="flex max-h-[min(720px,95dvh)] w-full max-w-lg flex-col overflow-hidden rounded-lg bg-white shadow-xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">
-            <h2 id="steam-login-title" className="text-base font-bold text-slate-900">登录 Steam 以使用 Workshop</h2>
+            <h2 id="steam-login-title" className="text-base font-bold text-slate-900">{t('modsComponents.steamSignInTitle')}</h2>
             <p className="mt-1 text-[11px] font-semibold leading-5 text-slate-500">
-              Windows 与 Linux/Docker 均会保存账号和密码，并通过 Steam Guard 或手机批准建立本机授权。
+              {t('modsComponents.steamPlatformHelp')}
             </p>
           </div>
-          <button type="button" onClick={onClose} disabled={busy !== null} className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40" aria-label="关闭 Steam 登录">
+          <button type="button" onClick={onClose} disabled={busy !== null} className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40" aria-label={t('modsComponents.closeSteamSignIn')}>
             <X size={17} />
           </button>
         </div>
@@ -118,7 +120,7 @@ export const WorkshopAuthModal: React.FC<{
           <div className="flex items-start gap-3 border-b border-slate-100 pb-4">
             <ShieldCheck className="mt-0.5 shrink-0 text-emerald-600" size={17} />
             <p className="text-xs font-semibold leading-5 text-slate-600">
-              安全提示：Steam 密码会以明文保存在 PalPanel 本机受限 secrets 文件中；Steam Guard 验证码仅用于本次验证，不会保存。
+              {t('modsComponents.steamStorageWarning')}
             </p>
           </div>
 
@@ -126,7 +128,7 @@ export const WorkshopAuthModal: React.FC<{
             <li className="grid grid-cols-[24px_minmax(0,1fr)] gap-3 py-4">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-600">1</span>
               <label className="grid min-w-0 gap-1.5 text-xs font-bold text-slate-700">
-                Steam 账户名
+                {t('modsComponents.steamAccount')}
                 <input
                   type="text"
                   autoComplete="username"
@@ -134,7 +136,7 @@ export const WorkshopAuthModal: React.FC<{
                   value={accountName}
                   onChange={(event) => setAccountName(event.target.value)}
                   disabled={busy !== null}
-                  placeholder="不是个人资料昵称"
+                  placeholder={t('modsComponents.steamAccountPlaceholder')}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-50"
                 />
               </label>
@@ -143,21 +145,21 @@ export const WorkshopAuthModal: React.FC<{
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-600">2</span>
               <div className="grid min-w-0 gap-3">
                 <label className="grid gap-1.5 text-xs font-bold text-slate-700">
-                  Steam 密码
-                  <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy !== null} placeholder={status?.password_configured ? '已保存；留空则使用已保存密码' : '输入 Steam 密码'} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-50" />
+                  {t('modsComponents.steamPassword')}
+                  <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy !== null} placeholder={status?.password_configured ? t('modsComponents.steamKeepPassword') : t('modsComponents.steamEnterPassword')} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-50" />
                 </label>
                 <label className="grid gap-1.5 text-xs font-bold text-slate-700">
-                  Steam Guard 验证码（需要时填写）
-                  <input type="text" inputMode="numeric" autoComplete="one-time-code" value={steamGuardCode} onChange={(event) => setSteamGuardCode(event.target.value)} disabled={busy !== null} placeholder={status?.steam_guard_required ? 'Steam 当前要求验证码' : '可留空'} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-50" />
+                  {t('modsComponents.steamGuard')}
+                  <input type="text" inputMode="numeric" autoComplete="one-time-code" value={steamGuardCode} onChange={(event) => setSteamGuardCode(event.target.value)} disabled={busy !== null} placeholder={status?.steam_guard_required ? t('modsComponents.steamGuardChallenge') : t('modsComponents.optional')} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:outline-none disabled:bg-slate-50" />
                 </label>
               </div>
             </li>
             <li className="grid grid-cols-[24px_minmax(0,1fr)] gap-3 py-4">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-600">3</span>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-700">保存凭据并授权本机 SteamCMD</p>
+                <p className="text-xs font-bold text-slate-700">{t('modsComponents.steamSaveCredentials')}</p>
                 <p className="mt-1 text-[11px] font-semibold leading-5 text-slate-500">
-                  验证成功后保存账号和密码，并复用已批准的本机 SteamCMD 会话下载；授权过期时会要求重新批准。
+                  {t('modsComponents.steamAuthorizationHelp')}
                 </p>
                 <button
                   type="button"
@@ -166,12 +168,12 @@ export const WorkshopAuthModal: React.FC<{
                   className="mt-3 inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
                 >
                   {busy === 'login' ? <RefreshCw size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
-                  {status?.password_configured && !password ? '使用已保存密码验证' : '保存并验证登录'}
+                  {status?.password_configured && !password ? t('modsComponents.verifySavedPassword') : t('modsComponents.saveAndVerifyLogin')}
                 </button>
                 {status?.password_configured && (
                   <button type="button" onClick={() => void clearLogin()} disabled={busy !== null} className="ml-2 mt-3 inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-40">
                     {busy === 'clear' ? <RefreshCw size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                    删除已保存凭据
+                    {t('modsComponents.clearSteamCredentials')}
                   </button>
                 )}
               </div>
@@ -179,13 +181,13 @@ export const WorkshopAuthModal: React.FC<{
           </ol>
 
           {status?.supported === false && (
-            <div role="alert" className="rounded-lg border border-rose-100 bg-rose-50 px-4 py-3 text-xs font-semibold leading-5 text-rose-700">当前运行平台不支持本机 SteamCMD 登录。</div>
+            <div role="alert" className="rounded-lg border border-rose-100 bg-rose-50 px-4 py-3 text-xs font-semibold leading-5 text-rose-700">{t('modsComponents.steamUnsupported')}</div>
           )}
           {status?.supported && !status.steamcmd_installed && (
-            <div role="alert" className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-semibold leading-5 text-amber-800">尚未安装 SteamCMD。请先在服务器安装流程中完成 SteamCMD 初始化。</div>
+            <div role="alert" className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-semibold leading-5 text-amber-800">{t('modsComponents.steamcmdMissing')}</div>
           )}
           {!canAuthenticate && (
-            <div role="alert" className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-semibold leading-5 text-amber-800">Steam 登录需由具备安全管理权限的本机管理员在面板主机上完成。</div>
+            <div role="alert" className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-semibold leading-5 text-amber-800">{t('modsComponents.steamAdminRequired')}</div>
           )}
           {notice && <div role="status" className="rounded-lg border border-sky-100 bg-sky-50 px-4 py-3 text-xs font-semibold leading-5 text-sky-700">{notice}</div>}
           {error && <div role="alert" className="mt-3 rounded-lg border border-rose-100 bg-rose-50 px-4 py-3 text-xs font-semibold leading-5 text-rose-700">{error}</div>}

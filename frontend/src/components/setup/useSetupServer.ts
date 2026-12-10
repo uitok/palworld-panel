@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '../../api/client';
 import { setupApi } from '../../api/setup';
@@ -19,6 +20,7 @@ const recoverableSetupJobTypes = new Set([
 const isRecoverableSetupJob = (job: Job) => recoverableSetupJobTypes.has(job.type) && !isJobDone(job);
 
 export function useSetupServer() {
+  const { t } = useI18n();
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [prerequisites, setPrerequisites] = useState<Prerequisite[]>([]);
@@ -102,13 +104,13 @@ export function useSetupServer() {
     }
     setActiveJob(done);
     trackedJobIdRef.current = null;
-    setMessage(done.status === 'success' ? '任务已完成' : done.error || '任务执行失败');
+    setMessage(done.status === 'success' ? t('setupComponents.taskCompleted') : done.error || t('setupComponents.taskFailed'));
     await refresh();
     if (done.type === 'update' || done.type === 'smart_update' || done.type === 'version_check') {
       const refreshedVersion = await serverApi.getVersion();
       if (mountedRef.current) setVersionInfo(refreshedVersion);
     }
-  }, [refresh]);
+  }, [refresh, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,7 +187,7 @@ export function useSetupServer() {
     try {
       const saved = await setupApi.setStartup(startup.startup);
       setStartup(saved);
-      setMessage('启动参数已保存');
+      setMessage(t('setupComponents.startupArgumentsSaved'));
     } catch (error) {
       setMessage(getErrorMessage(error));
     }
@@ -194,7 +196,7 @@ export function useSetupServer() {
   const initializeConfig = async () => {
     try {
       const result = await setupApi.initializeConfig();
-      setMessage(result.path ? `配置已初始化：${result.path}` : '配置已初始化');
+      setMessage(result.path ? t('setupComponents.configInitializedAt', { path: result.path }) : t('setupComponents.configInitialized'));
       await refresh();
     } catch (error) {
       setMessage(getErrorMessage(error));
@@ -204,7 +206,7 @@ export function useSetupServer() {
   const startServer = async () => {
     try {
       await serverApi.start();
-      setMessage('服务端启动命令已发送');
+      setMessage(t('setupComponents.serverStartSent'));
       await refresh();
     } catch (error) {
       setMessage(getErrorMessage(error));

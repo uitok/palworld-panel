@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type React from 'react';
 import type { ServerStatus, ServerVersionInfo } from '../../types';
@@ -13,18 +14,19 @@ interface PrerequisiteCheckStepProps {
 }
 
 export function PrerequisiteCheckStep({ items, status, versionInfo, criticalStatusMissing, message, refresh }: PrerequisiteCheckStepProps) {
+  const { t } = useI18n();
   return (
     <>
       <SimpleStatusStrip items={items} />
 
       {status?.installed && versionInfo && (
         <section className="grid grid-cols-2 gap-3 border-y border-slate-100 bg-white px-4 py-4 sm:grid-cols-4">
-          <StatusItem label="游戏版本" value={versionInfo.game_version || '离线未知'} ok={versionInfo.compatible === true} />
-          <StatusItem label="当前 Build" value={versionInfo.current_build_id || '未知'} ok={Boolean(versionInfo.current_build_id)} />
-          <StatusItem label="最新 Build" value={versionInfo.latest_build_id || '未检查'} ok={Boolean(versionInfo.latest_build_id)} />
+          <StatusItem label={t('setupComponents.gameVersion')} value={versionInfo.game_version || t('setupComponents.offlineUnknown')} ok={versionInfo.compatible === true} />
+          <StatusItem label={t('setupComponents.currentBuild')} value={versionInfo.current_build_id || t('setupComponents.unknown')} ok={Boolean(versionInfo.current_build_id)} />
+          <StatusItem label={t('setupComponents.latestBuild')} value={versionInfo.latest_build_id || t('setupComponents.unchecked')} ok={Boolean(versionInfo.latest_build_id)} />
           <StatusItem
-            label={`兼容范围 ${versionInfo.compatibility_target || '1.x'}`}
-            value={versionInfo.compatible === true ? '兼容' : versionInfo.compatible === false ? '不匹配' : '待运行确认'}
+            label={t('setupComponents.compatibilityRange', { value1: versionInfo.compatibility_target || '1.x' })}
+            value={versionInfo.compatible === true ? t('setupComponents.compatible') : versionInfo.compatible === false ? t('setupComponents.incompatible') : t('setupComponents.verifyWhenRunning')}
             ok={versionInfo.compatible === true}
           />
           {versionInfo.compatibility_warnings.length > 0 && (
@@ -64,30 +66,33 @@ const SimpleStatusStrip: React.FC<{ items: SimpleStatus[] }> = ({ items }) => (
 const ConnectionIssuePanel: React.FC<{
   message: string | null;
   onRetry: () => void;
-}> = ({ message, onRetry }) => (
-  <section className="rounded-3xl border border-rose-100 bg-rose-50 p-5 text-rose-900 shadow-sm">
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div className="min-w-0 flex-1">
-        <h4 className="flex items-center gap-2 text-sm font-bold">
-          <AlertTriangle size={17} />
-          检测失败
-        </h4>
-        <p className="mt-2 text-xs font-semibold leading-5 opacity-85">
-          无法读取当前面板后端的关键状态，页面会自动重新检测。安装或更新任务不会因切换页面而取消，但重启 PalPanel 会中断正在运行的任务。
-        </p>
-        {message && <p className="mt-2 break-words text-[11px] font-semibold opacity-80">{message}</p>}
+}> = ({ message, onRetry }) => {
+  const { t } = useI18n();
+  return (
+    <section className="rounded-3xl border border-rose-100 bg-rose-50 p-5 text-rose-900 shadow-sm">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 flex-1">
+          <h4 className="flex items-center gap-2 text-sm font-bold">
+            <AlertTriangle size={17} />
+            {t('setupComponents.connectionCheckFailed')}
+          </h4>
+          <p className="mt-2 text-xs font-semibold leading-5 opacity-85">
+            {t('setupComponents.connectionIssueHelp')}
+          </p>
+          {message && <p className="mt-2 break-words text-[11px] font-semibold opacity-80">{message}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="flex shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 py-3 text-xs font-bold text-rose-700 hover:bg-rose-50"
+        >
+          <RefreshCw size={14} />
+          {t('setupComponents.checkAgain')}
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="flex shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 py-3 text-xs font-bold text-rose-700 hover:bg-rose-50"
-      >
-        <RefreshCw size={14} />
-        重新检测
-      </button>
-    </div>
-  </section>
-);
+    </section>
+  );
+};
 
 const statusDotClass = (state: SimpleStatus['state']) => {
   switch (state) {

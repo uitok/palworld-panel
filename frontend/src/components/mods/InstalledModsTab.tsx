@@ -1,7 +1,7 @@
 import { FileArchive, Power, RefreshCw, Trash2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import type { ModItem, PalDefenderStatus, WorkshopItem } from '../../types';
-import { useI18n } from '../../i18n';
+import { useI18n, type Translator } from '../../i18n';
 import { DataTable } from '../ui/DataTable';
 import { StatusBadge } from '../ui/StatusBadge';
 
@@ -16,14 +16,14 @@ interface InstalledModsTabProps {
   deleteMod: (mod: ModItem) => Promise<void>;
 }
 
-const headers = [
+const headers = (t: Translator) => ([
   { key: 'name', label: 'Mod' },
   { key: 'package', label: 'PackageName' },
-  { key: 'source', label: '来源' },
-  { key: 'status', label: '状态' },
-  { key: 'updated', label: '更新' },
-  { key: 'actions', label: '操作', align: 'center' as const },
-];
+  { key: 'source', label: t('modsComponents.source') },
+  { key: 'status', label: t('modsComponents.status') },
+  { key: 'updated', label: t('modsComponents.updated') },
+  { key: 'actions', label: t('modsComponents.actions'), align: 'center' as const },
+]);
 
 export function InstalledModsTab({
   active, mods, securityStatus, loading, storeStatusByWorkshopID, installWorkshop, toggleMod, deleteMod,
@@ -55,12 +55,12 @@ export function InstalledModsTab({
       ) : (
         <DataTable
           title={t('mods.installedTitle', { count: mods.length })}
-          headers={headers}
+          headers={headers(t)}
           data={filteredInstalled}
           searchText={installedSearch}
           onSearchChange={setInstalledSearch}
-          searchPlaceholder="搜索 Mod 名称、PackageName 或 ID"
-          emptyText="暂无 Mod"
+          searchPlaceholder={t('modsComponents.installedSearch')}
+          emptyText={t('modsComponents.noMods')}
           renderCard={(mod) => {
             const status = storeStatusByWorkshopID.get(mod.workshop_id || mod.id);
             return (
@@ -94,7 +94,7 @@ export function InstalledModsTab({
                   <StatusBadge status={mod.enabled ? 'enabled' : 'disabled'} />
                 </td>
                 <td className="px-6 py-4">
-                  {updateAvailable ? <StatusBadge status="updating" customText="可更新" /> : <span className="text-xs font-medium text-slate-400">-</span>}
+                  {updateAvailable ? <StatusBadge status="updating" customText={t('modsComponents.updateAvailable')} /> : <span className="text-xs font-medium text-slate-400">-</span>}
                 </td>
                 <td className="px-6 py-4 text-center">
                   <div className="flex justify-center gap-2">
@@ -103,7 +103,7 @@ export function InstalledModsTab({
                         type="button"
                         onClick={() => installWorkshop(mod.workshop_id || mod.id, mod.enabled)}
                         className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
-                        aria-label="重新安装或更新 Mod"
+                        aria-label={t('modsComponents.reinstallOrUpdate')}
                       >
                         <RefreshCw size={14} />
                       </button>
@@ -112,7 +112,7 @@ export function InstalledModsTab({
                       type="button"
                       onClick={() => toggleMod(mod)}
                       className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
-                      aria-label="启用或禁用 Mod"
+                      aria-label={t('modsComponents.toggleMod')}
                     >
                       <Power size={14} />
                     </button>
@@ -120,7 +120,7 @@ export function InstalledModsTab({
                       type="button"
                       onClick={() => deleteMod(mod)}
                       className="rounded-lg border border-rose-200 p-2 text-rose-500 hover:bg-rose-50"
-                      aria-label="删除 Mod"
+                      aria-label={t('modsComponents.deleteMod')}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -139,6 +139,7 @@ const InstalledRuntimeComponents: React.FC<{
   status: PalDefenderStatus | null;
   loading: boolean;
 }> = ({ status, loading }) => {
+  const { t } = useI18n();
   const components = [
     {
       name: 'UE4SS',
@@ -152,7 +153,7 @@ const InstalledRuntimeComponents: React.FC<{
       installed: Boolean(status?.installed),
       version: status?.version,
       loadVerified: Boolean(status?.load_verified),
-      detail: status?.needs_first_start ? '需要启动一次服务器以生成并验证配置' : undefined,
+      detail: status?.needs_first_start ? t('modsComponents.runtimeFirstStart') : undefined,
     },
   ];
 
@@ -160,12 +161,12 @@ const InstalledRuntimeComponents: React.FC<{
     <div className="mb-5 border-b border-slate-100 pb-5">
       <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-[15px] font-bold text-slate-800">运行组件</h2>
+          <h2 className="text-[15px] font-bold text-slate-800">{t('modsComponents.runtimeComponents')}</h2>
           <p className="mt-1 text-[11px] font-semibold text-slate-500">
-            UE4SS 与 PalDefender 根据本机文件和启动日志单独检测；PalDefender 安装前会先检查并安装 UE4SS。
+            {t('modsComponents.runtimeDetection')}
           </p>
         </div>
-        <span className="text-[10px] font-semibold text-slate-400">普通与手工 Mod 继续显示在下方列表和“本地检测”中</span>
+        <span className="text-[10px] font-semibold text-slate-400">{t('modsComponents.runtimeOtherMods')}</span>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {components.map((component) => (
@@ -174,19 +175,19 @@ const InstalledRuntimeComponents: React.FC<{
               <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-800">{component.name}</p>
                 <p className="mt-1 truncate font-mono text-[10px] text-slate-400">
-                  {loading ? '正在检测...' : component.version || '未检测到版本'}
+                  {loading ? t('modsComponents.runtimeDetecting') : component.version || t('modsComponents.runtimeNoVersion')}
                 </p>
               </div>
               <StatusBadge
                 status={loading ? 'running_job' : component.installed ? 'success' : 'missing'}
-                customText={loading ? '检测中' : component.installed ? '已安装' : '未安装'}
+                customText={loading ? t('modsComponents.detecting') : component.installed ? t('modsComponents.installed') : t('modsComponents.notInstalled')}
               />
             </div>
             {!loading && component.installed && (
               <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
                 <StatusBadge
                   status={component.loadVerified ? 'success' : 'waiting'}
-                  customText={component.loadVerified ? '启动日志已确认' : '待启动验证'}
+                  customText={component.loadVerified ? t('modsComponents.startupVerified') : t('modsComponents.startupUnverified')}
                 />
                 {component.detail && <span className="min-w-0 break-words">{component.detail}</span>}
               </div>
@@ -204,7 +205,9 @@ const ModCard: React.FC<{
   onToggle: () => void;
   onDelete: () => void;
   onUpdate: () => void;
-}> = ({ mod, updateAvailable, onToggle, onDelete, onUpdate }) => (
+}> = ({ mod, updateAvailable, onToggle, onDelete, onUpdate }) => {
+  const { t } = useI18n();
+  return (
   <div className="rounded-lg border border-slate-100 bg-white p-4 shadow-sm">
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
@@ -216,26 +219,27 @@ const ModCard: React.FC<{
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <StatusBadge status={mod.enabled ? 'enabled' : 'disabled'} />
-        {updateAvailable && <StatusBadge status="updating" customText="可更新" />}
+        {updateAvailable && <StatusBadge status="updating" customText={t('modsComponents.updateAvailable')} />}
       </div>
     </div>
     <div className="mt-4 grid grid-cols-3 gap-2">
       {mod.source === 'workshop' ? (
         <button type="button" onClick={onUpdate} className="rounded-lg border border-slate-200 py-2 text-xs font-bold text-slate-600">
-          更新
+          {t('modsComponents.updated')}
         </button>
       ) : (
         <span className="rounded-lg border border-slate-100 py-2 text-center text-xs font-bold text-slate-300">-</span>
       )}
       <button type="button" onClick={onToggle} className="rounded-lg border border-slate-200 py-2 text-xs font-bold text-slate-600">
-        {mod.enabled ? '禁用' : '启用'}
+        {mod.enabled ? t('modsComponents.disable') : t('modsComponents.enable')}
       </button>
       <button type="button" onClick={onDelete} className="rounded-lg border border-rose-200 py-2 text-xs font-bold text-rose-600">
-        删除
+        {t('modsComponents.delete')}
       </button>
     </div>
   </div>
 );
+};
 
 const ModPreview: React.FC<{ mod: ModItem }> = ({ mod }) => (
   <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-slate-400">

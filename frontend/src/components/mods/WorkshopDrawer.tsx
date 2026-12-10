@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { CheckCircle2, ExternalLink, Languages, PackageCheck, RefreshCw, X } from 'lucide-react';
 import React, { useEffect, useId, useState } from 'react';
 import type { WorkshopItem } from '../../types';
@@ -17,6 +18,7 @@ export const WorkshopDrawer: React.FC<{
   onInstall: () => void;
   onInstallEnabled: () => void;
 }> = ({ item, loading, translationLoading, translationError, canTranslate, onClose, onTranslate, onInstall, onInstallEnabled }) => {
+  const { locale, t } = useI18n();
   const titleID = useId();
   const dialog = useModalFocus(onClose);
   const [descriptionView, setDescriptionView] = useState<'original' | 'zh-CN'>(item.translation ? 'zh-CN' : 'original');
@@ -34,7 +36,7 @@ export const WorkshopDrawer: React.FC<{
           <h2 id={titleID} className="truncate text-base font-bold text-slate-900">{item.title}</h2>
           <p className="font-mono text-[11px] font-semibold text-slate-400">{item.id}</p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" aria-label="关闭">
+        <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" aria-label={t('modsComponents.close')}>
           <X size={16} />
         </button>
       </div>
@@ -43,20 +45,20 @@ export const WorkshopDrawer: React.FC<{
         {loading && (
           <div className="text-xs font-semibold text-slate-400">
             <RefreshCw className="mr-2 inline animate-spin text-sky-500" size={14} />
-            正在读取详情...
+            {t('modsComponents.loadingDetails')}
           </div>
         )}
         <div className="flex flex-wrap gap-2">
           {item.installed && <StatusBadge status="installed" />}
           {item.enabled && <StatusBadge status="enabled" />}
-          {item.update_available && <StatusBadge status="updating" customText="可更新" />}
+          {item.update_available && <StatusBadge status="updating" customText={t('modsComponents.updateAvailable')} />}
         </div>
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             {item.translation ? (
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1">
-                <button type="button" onClick={() => setDescriptionView('original')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold ${descriptionView === 'original' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400'}`}>原文</button>
-                <button type="button" onClick={() => setDescriptionView('zh-CN')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold ${descriptionView === 'zh-CN' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400'}`}>中文</button>
+                <button type="button" onClick={() => setDescriptionView('original')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold ${descriptionView === 'original' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400'}`}>{t('modsComponents.originalText')}</button>
+                <button type="button" onClick={() => setDescriptionView('zh-CN')} className={`rounded-md px-3 py-1.5 text-[11px] font-bold ${descriptionView === 'zh-CN' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400'}`}>{t('modsComponents.chineseTranslation')}</button>
               </div>
             ) : <span />}
             {canTranslate && (
@@ -67,7 +69,7 @@ export const WorkshopDrawer: React.FC<{
                 className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40"
               >
                 {translationLoading ? <RefreshCw className="animate-spin" size={14} /> : <Languages size={14} />}
-                {item.translation ? '重新翻译' : '翻译为中文'}
+                {item.translation ? t('modsComponents.translateAgain') : t('modsComponents.translateToChinese')}
               </button>
             )}
           </div>
@@ -76,17 +78,17 @@ export const WorkshopDrawer: React.FC<{
           </p>
           {item.translation && descriptionView === 'zh-CN' && (
             <p className="mt-3 text-[10px] font-semibold text-slate-400">
-              {item.translation.model || '未知模型'} · {item.translation.generated_at ? new Date(item.translation.generated_at).toLocaleString('zh-CN') : '-'}{item.translation.cached ? ' · 缓存' : ''}
+              {item.translation.model || t('modsComponents.unknownModel')} · {item.translation.generated_at ? new Date(item.translation.generated_at).toLocaleString(locale) : '-'}{item.translation.cached ? t('modsComponents.cached') : ''}
             </p>
           )}
           {translationError && <p className="mt-3 rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700">{translationError}</p>}
         </div>
         <TagList tags={item.tags} />
         <div className="grid grid-cols-2 gap-3 text-xs font-semibold text-slate-500">
-          <InfoTile label="大小" value={formatWorkshopBytes(item.file_size)} />
-          <InfoTile label="订阅" value={formatNumber(item.subscriptions)} />
-          <InfoTile label="创建" value={formatSteamTime(item.time_created)} />
-          <InfoTile label="更新" value={formatSteamTime(item.time_updated)} />
+          <InfoTile label={t('modsComponents.fileSize')} value={formatWorkshopBytes(item.file_size)} />
+          <InfoTile label={t('modsComponents.subscriptions')} value={formatNumber(item.subscriptions, locale)} />
+          <InfoTile label={t('modsComponents.created')} value={formatSteamTime(item.time_created, locale)} />
+          <InfoTile label={t('modsComponents.updated')} value={formatSteamTime(item.time_updated, locale)} />
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[auto_1fr_1fr]">
           <a
@@ -100,11 +102,11 @@ export const WorkshopDrawer: React.FC<{
           </a>
           <button type="button" onClick={onInstall} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
             <PackageCheck size={14} />
-            {item.installed ? '重新安装' : '安装'}
+            {item.installed ? t('modsComponents.reinstall') : t('modsComponents.install')}
           </button>
           <button type="button" onClick={onInstallEnabled} className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800">
             <CheckCircle2 size={14} />
-            安装并启用
+            {t('modsComponents.installAndEnable')}
           </button>
         </div>
       </div>

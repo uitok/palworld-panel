@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useCallback, useState } from 'react';
 import { getErrorMessage } from '../../api/client';
 import { setupApi } from '../../api/setup';
@@ -9,6 +10,7 @@ import type { useSetupServer } from './useSetupServer';
 export function useDockerSetup({
   host, runtime, mountedRef, setVersionInfo, setMessage, trackJob,
 }: Pick<ReturnType<typeof useSetupServer>, 'host' | 'runtime' | 'mountedRef' | 'setVersionInfo' | 'setMessage' | 'trackJob'>) {
+  const { t } = useI18n();
   const [dockerPlan, setDockerPlan] = useState<DockerInstallPlan | null>(null);
   const [dockerSource, setDockerSource] = useState<DockerSourceID>('auto');
   const [dockerMirrorPlan, setDockerMirrorPlan] = useState<DockerMirrorPlan | null>(null);
@@ -73,7 +75,7 @@ export function useDockerSetup({
       const code = (error as { code?: string }).code;
       if (code === 'sudo_required') {
         setShowDockerManualPanel(true);
-        setMessage('需要手动安装 Docker 环境');
+        setMessage(t('setupComponents.manualDockerRequired'));
       } else {
         setMessage(getErrorMessage(error));
       }
@@ -94,7 +96,7 @@ export function useDockerSetup({
       const code = (error as { code?: string }).code;
       if (code === 'sudo_required') {
         setShowMirrorManualPanel(true);
-        setMessage('需要手动配置 Docker 镜像加速');
+        setMessage(t('setupComponents.manualMirrorsRequired'));
       } else {
         setMessage(getErrorMessage(error));
       }
@@ -134,11 +136,11 @@ export function useDockerSetup({
   const dockerManualCommand = dockerPlan ? dockerManualCommandFor(dockerPlan, addDockerGroup) : '';
   const dockerMirrorManualCommand = dockerMirrorPlan ? dockerMirrorManualCommandFor(dockerMirrorPlan) : '';
 
-  const copyManualCommand = () => copyText(dockerManualCommand, 'Docker 安装命令已复制');
-  const copyManualScript = () => copyText(dockerPlan?.script || '', 'Docker 安装脚本已复制');
+  const copyManualCommand = () => copyText(dockerManualCommand, t('setupComponents.dockerCommandCopied'));
+  const copyManualScript = () => copyText(dockerPlan?.script || '', t('setupComponents.dockerScriptCopied'));
   const downloadManualScript = () => downloadScript('install-docker.sh', dockerPlan?.script);
-  const copyMirrorCommand = () => copyText(dockerMirrorManualCommand, 'Docker 镜像加速命令已复制');
-  const copyMirrorScript = () => copyText(dockerMirrorPlan?.script || '', 'Docker 镜像加速脚本已复制');
+  const copyMirrorCommand = () => copyText(dockerMirrorManualCommand, t('setupComponents.mirrorCommandCopied'));
+  const copyMirrorScript = () => copyText(dockerMirrorPlan?.script || '', t('setupComponents.mirrorScriptCopied'));
   const downloadMirrorScript = () => downloadScript('configure-docker-mirrors.sh', dockerMirrorPlan?.script);
 
   return {

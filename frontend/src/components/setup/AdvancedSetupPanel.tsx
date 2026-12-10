@@ -1,3 +1,4 @@
+import { useI18n, type TranslationKey } from '../../i18n';
 import { ChevronDown, Gauge, Server, Settings2 } from 'lucide-react';
 import { serverApi } from '../../api/server';
 import type { RuntimeMode } from '../../types';
@@ -7,9 +8,9 @@ import { StatusItem } from './PrerequisiteCheckStep';
 import type { useDockerSetup } from './useDockerSetup';
 import type { useSetupServer } from './useSetupServer';
 
-const runtimeLabels: Record<RuntimeMode, string> = {
-  windows_steamcmd: 'Windows SteamCMD（推荐正式服）',
-  wine_docker: 'Docker + Wine（兼容 Windows Mod）',
+const runtimeLabels: Record<RuntimeMode, TranslationKey> = {
+  windows_steamcmd: 'setupComponents.windowsSteamcmd',
+  wine_docker: 'setupComponents.dockerWine',
 };
 
 interface AdvancedSetupPanelProps {
@@ -21,6 +22,7 @@ interface AdvancedSetupPanelProps {
 }
 
 export function AdvancedSetupPanel({ open, setOpen, server, docker, isJobRunning }: AdvancedSetupPanelProps) {
+  const { t } = useI18n();
   const { host, runtime, status, versionInfo, setRuntimeMode: onRuntimeChange, runJob } = server;
   const isLinuxHost = host?.os === 'linux';
   const isWindowsHost = host?.os === 'windows';
@@ -42,10 +44,10 @@ export function AdvancedSetupPanel({ open, setOpen, server, docker, isJobRunning
         <span>
           <span className="flex items-center gap-2 text-sm font-bold text-slate-800">
             <Settings2 size={16} className="text-indigo-500" />
-            高级设置
+            {t('setupComponents.advancedSettings')}
           </span>
           <span className="mt-1 block text-xs font-medium text-slate-400">
-            运行方式、网络和维护选项。
+            {t('setupComponents.advancedSettingsHelp')}
           </span>
         </span>
         <ChevronDown size={18} className={`shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -56,7 +58,7 @@ export function AdvancedSetupPanel({ open, setOpen, server, docker, isJobRunning
           <div>
             <h4 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
               <Server size={16} className="text-sky-500" />
-              Runtime 运行方式
+              {t('setupComponents.runtimeMode')}
             </h4>
             <div className="grid grid-cols-1 gap-3">
               {(['windows_steamcmd', 'wine_docker'] as RuntimeMode[]).map((mode) => (
@@ -70,11 +72,11 @@ export function AdvancedSetupPanel({ open, setOpen, server, docker, isJobRunning
                       : 'border-slate-100 bg-slate-50/70 text-slate-600 hover:border-slate-200'
                   }`}
                 >
-                  <span className="text-xs font-bold">{runtimeLabels[mode]}</span>
+                  <span className="text-xs font-bold">{t(runtimeLabels[mode])}</span>
                   <p className="mt-1 text-[11px] font-medium opacity-75">
                     {mode === 'windows_steamcmd'
-                      ? '使用本机 SteamCMD 管理 Windows 版服务端。'
-                      : '使用 Docker + Wine 运行 Windows 版服务端和 Mod。'}
+                      ? t('setupComponents.windowsRuntimeHelp')
+                      : t('setupComponents.dockerWineRuntimeHelp')}
                   </p>
                 </button>
               ))}
@@ -86,35 +88,35 @@ export function AdvancedSetupPanel({ open, setOpen, server, docker, isJobRunning
           <div>
             <h4 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
               <Gauge size={16} className="text-emerald-600" />
-              镜像加速与维护
+              {t('setupComponents.mirrorsAndMaintenance')}
             </h4>
 
             {isLinuxHost && <MirrorPlannerPanel docker={docker} isJobRunning={isJobRunning} />}
 
             {isWindowsHost && (
               <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs font-semibold text-slate-500">
-                Windows 模式不需要 Docker 镜像加速。
+                {t('setupComponents.windowsNoMirror')}
               </div>
             )}
 
             <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               <button type="button" onClick={onCheckVersion} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
-                检查更新
+                {t('setupComponents.checkForUpdates')}
               </button>
               <button type="button" onClick={onUpdateIfNeeded} className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100">
-                检查后更新
+                {t('setupComponents.checkThenUpdate')}
               </button>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3 text-xs font-semibold">
-              <StatusItem label="进程" value={status?.status || 'stopped'} ok={status?.status === 'running'} />
-              <StatusItem label="配置状态" value={status?.pending_restart ? '待重启' : '已生效'} ok={!status?.pending_restart} />
-              <StatusItem label="游戏版本" value={versionInfo?.game_version || '离线未知'} ok={versionInfo?.compatible === true} />
-              <StatusItem label="当前 Build" value={versionInfo?.current_build_id || '未知'} ok={Boolean(versionInfo?.current_build_id)} />
-              <StatusItem label="最新 Build" value={versionInfo?.latest_build_id || '未检查'} ok={Boolean(versionInfo?.latest_build_id)} />
+              <StatusItem label={t('setupComponents.process')} value={status?.status || 'stopped'} ok={status?.status === 'running'} />
+              <StatusItem label={t('setupComponents.configStatus')} value={status?.pending_restart ? t('setupComponents.pendingRestart') : t('setupComponents.configApplied')} ok={!status?.pending_restart} />
+              <StatusItem label={t('setupComponents.gameVersion')} value={versionInfo?.game_version || t('setupComponents.offlineUnknown')} ok={versionInfo?.compatible === true} />
+              <StatusItem label={t('setupComponents.currentBuild')} value={versionInfo?.current_build_id || t('setupComponents.unknown')} ok={Boolean(versionInfo?.current_build_id)} />
+              <StatusItem label={t('setupComponents.latestBuild')} value={versionInfo?.latest_build_id || t('setupComponents.unchecked')} ok={Boolean(versionInfo?.latest_build_id)} />
               <StatusItem
-                label={`兼容范围 ${versionInfo?.compatibility_target || '1.x'}`}
-                value={versionInfo?.compatible === true ? '兼容' : versionInfo?.compatible === false ? '不匹配' : '待运行确认'}
+                label={t('setupComponents.compatibilityRange', { value1: versionInfo?.compatibility_target || '1.x' })}
+                value={versionInfo?.compatible === true ? t('setupComponents.compatible') : versionInfo?.compatible === false ? t('setupComponents.incompatible') : t('setupComponents.verifyWhenRunning')}
                 ok={versionInfo?.compatible === true}
               />
             </div>

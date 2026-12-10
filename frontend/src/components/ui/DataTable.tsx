@@ -1,6 +1,7 @@
 import React from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 interface Header {
   key: string;
@@ -47,17 +48,20 @@ export function DataTable<T>({
   renderRow,
   renderCard,
   pagination,
-  searchPlaceholder = '搜索...',
+  searchPlaceholder: suppliedSearchPlaceholder,
   searchText,
   onSearchChange,
   tabs,
   activeTab,
   onTabChange,
   headerActions,
-  emptyText = '暂无匹配数据',
+  emptyText: suppliedEmptyText,
   virtualized = false,
   estimatedRowHeight = 64,
 }: DataTableProps<T>) {
+  const { t } = useI18n();
+  const searchPlaceholder = suppliedSearchPlaceholder ?? t('dataTable.search');
+  const emptyText = suppliedEmptyText ?? t('dataTable.empty');
   const showCards = Boolean(renderCard);
   const safeData = Array.isArray(data) ? data : [];
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -143,7 +147,7 @@ export function DataTable<T>({
         ref={scrollRef}
         className={`${showCards ? 'hidden overflow-x-auto md:block' : 'overflow-x-auto'} ${useVirtualRows ? 'max-h-[680px] overflow-y-auto' : ''}`}
       >
-        <table className="w-full border-collapse text-left" aria-label={title || '数据表格'}>
+        <table className="w-full border-collapse text-left" aria-label={title || t('dataTable.table')}>
           <thead className="sticky top-0 z-10">
             <tr className="border-b border-slate-200/80 bg-slate-50/95 backdrop-blur">
               {headers.map((header) => (
@@ -190,9 +194,11 @@ export function DataTable<T>({
       {pagination && (
         <div className="mt-2 flex flex-col gap-3 border-t border-slate-200/80 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-xs font-semibold text-slate-500">
-            显示 {pagination.totalItems === 0 ? 0 : (pagination.currentPage - 1) * pagination.itemsPerPage + 1} -{' '}
-            {Math.min(pagination.totalItems, pagination.currentPage * pagination.itemsPerPage)} 条，共{' '}
-            {pagination.totalItems} 条
+            {t('dataTable.range', {
+              first: pagination.totalItems === 0 ? 0 : (pagination.currentPage - 1) * pagination.itemsPerPage + 1,
+              last: Math.min(pagination.totalItems, pagination.currentPage * pagination.itemsPerPage),
+              total: pagination.totalItems,
+            })}
           </span>
 
           <div className="flex items-center gap-1.5">
@@ -200,7 +206,7 @@ export function DataTable<T>({
               type="button"
               onClick={() => pagination.onPageChange(Math.max(1, pagination.currentPage - 1))}
               disabled={pagination.currentPage === 1}
-              aria-label="上一页"
+              aria-label={t('dataTable.previous')}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-40"
             >
               <ChevronLeft size={14} />
@@ -228,7 +234,7 @@ export function DataTable<T>({
               type="button"
               onClick={() => pagination.onPageChange(Math.min(pagination.totalPages, pagination.currentPage + 1))}
               disabled={pagination.currentPage === pagination.totalPages}
-              aria-label="下一页"
+              aria-label={t('dataTable.next')}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-40"
             >
               <ChevronRight size={14} />

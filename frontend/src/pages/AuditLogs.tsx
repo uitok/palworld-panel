@@ -4,8 +4,10 @@ import { auditApi } from '../api/audit';
 import type { AuditLog } from '../types';
 import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { useI18n } from '../i18n';
 
 export const AuditLogs: React.FC = () => {
+  const { t } = useI18n();
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -27,33 +29,33 @@ export const AuditLogs: React.FC = () => {
           <div>
             <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-800">
               <ClipboardList size={18} className="text-sky-500" />
-              操作审计
+              {t('ops.auditLogs.title')}
             </h3>
-            <p className="mt-1 text-xs font-medium text-slate-400">记录所有写操作的操作者、角色、来源 IP、结果和时间。</p>
+            <p className="mt-1 text-xs font-medium text-slate-400">{t('ops.auditLogs.description')}</p>
           </div>
           <button type="button" onClick={load} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
             <RefreshCw size={14} />
-            刷新
+            {t('common.refresh')}
           </button>
         </div>
       </section>
 
       <section className="rounded-3xl border border-slate-100 bg-white p-4 shadow-[0_2px_12px_-3px_rgba(15,23,42,0.02)] sm:p-6">
         {loading ? (
-          <div className="py-12 text-center text-xs font-semibold text-slate-400">正在读取审计日志...</div>
+          <div className="py-12 text-center text-xs font-semibold text-slate-400">{t('ops.auditLogs.loading')}</div>
         ) : (
           <DataTable
-            title={`最近操作（${logs.length}）`}
+            title={t('ops.auditLogs.recent', { count: logs.length })}
             headers={[
-              { key: 'time', label: '时间' },
-              { key: 'actor', label: '操作者' },
-              { key: 'action', label: '动作' },
-              { key: 'target', label: '对象' },
-              { key: 'status', label: '结果' },
-              { key: 'ip', label: '来源 IP' },
+              { key: 'time', label: t('ops.auditLogs.time') },
+              { key: 'actor', label: t('ops.auditLogs.actor') },
+              { key: 'action', label: t('ops.auditLogs.action') },
+              { key: 'target', label: t('ops.auditLogs.target') },
+              { key: 'status', label: t('ops.auditLogs.result') },
+              { key: 'ip', label: t('ops.auditLogs.sourceIp') },
             ]}
             data={logs}
-            emptyText="暂无审计记录"
+            emptyText={t('ops.auditLogs.empty')}
             renderCard={(item) => (
               <div key={item.id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">

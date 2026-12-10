@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { Download, FileText, Terminal } from 'lucide-react';
 import type { DockerSourceID, HostCapabilities } from '../../types';
 import { ManualCommandPanel } from './ManualCommandPanel';
@@ -11,6 +12,7 @@ export function DockerInstallerStep({ docker, host, isJobRunning }: {
   host: HostCapabilities | null;
   isJobRunning: boolean;
 }) {
+  const { t } = useI18n();
   const {
     dockerReady, dockerPlan, dockerSource, changeDockerSource: onDockerSourceChange,
     addDockerGroup, setAddDockerGroup: onAddDockerGroupChange, installDocker: onInstallDocker,
@@ -22,15 +24,15 @@ export function DockerInstallerStep({ docker, host, isJobRunning }: {
     <div>
       <h4 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
         <Terminal size={16} className="text-slate-700" />
-        Docker 环境
+        {t('setupComponents.dockerEnvironment')}
       </h4>
       <div className="grid grid-cols-2 gap-3 text-xs font-semibold">
-        <StatusItem label="安装状态" value={dockerReady ? '已就绪' : '未就绪'} ok={dockerReady} />
-        <StatusItem label="sudo" value={host?.sudo.can_elevate ? '可自动执行' : '需手动'} ok={Boolean(host?.sudo.can_elevate)} />
+        <StatusItem label={t('setupComponents.installStatus')} value={dockerReady ? t('setupComponents.ready') : t('setupComponents.notReady')} ok={dockerReady} />
+        <StatusItem label="sudo" value={host?.sudo.can_elevate ? t('setupComponents.autoAvailable') : t('setupComponents.manualRequired')} ok={Boolean(host?.sudo.can_elevate)} />
       </div>
 
       <label className="mt-4 flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-        Docker 源
+        {t('setupComponents.dockerSource')}
         <select
           value={dockerSource}
           onChange={(event) => onDockerSourceChange(event.target.value as DockerSourceID)}
@@ -56,7 +58,7 @@ export function DockerInstallerStep({ docker, host, isJobRunning }: {
           onChange={(event) => onAddDockerGroupChange(event.target.checked)}
           className="h-4 w-4 rounded border-slate-300 text-sky-500 focus:ring-sky-500"
         />
-        安装后把当前用户加入 docker 组
+        {t('setupComponents.addDockerGroup')}
       </label>
 
       <div className="mt-4 grid grid-cols-1 gap-2">
@@ -67,7 +69,7 @@ export function DockerInstallerStep({ docker, host, isJobRunning }: {
           className="flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-40"
         >
           <Download size={13} />
-          安装 Docker 环境
+          {t('setupComponents.installDocker')}
         </button>
         {dockerPlan?.script && (
           <button
@@ -76,7 +78,7 @@ export function DockerInstallerStep({ docker, host, isJobRunning }: {
             className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
           >
             <FileText size={13} />
-            {showManualScript ? '隐藏 Docker 安装脚本' : '查看 Docker 安装脚本'}
+            {showManualScript ? t('setupComponents.hideDockerScript') : t('setupComponents.showDockerScript')}
           </button>
         )}
       </div>
@@ -94,13 +96,14 @@ export function DockerManualInstallation({ docker, host, refresh }: {
   host: HostCapabilities | null;
   refresh: () => Promise<void>;
 }) {
+  const { t } = useI18n();
   const { dockerManualVisible, dockerPlan, dockerManualCommand, copyManualCommand, copyManualScript, downloadManualScript } = docker;
   return (
     <>
       {dockerManualVisible && dockerPlan && (
         <ManualCommandPanel
-          title="需要手动安装 Docker 环境"
-          description={dockerPlan.message || host?.sudo.message || '当前账号不能自动执行管理员命令。请复制下面命令到服务器终端执行。'}
+          title={t('setupComponents.manualDockerRequired')}
+          description={dockerPlan.message || host?.sudo.message || t('setupComponents.manualDockerHelp')}
           command={dockerManualCommand}
           warnings={dockerPlan.warnings}
           tone="amber"
