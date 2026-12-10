@@ -1,4 +1,5 @@
 export default {
+  'saveIndex.syncingInBackground': '检测到新存档，后台同步中…',
   'language.label': '界面语言',
   'language.zh-CN': '简体中文',
   'language.en-US': 'English',

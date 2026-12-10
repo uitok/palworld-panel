@@ -1,4 +1,5 @@
 export default {
+  'saveIndex.syncingInBackground': 'New save detected, syncing in background…',
   'language.label': 'Interface language',
   'language.zh-CN': '简体中文',
   'language.en-US': 'English',
