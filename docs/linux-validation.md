@@ -45,9 +45,8 @@ Palworld process and player session require separate live checks.
 6. In Mod Management, submit the Steam account/password and an optional transient
    Steam Guard code, approve Steam Mobile if requested, and download one disposable
    Workshop item. Confirm `data/secrets/steam-workshop-credentials.json` has mode
-   `0600`. This branch still stores plaintext credentials in that file.
-   After credential encryption is integrated, verify that the JSON stores
-   encrypted credentials and that `data/secrets/steam-workshop-master.key`
+   `0600`, stores `version: 2` AES-256-GCM ciphertext (`encryption: "local-keyfile-aes256gcm"`)
+   with no plaintext password, and `data/secrets/steam-workshop-master.key`
    has mode `0600` as well. Confirm `data/steamcmd-workshop-config` is mounted
    at `/root/Steam` and the temporary `steamcmd-docker-login-*.txt` is removed.
    Check Docker arguments and redacted logs for credential leaks. A later
