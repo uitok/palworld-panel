@@ -10,6 +10,40 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestResolveHelperPath(t *testing.T) {
+	for _, name := range []string{"palpanel-server.exe", "sav-cli.exe", "palcalc-bridge.exe"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			legacy := filepath.Join(root, name)
+			bundled := filepath.Join(root, "bin", name)
+			if _, err := resolveHelperPath(root, name); err == nil {
+				t.Fatal("missing helper was accepted")
+			}
+			if err := os.WriteFile(legacy, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := resolveHelperPath(root, name); err != nil || got != legacy {
+				t.Fatalf("legacy helper = %q, %v; want %q", got, err, legacy)
+			}
+			if err := os.MkdirAll(bundled, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := resolveHelperPath(root, name); err != nil || got != legacy {
+				t.Fatalf("helper with directory at bin path = %q, %v; want %q", got, err, legacy)
+			}
+			if err := os.Remove(bundled); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(bundled, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := resolveHelperPath(root, name); err != nil || got != bundled {
+				t.Fatalf("bundled helper = %q, %v; want %q", got, err, bundled)
+			}
+		})
+	}
+}
+
 func TestStartChildRedirectsOutputToSavCLILog(t *testing.T) {
 	job, err := createKillOnCloseJob()
 	if err != nil {

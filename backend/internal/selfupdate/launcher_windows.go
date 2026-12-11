@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf16"
+
+	"palpanel/internal/appconfig"
 )
 
 const maxArchiveBytes = 2 << 30
@@ -33,7 +35,7 @@ func (s *Service) local() localUpdater {
 	if err != nil {
 		return localUpdater{}
 	}
-	root := filepath.Dir(exe)
+	root := appconfig.ApplicationRootForExecutable(exe)
 	if s.runtimeRoot != "" && !strings.EqualFold(filepath.Clean(s.runtimeRoot), root) {
 		// The existing helper validates the runtime in the same install root.
 		return localUpdater{}

@@ -67,14 +67,17 @@ function New-FakeWindowsPackage {
     [Parameter(Mandatory = $true)][string]$Parent,
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][string]$Marker,
-    [string]$LauncherPath = ""
+    [string]$LauncherPath = "",
+    [switch]$LegacyLayout
   )
 
   $packageName = "palpanel_${Version}_windows_amd64"
   $package = Join-Path $Parent $packageName
   New-Item -ItemType Directory -Force -Path $package | Out-Null
-  foreach ($executable in @("PalPanel.exe", "palpanel-server.exe", "sav-cli.exe", "palcalc-bridge.exe")) {
-    Write-FakePE -Path (Join-Path $package $executable) -Marker "$Marker-$executable"
+  Write-FakePE -Path (Join-Path $package "PalPanel.exe") -Marker "$Marker-PalPanel.exe"
+  $helperDir = if ($LegacyLayout) { $package } else { Join-Path $package "bin" }
+  foreach ($executable in $helperNames) {
+    Write-FakePE -Path (Join-Path $helperDir $executable) -Marker "$Marker-$executable"
   }
   Write-TextFile -Path (Join-Path $package "README.md") -Text "fixture package $Marker"
   Write-TextFile -Path (Join-Path $package "LICENSE") -Text "fixture license $Marker"
@@ -85,6 +88,7 @@ function New-FakeWindowsPackage {
   Write-TextFile -Path (Join-Path $package "licenses\pallocalize-Apache-2.0.txt") -Text "pallocalize $Marker"
   Write-TextFile -Path (Join-Path $package "licenses\PalDefender-MIT.txt") -Text "paldefender $Marker"
   Write-TextFile -Path (Join-Path $package "licenses\PalCalc-MIT.txt") -Text "palcalc $Marker"
+  Write-TextFile -Path (Join-Path $package "licenses\GPL-3.0.txt") -Text "GPL $Marker"
   New-Item -ItemType Directory -Force -Path (Join-Path $package "maintenance") | Out-Null
   foreach ($scriptName in @(
     "windows-maintenance.psm1",
@@ -166,11 +170,13 @@ function Assert-FileHashEqual {
 
 $Succeeded = $false
 $InsideHelper = $null
+$BinHelper = $null
 $OutsideHelper = $null
+$helperNames = @("palpanel-server.exe", "sav-cli.exe", "palcalc-bridge.exe", "palworld-uid-remap.exe")
 try {
   New-Item -ItemType Directory -Force -Path $TestRoot | Out-Null
   $fixtureRoot = Join-Path $TestRoot "fixtures"
-  $candidateA = New-FakeWindowsPackage -Parent (Join-Path $fixtureRoot "a") -Version "v0.0.1" -Marker "A"
+  $candidateA = New-FakeWindowsPackage -Parent (Join-Path $fixtureRoot "a") -Version "v1.5.0" -Marker "A" -LegacyLayout
   $candidateB = New-FakeWindowsPackage -Parent (Join-Path $fixtureRoot "b") -Version "v0.0.2" -Marker "B"
   $candidateC = New-FakeWindowsPackage -Parent (Join-Path $fixtureRoot "c") -Version "v0.0.3" -Marker "C"
   $mutatingLauncher = Join-Path $fixtureRoot "helpers\mutating-launcher.exe"
@@ -181,6 +187,8 @@ try {
   foreach ($entry in Get-ChildItem -LiteralPath $candidateA.Package -Force) {
     Copy-Item -LiteralPath $entry.FullName -Destination $install -Recurse -Force
   }
+  $staleBinFile = Join-Path $install "bin\obsolete.exe"
+  Write-TextFile -Path $staleBinFile -Text "stale helper from a previous installation"
 
   $PowerShellExecutable = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
   if ([string]::IsNullOrWhiteSpace($PowerShellExecutable) -or -not (Test-Path -LiteralPath $PowerShellExecutable -PathType Leaf)) {
@@ -244,6 +252,18 @@ try {
   if ($marker -notmatch "B-PalPanel.exe") {
     throw "successful overlay upgrade did not replace the packaged executable"
   }
+  $rootExecutables = @(Get-ChildItem -LiteralPath $install -File -Force -Filter "*.exe")
+  if ($rootExecutables.Count -ne 1 -or $rootExecutables[0].Name -ne "PalPanel.exe") {
+    throw "upgrade from the legacy layout did not leave only PalPanel.exe at the root"
+  }
+  if (Test-Path -LiteralPath $staleBinFile) {
+    throw "upgrade merged the previous bin directory instead of replacing it"
+  }
+  foreach ($name in $helperNames) {
+    $relative = "bin\$name"
+    $expected = (Get-FileHash -LiteralPath (Join-Path $candidateB.Package $relative)).Hash
+    Assert-FileHashEqual -Path (Join-Path $install $relative) -Expected $expected
+  }
   if (@(Get-ChildItem -LiteralPath (Join-Path $install ".palpanel-maintenance\config-backups") -Recurse -Filter "palpanel.env" -File).Count -eq 0) {
     throw "successful upgrade did not retain a configuration recovery snapshot"
   }
@@ -284,6 +304,11 @@ try {
   $markerAfterRollback = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Join-Path $install "PalPanel.exe")))
   if ($markerAfterRollback -notmatch "B-PalPanel.exe") {
     throw "failed upgrade did not roll back the previous payload"
+  }
+  foreach ($name in $helperNames) {
+    $relative = "bin\$name"
+    $expected = (Get-FileHash -LiteralPath (Join-Path $candidateB.Package $relative)).Hash
+    Assert-FileHashEqual -Path (Join-Path $install $relative) -Expected $expected
   }
   foreach ($path in $preserved.Keys) {
     Assert-FileHashEqual -Path $path -Expected $preserved[$path]
@@ -333,12 +358,25 @@ try {
   }
   Assert-FileHashEqual -Path $database -Expected $preserved[$database]
 
+  $binHelperPath = Join-Path $install "bin\palworld-uid-remap.exe"
+  Copy-Item -LiteralPath $PowerShellExecutable -Destination $binHelperPath -Force
+  $BinHelper = Start-Process -FilePath $binHelperPath -ArgumentList $helperArguments -WorkingDirectory $install -WindowStyle Hidden -PassThru
+  Start-Sleep -Seconds 1
+  if ($BinHelper.HasExited) {
+    throw "bin process ownership fixture exited before uninstall"
+  }
   & (Join-Path $ScriptDir "uninstall-windows.ps1") -InstallRoot $install
+  $BinHelper.Refresh()
+  if (-not $BinHelper.HasExited) {
+    throw "uninstall did not stop the packaged bin helper"
+  }
   foreach ($path in @($config, $database, $save, $mod, $ue4ss, $palDefender)) {
     Assert-FileHashEqual -Path $path -Expected $preserved[$path]
   }
-  if (Test-Path -LiteralPath (Join-Path $install "PalPanel.exe")) {
-    throw "normal uninstall retained the Launcher binary"
+  foreach ($name in @("PalPanel.exe", "bin") + $helperNames) {
+    if (Test-Path -LiteralPath (Join-Path $install $name)) {
+      throw "normal uninstall retained $name"
+    }
   }
   if (-not (Test-Path -LiteralPath (Join-Path $install ".palpanel-maintenance\uninstall.json") -PathType Leaf)) {
     throw "normal uninstall did not retain an uninstall record"
@@ -385,7 +423,7 @@ try {
   $Succeeded = $true
   Write-Host "Windows upgrade, uninstall, and recovery contract passed"
 } finally {
-  foreach ($process in @($InsideHelper, $OutsideHelper)) {
+  foreach ($process in @($InsideHelper, $BinHelper, $OutsideHelper)) {
     if ($null -ne $process) {
       try {
         $process.Refresh()

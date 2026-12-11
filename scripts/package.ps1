@@ -37,6 +37,7 @@ $PackagesDir = if ([string]::IsNullOrWhiteSpace($RuntimeRoot)) {
 }
 $PackageName = "palpanel_${Version}_windows_amd64"
 $PackageDir = Join-Path $PackagesDir $PackageName
+$PackageBin = Join-Path $PackageDir "bin"
 $Archive = Join-Path $PackagesDir "$PackageName.zip"
 $WebUIEmbedDir = Join-Path $RootDir "backend\internal\webui\embedded"
 $PackageTemp = Join-Path $ManagedRuntimeRoot "temp\package-$PID-$([guid]::NewGuid().ToString('N'))"
@@ -197,7 +198,7 @@ try {
   if (Test-Path $Archive) {
     Remove-Item -Force $Archive
   }
-  New-Item -ItemType Directory -Force -Path $PackageDir | Out-Null
+  New-Item -ItemType Directory -Force -Path $PackageBin | Out-Null
 
 if (-not $SkipTests) {
   Invoke-GoTestsWithWindowsLockRetry (Join-Path $RootDir "backend")
@@ -267,21 +268,21 @@ try {
   $env:GOOS = "windows"
   $env:GOARCH = "amd64"
   $env:CGO_ENABLED = "0"
-  Invoke-GoBuildWithWindowsLockRetry -Arguments @("build", "-tags", "embed_webui", "-trimpath", "-ldflags", $backendLdflags, "-o", (Join-Path $PackageDir "palpanel-server.exe"), "./cmd/palpanel") -WorkingDirectory (Join-Path $RootDir "backend")
+  Invoke-GoBuildWithWindowsLockRetry -Arguments @("build", "-tags", "embed_webui", "-trimpath", "-ldflags", $backendLdflags, "-o", (Join-Path $PackageBin "palpanel-server.exe"), "./cmd/palpanel") -WorkingDirectory (Join-Path $RootDir "backend")
   Invoke-GoBuildWithWindowsLockRetry -Arguments @("build", "-trimpath", "-ldflags", "$backendLdflags -H windowsgui", "-o", (Join-Path $PackageDir "PalPanel.exe"), "./cmd/palpanel-launcher") -WorkingDirectory (Join-Path $RootDir "backend")
   Invoke-External "cargo.exe" @("build", "--locked", "--release") (Join-Path $RootDir "tools\palworld-uid-remap")
-  Copy-Item -Force (Join-Path $env:CARGO_TARGET_DIR "release\palworld-uid-remap.exe") (Join-Path $PackageDir "palworld-uid-remap.exe")
+  Copy-Item -Force (Join-Path $env:CARGO_TARGET_DIR "release\palworld-uid-remap.exe") (Join-Path $PackageBin "palworld-uid-remap.exe")
 
   $env:CGO_ENABLED = "1"
   $env:CC = $MingwGcc
   $env:CXX = $MingwGxx
   $env:PATH = $MingwBin + [System.IO.Path]::PathSeparator + $oldPath
-  Invoke-GoBuildWithWindowsLockRetry -Arguments @("build", "-trimpath", "-ldflags", $savLdflags, "-o", (Join-Path $PackageDir "sav-cli.exe"), "./cmd/sav_cli") -WorkingDirectory (Join-Path $RootDir "sav-cli")
-  Invoke-External (Join-Path $PackageDir "sav-cli.exe") @("verify-build", "--require-oodle") $PackageDir
+  Invoke-GoBuildWithWindowsLockRetry -Arguments @("build", "-trimpath", "-ldflags", $savLdflags, "-o", (Join-Path $PackageBin "sav-cli.exe"), "./cmd/sav_cli") -WorkingDirectory (Join-Path $RootDir "sav-cli")
+  Invoke-External (Join-Path $PackageBin "sav-cli.exe") @("verify-build", "--require-oodle") $PackageDir
   $palcalcPublish = Join-Path $PackageTemp "palcalc-win-x64"
   if (Test-Path $palcalcPublish) { Remove-Item -Recurse -Force $palcalcPublish }
   Invoke-External "dotnet" @("publish", (Join-Path $RootDir "palcalc-bridge\PalCalc.Bridge.csproj"), "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:UseSharedCompilation=false", "-p:NuGetAudit=true", "-o", $palcalcPublish) $RootDir
-  Copy-Item -Force (Join-Path $palcalcPublish "palcalc-bridge.exe") (Join-Path $PackageDir "palcalc-bridge.exe")
+  Copy-Item -Force (Join-Path $palcalcPublish "palcalc-bridge.exe") (Join-Path $PackageBin "palcalc-bridge.exe")
   Remove-Item -Recurse -Force $palcalcPublish
 } finally {
   $env:GOOS = $oldGoos

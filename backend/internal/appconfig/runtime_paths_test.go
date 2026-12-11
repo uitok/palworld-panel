@@ -3,11 +3,33 @@ package appconfig
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"palpanel/internal/db"
 )
+
+func TestApplicationRootForPackagedWindowsBackend(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows release layout")
+	}
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	backend := filepath.Join(bin, "palpanel-server.exe")
+	if got := ApplicationRootForExecutable(backend); got != bin {
+		t.Fatalf("standalone backend root = %q; want %q", got, bin)
+	}
+	launcher := filepath.Join(root, "PalPanel.exe")
+	if err := os.WriteFile(launcher, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, exe := range []string{launcher, backend, filepath.Join(root, "palpanel-server.exe")} {
+		if got := ApplicationRootForExecutable(exe); got != root {
+			t.Errorf("application root for %q = %q; want %q", exe, got, root)
+		}
+	}
+}
 
 func TestRelativeRuntimeRootUsesRepositoryInsteadOfWorkingDirectory(t *testing.T) {
 	repository, ok := discoverRepositoryRoot()

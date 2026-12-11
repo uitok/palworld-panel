@@ -71,10 +71,11 @@ function Restore-PalPanelConfig {
 
 function Recreate-PalPanelConfig {
   $config = Join-Path $InstallRoot "config\palpanel.env"
-  $server = Join-Path $InstallRoot "palpanel-server.exe"
+  $server = Resolve-PalPanelHelperPath -Root $InstallRoot -Name "palpanel-server.exe"
   if (-not (Test-Path -LiteralPath $server -PathType Leaf)) {
     throw "palpanel-server.exe is missing; restore a valid package before recreating configuration"
   }
+  Assert-PalPanelReleaseManagedPath -InstallRoot $InstallRoot -TargetPath $server | Out-Null
   Assert-PalPanelReleaseManagedPath -InstallRoot $InstallRoot -TargetPath $config | Out-Null
   $snapshot = Save-PalPanelCurrentConfig
   $renamed = ""

@@ -10,6 +10,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $ScriptDir = $PSScriptRoot
 Import-Module (Join-Path $ScriptDir "windows-e2e-common.psm1") -Force
+Import-Module (Join-Path $ScriptDir "windows-maintenance.psm1") -Force
 $RepositoryRoot = Get-PalPanelRepositoryRoot
 $Package = Resolve-PalPanelPath -Path $PackageDir -BasePath $RepositoryRoot
 if (-not (Test-Path -LiteralPath $Package -PathType Container)) {
@@ -33,10 +34,15 @@ $environment = @{
 
 function Invoke-SmokeExecutable {
   param([string]$Name, [string[]]$Arguments)
+  $executable = if ($Name -eq "PalPanel.exe") {
+    Join-Path $Package $Name
+  } else {
+    Resolve-PalPanelHelperPath -Root $Package -Name $Name
+  }
   $stdout = Join-Path $ArtifactDir "$Name.stdout.log"
   $stderr = Join-Path $ArtifactDir "$Name.stderr.log"
   Invoke-PalPanelExternal `
-    -FilePath (Join-Path $Package $Name) `
+    -FilePath $executable `
     -Arguments $Arguments `
     -WorkingDirectory $Package `
     -TimeoutSeconds 120 `

@@ -2,6 +2,8 @@
 
 This ZIP contains the PalPanel backend with its embedded web UI, native `sav-cli`,
 self-contained `palcalc-bridge`, and the double-click Windows Launcher.
+`PalPanel.exe` is the only executable at the package root. The server, save CLI,
+PalCalc bridge, and UID remapper executables are in `bin\`.
 
 ## Start
 
@@ -20,7 +22,7 @@ backups, logs, game installation, saves, Mods, UE4SS, and PalDefender files mana
 panel. Do not point a release ZIP at a source-tree runtime by accident.
 
 Player Save Migration in the Save Center uses the bundled
-`palworld-uid-remap.exe`. The guided workflow calculates Steam and NoSteam
+`bin\palworld-uid-remap.exe`. The guided workflow calculates Steam and NoSteam
 PlayerUID values, blocks existing target UIDs, creates a verified full backup,
 stops the game server, performs an atomic world replacement, and rolls back
 automatically when verification or restart fails.
@@ -111,12 +113,14 @@ logs, screenshots or support reports.
 
 ## Upgrade, uninstall, and recovery
 
-Extract the candidate ZIP completely before upgrading. From the existing extracted release
-directory, run its included maintenance script and give it the candidate ZIP path:
+Extract the candidate ZIP to a separate directory before upgrading. Run its maintenance
+script with the existing installation root and candidate ZIP. Use the new script for the
+first upgrade from a release with helpers at the root, such as v1.5.0. The upgrade
+replaces `bin\` and removes the four legacy root helper executables.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\maintenance\upgrade-windows.ps1 `
-  -InstallRoot $PWD `
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Downloads\palpanel_vNEXT_windows_amd64\maintenance\upgrade-windows.ps1 `
+  -InstallRoot C:\PalPanel `
   -Archive C:\Downloads\palpanel_vNEXT_windows_amd64.zip
 ```
 

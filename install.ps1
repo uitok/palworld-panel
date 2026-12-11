@@ -28,8 +28,8 @@ param(
     $ErrorActionPreference = 'Stop'
     $repo = 'uitok/palworld-panel'
     $tagPattern = '^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$'
-    $executables = @('PalPanel.exe', 'palpanel-server.exe', 'sav-cli.exe', 'palcalc-bridge.exe', 'palworld-uid-remap.exe')
-    $programItems = $executables + @('bin', 'web', 'backend', 'licenses', 'maintenance', 'LICENSE',
+    $helpers = @('palpanel-server.exe', 'sav-cli.exe', 'palcalc-bridge.exe', 'palworld-uid-remap.exe')
+    $programItems = @('PalPanel.exe', 'bin') + $helpers + @('web', 'backend', 'licenses', 'maintenance', 'LICENSE',
         'README.md', 'THIRD_PARTY_LICENSES.txt', 'checksums.txt')
     $installMarker = '.palpanel-installed'
     $action = if ($Update) { 'update' } elseif ($Uninstall) { 'uninstall' } elseif ($env:PALPANEL_ACTION) {
@@ -96,11 +96,12 @@ param(
     $launcher = Join-Path $root 'PalPanel.exe'
 
     function Stop-InstalledProcesses {
+        $executables = @('PalPanel.exe') + $helpers
         $names = $executables | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }
-        $ownedPaths = $executables | ForEach-Object {
-            Join-Path $root $_
-            Join-Path $root "bin\$_"
-        }
+        $ownedPaths = @($launcher) + @(foreach ($name in $helpers) {
+            Join-Path $root "bin\$name"
+            Join-Path $root $name
+        })
         # Stop the launcher first. Its job object closes its child processes.
         foreach ($process in Get-Process -Name $names -ErrorAction SilentlyContinue |
                 Sort-Object @{ Expression = { $_.ProcessName -ine 'PalPanel' } }) {
@@ -229,6 +230,7 @@ param(
         foreach ($name in $programItems + @($installMarker)) { Assert-PlainTree (Join-Path $root $name) }
         $installed = Test-Path -LiteralPath $launcher -PathType Leaf
         $identified = $installed -or (Test-Path -LiteralPath (Join-Path $root $installMarker) -PathType Leaf) -or
+            (Test-Path -LiteralPath (Join-Path $root 'bin\palpanel-server.exe') -PathType Leaf) -or
             (Test-Path -LiteralPath (Join-Path $root 'palpanel-server.exe') -PathType Leaf)
         if ($action -eq 'uninstall') {
             if (!(Test-Path -LiteralPath $root)) {
@@ -293,7 +295,18 @@ param(
         $expanded = Join-Path $stage 'expanded'
         [IO.Compression.ZipFile]::ExtractToDirectory($archive, $expanded)
         $package = Join-Path $expanded $packageName
-        foreach ($name in @('PalPanel.exe', 'palpanel-server.exe', 'sav-cli.exe', 'palcalc-bridge.exe')) {
+        $required = @('PalPanel.exe')
+        if (Test-Path -LiteralPath (Join-Path $package 'bin')) {
+            $required += @($helpers | ForEach-Object { "bin\$_" })
+            $extraExecutables = @(Get-ChildItem -LiteralPath $package -File -Force -Filter '*.exe' |
+                Where-Object { $_.Name -ne 'PalPanel.exe' })
+            if ($extraExecutables.Count -gt 0) {
+                throw "The verified archive contains unexpected root executables: $($extraExecutables.Name -join ', ')."
+            }
+        } else {
+            $required += $helpers | Where-Object { $_ -ne 'palworld-uid-remap.exe' }
+        }
+        foreach ($name in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $package $name) -PathType Leaf)) {
                 throw "The verified archive is missing $name."
             }

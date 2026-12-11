@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+Import-Module (Join-Path $PSScriptRoot "windows-maintenance.psm1") -Force
 
 $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 if ([string]::IsNullOrWhiteSpace($RuntimeRoot)) {
@@ -20,7 +21,9 @@ if (-not ($RuntimeRoot -eq $managedRoot -or $RuntimeRoot.StartsWith($managedRoot
 }
 if ([string]::IsNullOrWhiteSpace($PackageDir)) {
   $PackageDir = Get-ChildItem (Join-Path $RuntimeRoot "package") -Directory -ErrorAction SilentlyContinue |
-    Where-Object { Test-Path (Join-Path $_.FullName "palpanel-server.exe") -PathType Leaf } |
+    Where-Object {
+      Test-Path -LiteralPath (Resolve-PalPanelHelperPath -Root $_.FullName -Name "palpanel-server.exe") -PathType Leaf
+    } |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1 -ExpandProperty FullName
   if ([string]::IsNullOrWhiteSpace($PackageDir)) {
@@ -97,7 +100,7 @@ function Get-PalProcesses {
 }
 
 function Start-Backend([string]$AdminPassword) {
-  $server = Join-Path $PackageDir "palpanel-server.exe"
+  $server = Resolve-PalPanelHelperPath -Root $PackageDir -Name "palpanel-server.exe"
   if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "packaged backend missing: $server" }
   $port = Get-FreeTCPPort
   $config = Join-Path $RuntimeRoot "config\palpanel.env"

@@ -91,10 +91,10 @@ try {
 
   $required = @(
     "PalPanel.exe",
-    "palpanel-server.exe",
-    "sav-cli.exe",
-    "palcalc-bridge.exe",
-    "palworld-uid-remap.exe",
+    "bin\palpanel-server.exe",
+    "bin\sav-cli.exe",
+    "bin\palcalc-bridge.exe",
+    "bin\palworld-uid-remap.exe",
     "config\palpanel.env.example",
     "LICENSE",
     "THIRD_PARTY_LICENSES.txt",
@@ -113,6 +113,12 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $Package $relative) -PathType Leaf)) {
       throw "Windows package is missing $relative"
     }
+  }
+
+  $extraExecutables = @(Get-ChildItem -LiteralPath $Package -File -Force -Filter "*.exe" |
+    Where-Object { $_.Name -ne "PalPanel.exe" })
+  if ($extraExecutables.Count -gt 0) {
+    throw "Windows package contains unexpected root executables: $($extraExecutables.Name -join ', ')"
   }
 
   foreach ($runtimePath in @("data", "logs", "run", "config\palpanel.env")) {
@@ -153,7 +159,7 @@ try {
     if (-not (Test-Path -LiteralPath $ObjdumpPath -PathType Leaf)) {
       throw "objdump is missing: $ObjdumpPath"
     }
-    $imports = (& $ObjdumpPath -p (Join-Path $Package "sav-cli.exe") | Out-String)
+    $imports = (& $ObjdumpPath -p (Join-Path $Package "bin\sav-cli.exe") | Out-String)
     if ($LASTEXITCODE -ne 0) {
       throw "objdump failed with exit code $LASTEXITCODE"
     }

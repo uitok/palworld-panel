@@ -25,6 +25,7 @@ if (-not $WindowsHost) {
 
 $ScriptDir = $PSScriptRoot
 Import-Module (Join-Path $ScriptDir "windows-e2e-common.psm1") -Force
+Import-Module (Join-Path $ScriptDir "windows-maintenance.psm1") -Force
 $RepositoryRoot = Get-PalPanelRepositoryRoot
 
 if ([string]::IsNullOrWhiteSpace($RuntimeRoot)) {
@@ -289,7 +290,7 @@ function Wait-E2EJob {
 
 function Start-E2EBackend {
   param([Parameter(Mandatory = $true)][string]$PackageDirectory)
-  $server = Join-Path $PackageDirectory "palpanel-server.exe"
+  $server = Resolve-PalPanelHelperPath -Root $PackageDirectory -Name "palpanel-server.exe"
   if (-not (Test-Path -LiteralPath $server -PathType Leaf)) {
     throw "packaged backend is missing: $server"
   }

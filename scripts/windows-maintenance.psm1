@@ -1,22 +1,21 @@
 Set-StrictMode -Version Latest
 
-$script:PalPanelPayloadFiles = @(
-  "PalPanel.exe",
+$script:PalPanelHelpers = @(
   "palpanel-server.exe",
   "sav-cli.exe",
   "palcalc-bridge.exe",
+  "palworld-uid-remap.exe"
+)
+$script:PalPanelPayloadFiles = @(
+  "PalPanel.exe",
   "README.md",
   "LICENSE",
   "THIRD_PARTY_LICENSES.txt",
   "checksums.txt",
   "config\palpanel.env.example"
 )
-$script:PalPanelPayloadDirectories = @("backend", "licenses", "maintenance")
+$script:PalPanelPayloadDirectories = @("bin", "backend", "licenses", "maintenance")
 $script:PalPanelRequiredPackageFiles = @(
-  "PalPanel.exe",
-  "palpanel-server.exe",
-  "sav-cli.exe",
-  "palcalc-bridge.exe",
   "README.md",
   "LICENSE",
   "THIRD_PARTY_LICENSES.txt",
@@ -224,6 +223,19 @@ function Get-PalPanelMaintenanceRoot {
   return $maintenance
 }
 
+function Resolve-PalPanelHelperPath {
+  param(
+    [Parameter(Mandatory = $true)][string]$Root,
+    [Parameter(Mandatory = $true)][string]$Name
+  )
+
+  $bundled = Join-Path $Root "bin\$Name"
+  if (Test-Path -LiteralPath $bundled -PathType Leaf) {
+    return $bundled
+  }
+  return Join-Path $Root $Name
+}
+
 function Assert-PalPanelReleaseRoot {
   param(
     [Parameter(Mandatory = $true)][string]$InstallRoot,
@@ -244,8 +256,10 @@ function Assert-PalPanelReleaseRoot {
     }
   }
 
-  $packageFiles = @("PalPanel.exe", "palpanel-server.exe", "sav-cli.exe", "checksums.txt")
-  $looksInstalled = @($packageFiles | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf }).Count -eq $packageFiles.Count
+  $looksInstalled = (Test-Path -LiteralPath (Join-Path $root "PalPanel.exe") -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $root "checksums.txt") -PathType Leaf) -and
+    (Test-Path -LiteralPath (Resolve-PalPanelHelperPath -Root $root -Name "palpanel-server.exe") -PathType Leaf) -and
+    (Test-Path -LiteralPath (Resolve-PalPanelHelperPath -Root $root -Name "sav-cli.exe") -PathType Leaf)
   $identity = Join-Path $root ".palpanel-maintenance\install.json"
   if (-not $looksInstalled -and -not (Test-Path -LiteralPath $identity -PathType Leaf)) {
     if ($AllowUninstalled) {
@@ -291,10 +305,13 @@ function Remove-PalPanelReleaseManagedPath {
 function Get-PalPanelPayloadItemRoots {
   $items = [System.Collections.Generic.List[object]]::new()
   foreach ($relative in $script:PalPanelPayloadFiles) {
-    $items.Add([pscustomobject]@{ RelativePath = $relative; IsDirectory = $false })
+    $items.Add([pscustomobject]@{ RelativePath = $relative; IsDirectory = $false; LayoutSpecific = $false })
+  }
+  foreach ($relative in $script:PalPanelHelpers) {
+    $items.Add([pscustomobject]@{ RelativePath = $relative; IsDirectory = $false; LayoutSpecific = $true })
   }
   foreach ($relative in $script:PalPanelPayloadDirectories) {
-    $items.Add([pscustomobject]@{ RelativePath = $relative; IsDirectory = $true })
+    $items.Add([pscustomobject]@{ RelativePath = $relative; IsDirectory = $true; LayoutSpecific = ($relative -eq "bin") })
   }
   return $items
 }
@@ -338,7 +355,7 @@ function Test-PalPanelAllowedPayloadPath {
   if ([string]::Equals($windowsPath, "config", [System.StringComparison]::OrdinalIgnoreCase)) {
     return $true
   }
-  foreach ($file in $script:PalPanelPayloadFiles) {
+  foreach ($file in $script:PalPanelPayloadFiles + $script:PalPanelHelpers) {
     if ([string]::Equals($windowsPath, $file, [System.StringComparison]::OrdinalIgnoreCase)) {
       return $true
     }
@@ -381,6 +398,29 @@ function Test-PalPanelPEFile {
   }
 }
 
+function Assert-PalPanelPayloadExecutables {
+  param([Parameter(Mandatory = $true)][string]$Root)
+
+  Test-PalPanelPEFile -Path (Join-Path $Root "PalPanel.exe")
+  $bin = Join-Path $Root "bin"
+  if (Test-Path -LiteralPath $bin) {
+    foreach ($name in $script:PalPanelHelpers) {
+      if (Test-Path -LiteralPath (Join-Path $Root $name)) {
+        throw "package contains a legacy root executable alongside bin: $name"
+      }
+      Test-PalPanelPEFile -Path (Join-Path $bin $name)
+    }
+  } else {
+    foreach ($name in $script:PalPanelHelpers) {
+      $path = Join-Path $Root $name
+      if ($name -eq "palworld-uid-remap.exe" -and -not (Test-Path -LiteralPath $path)) {
+        continue
+      }
+      Test-PalPanelPEFile -Path $path
+    }
+  }
+}
+
 function Test-PalPanelPayloadChecksums {
   param(
     [Parameter(Mandatory = $true)][string]$PackageRoot,
@@ -403,9 +443,7 @@ function Test-PalPanelPayloadChecksums {
       }
     }
   }
-  foreach ($executable in @("PalPanel.exe", "palpanel-server.exe", "sav-cli.exe")) {
-    Test-PalPanelPEFile -Path (Join-Path $root $executable)
-  }
+  Assert-PalPanelPayloadExecutables -Root $root
 
   $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
   $verified = 0
@@ -451,9 +489,7 @@ function Test-PalPanelInstalledPayload {
       throw "installed package is missing required file: $relative"
     }
   }
-  foreach ($executable in @("PalPanel.exe", "palpanel-server.exe", "sav-cli.exe")) {
-    Test-PalPanelPEFile -Path (Join-Path $root $executable)
-  }
+  Assert-PalPanelPayloadExecutables -Root $root
   $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
   foreach ($line in Get-Content -LiteralPath $checksumPath) {
     if ($line -notmatch '^([0-9a-fA-F]{64})  \./(.+)$') {
@@ -547,7 +583,7 @@ function Expand-PalPanelUpgradeArchive {
       if (-not (Test-PalPanelAllowedPayloadPath -RelativePath $relative)) {
         throw "upgrade archive contains an unmanaged payload path: $relative"
       }
-      if ($isDirectory -and $relative -notmatch '^(config|backend|licenses|maintenance)(/.*)?$') {
+      if ($isDirectory -and $relative -notmatch '^(config|bin|backend|licenses|maintenance)(/.*)?$') {
         throw "upgrade archive contains an unmanaged directory: $relative"
       }
       if (-not $seen.Add($normalized)) {
@@ -580,9 +616,11 @@ function Get-PalPanelManagedProcesses {
 
   $root = Assert-PalPanelReleaseRoot -InstallRoot $InstallRoot -AllowUninstalled
   $staticPaths = @(
-    (Join-Path $root "PalPanel.exe"),
-    (Join-Path $root "palpanel-server.exe"),
-    (Join-Path $root "sav-cli.exe")
+    Join-Path $root "PalPanel.exe"
+    foreach ($name in $script:PalPanelHelpers) {
+      Join-Path $root "bin\$name"
+      Join-Path $root $name
+    }
   ) | ForEach-Object { [System.IO.Path]::GetFullPath($_) }
   $serverRoots = @(
     (Join-Path $root "data\server"),
@@ -729,7 +767,7 @@ function Read-PalPanelMaintenanceJson {
     throw "maintenance state file is missing: $Path"
   }
   try {
-    return Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    return Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
   } catch {
     throw "maintenance state file is invalid JSON: $Path"
   }
@@ -753,6 +791,7 @@ Export-ModuleMember -Function @(
   "Resolve-PalPanelMaintenancePath",
   "ConvertFrom-PalPanelEnvironmentValue",
   "Test-PalPanelMaintenancePathWithin",
+  "Resolve-PalPanelHelperPath",
   "Assert-PalPanelReleaseRoot",
   "Assert-PalPanelReleaseManagedPath",
   "Assert-PalPanelMaintenanceNoReparsePath",

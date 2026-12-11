@@ -439,14 +439,17 @@ try {
   $payloadApplied = $true
   foreach ($item in Get-PalPanelPayloadItemRoots) {
     $source = Join-Path $PackageRoot $item.RelativePath
-    if (-not (Test-Path -LiteralPath $source)) {
+    $sourceExists = Test-Path -LiteralPath $source
+    if (-not $sourceExists -and -not $item.LayoutSpecific) {
       throw "staged package payload is missing: $($item.RelativePath)"
     }
     $target = Join-Path $InstallRoot $item.RelativePath
     if (Test-Path -LiteralPath $target) {
       Remove-PalPanelReleaseManagedPath -InstallRoot $InstallRoot -TargetPath $target
     }
-    Copy-PalPanelUpgradeItem -Source $source -Destination $target
+    if ($sourceExists) {
+      Copy-PalPanelUpgradeItem -Source $source -Destination $target
+    }
   }
   Test-PalPanelInstalledPayload -InstallRoot $InstallRoot
 

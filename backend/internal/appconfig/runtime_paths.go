@@ -215,13 +215,27 @@ func isRepositoryRoot(path string) bool {
 func executableRoot() string {
 	if executable, err := os.Executable(); err == nil {
 		if absolute, err := filepath.Abs(executable); err == nil {
-			return filepath.Dir(absolute)
+			return ApplicationRootForExecutable(absolute)
 		}
 	}
 	if cwd, err := os.Getwd(); err == nil {
 		return filepath.Clean(cwd)
 	}
 	return "."
+}
+
+// ApplicationRootForExecutable locates the root of a portable release.
+func ApplicationRootForExecutable(executable string) string {
+	dir := filepath.Dir(executable)
+	if runtime.GOOS == "windows" &&
+		strings.EqualFold(filepath.Base(executable), "palpanel-server.exe") &&
+		strings.EqualFold(filepath.Base(dir), "bin") {
+		root := filepath.Dir(dir)
+		if info, err := os.Stat(filepath.Join(root, "PalPanel.exe")); err == nil && info.Mode().IsRegular() {
+			return root
+		}
+	}
+	return dir
 }
 
 func absoluteFrom(base, path string) (string, error) {

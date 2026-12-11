@@ -109,13 +109,17 @@ func run(args []string) error {
 	}
 	defer windows.CloseHandle(mutex)
 
-	serverPath := filepath.Join(root, "palpanel-server.exe")
-	savPath := filepath.Join(root, "sav-cli.exe")
-	palcalcPath := filepath.Join(root, "palcalc-bridge.exe")
-	for _, path := range []string{serverPath, savPath, palcalcPath} {
-		if info, statErr := os.Stat(path); statErr != nil || info.IsDir() {
-			return fmt.Errorf("required executable is missing: %s", path)
-		}
+	serverPath, err := resolveHelperPath(root, "palpanel-server.exe")
+	if err != nil {
+		return err
+	}
+	savPath, err := resolveHelperPath(root, "sav-cli.exe")
+	if err != nil {
+		return err
+	}
+	palcalcPath, err := resolveHelperPath(root, "palcalc-bridge.exe")
+	if err != nil {
+		return err
 	}
 	configPath := filepath.Join(runtimeRoot, "config", "palpanel.env")
 	dataPath := filepath.Join(runtimeRoot, "data")
@@ -196,9 +200,9 @@ func run(args []string) error {
 		return fmt.Errorf("sav-cli health check: %w", err)
 	}
 	palcalcChild, err := startChild(job, palcalcPath, nil, map[string]string{
-		"PALCALC_BRIDGE_URLS":     "http://127.0.0.1:8091",
+		"PALCALC_BRIDGE_URLS":        "http://127.0.0.1:8091",
 		"PALCALC_BRIDGE_CONCURRENCY": "1",
-		"PALPANEL_INTERNAL_TOKEN": internalToken,
+		"PALPANEL_INTERNAL_TOKEN":    internalToken,
 	}, palcalcLog)
 	if err != nil {
 		return fmt.Errorf("start palcalc bridge: %w", err)
@@ -292,6 +296,21 @@ func createKillOnCloseJob() (windows.Handle, error) {
 		return 0, err
 	}
 	return job, nil
+}
+
+func resolveHelperPath(root, name string) (string, error) {
+	bundled := filepath.Join(root, "bin", name)
+	legacy := filepath.Join(root, name)
+	for _, path := range []string{bundled, legacy} {
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() {
+			return path, nil
+		}
+		if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("required executable is missing: %s (also checked %s)", bundled, legacy)
 }
 
 func startChild(job windows.Handle, path string, args []string, overrides map[string]string, logPath string) (*childProcess, error) {
