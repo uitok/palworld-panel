@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -84,4 +86,64 @@ func TestLauncherChildHelper(t *testing.T) {
 	fmt.Fprintln(os.Stdout, "sav-cli stdout marker")
 	fmt.Fprintln(os.Stderr, "sav-cli stderr marker")
 	os.Exit(0)
+}
+
+func TestLoadTrayIconAndTooltipCopy(t *testing.T) {
+	pngBytes, err := renderPalPanelIconPNG(32)
+	if err != nil || len(pngBytes) < 32 {
+		t.Fatalf("renderPalPanelIconPNG failed: len=%d err=%v", len(pngBytes), err)
+	}
+	hicon, owned := loadTrayIcon()
+	if hicon == 0 {
+		t.Fatal("loadTrayIcon returned zero handle")
+	}
+	if owned {
+		destroyIconProc.Call(hicon)
+	}
+
+	var buf [8]uint16
+	copyUTF16(buf[:], "PalPanel-LongTooltip")
+	if buf[len(buf)-1] != 0 {
+		t.Fatal("copyUTF16 did not null-terminate truncated buffer")
+	}
+	if got := windows.UTF16ToString(buf[:]); got != "PalPane" {
+		t.Fatalf("copyUTF16 = %q, want %q", got, "PalPane")
+	}
+}
+
+func TestTrayControllerRunAndClose(t *testing.T) {
+	tray := newTrayController("PalPanel Test", nil, nil)
+	done := make(chan error, 1)
+	go func() {
+		done <- tray.Run()
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tray.mu.Lock()
+		hwnd := tray.hwnd
+		tray.mu.Unlock()
+		if hwnd != 0 {
+			break
+		}
+		select {
+		case err := <-done:
+			if errors.Is(err, errTrayUnavailable) {
+				t.Skip("system tray unavailable in this session")
+			}
+			t.Fatalf("tray exited early: %v", err)
+		default:
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	tray.Close()
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, errTrayUnavailable) {
+			t.Fatalf("tray Run returned error after Close: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("tray Run did not exit after Close")
+	}
 }

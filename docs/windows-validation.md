@@ -3,9 +3,10 @@
 PalPanel ships an unsigned native Windows ZIP containing the Launcher, backend, embedded
 web UI, and `sav-cli`. The automated Windows build currently runs on the GitHub-hosted
 Windows Server 2025 image. Windows 10/11 x64 and current Windows Server x64 releases are
-the intended targets. The Launcher can run without a browser (`--no-browser`) on a server
-host, but an interactive desktop is needed for its message boxes unless `--no-prompt` is
-also used.
+the intended targets. The Launcher runs in the Windows system tray (with left/right-click
+actions to open the dashboard, open the logs folder, or exit) and can also run without a
+browser (`--no-browser`), without first-run prompts (`--no-prompt`), or without a tray icon
+(`--no-tray`) on a headless server host.
 
 ## Runtime layout
 

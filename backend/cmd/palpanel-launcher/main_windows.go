@@ -32,23 +32,20 @@ const (
 	messageBoxIconQuestion   = 0x00000020
 	messageBoxIconError      = 0x00000010
 	messageBoxSetForeground  = 0x00010000
-	messageBoxResultOK       = 1
 	messageBoxResultYes      = 6
-	windowMessageCommand     = 0x0111
 	processAssignPermissions = windows.PROCESS_SET_QUOTA | windows.PROCESS_TERMINATE
 )
 
 var (
-	user32                       = windows.NewLazySystemDLL("user32.dll")
-	messageBoxProc               = user32.NewProc("MessageBoxW")
-	findWindowExProc             = user32.NewProc("FindWindowExW")
-	getWindowThreadProcessIDProc = user32.NewProc("GetWindowThreadProcessId")
-	postMessageProc              = user32.NewProc("PostMessageW")
+	user32          = windows.NewLazySystemDLL("user32.dll")
+	messageBoxProc  = user32.NewProc("MessageBoxW")
+	postMessageProc = user32.NewProc("PostMessageW")
 )
 
 type options struct {
 	noBrowser       bool
 	noPrompt        bool
+	noTray          bool
 	exitAfterHealth bool
 	showVersion     bool
 	runtimeRoot     string
@@ -67,6 +64,7 @@ func run(args []string) error {
 	opts := options{}
 	fs.BoolVar(&opts.noBrowser, "no-browser", false, "do not open the browser")
 	fs.BoolVar(&opts.noPrompt, "no-prompt", false, "do not display interactive prompts")
+	fs.BoolVar(&opts.noTray, "no-tray", false, "do not show the system tray icon")
 	fs.BoolVar(&opts.exitAfterHealth, "exit-after-health", false, "stop children after smoke-test health checks")
 	fs.BoolVar(&opts.showVersion, "version", false, "print version and exit")
 	fs.StringVar(&opts.runtimeRoot, "runtime-root", "", "managed runtime root")
@@ -124,9 +122,7 @@ func run(args []string) error {
 	configPath := filepath.Join(runtimeRoot, "config", "palpanel.env")
 	dataPath := filepath.Join(runtimeRoot, "data")
 	logsPath := filepath.Join(dataPath, "logs")
-	firstRun := false
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		firstRun = true
 		if !opts.noPrompt {
 			result, boxErr := messageBox(
 				"PalPanel portable setup",
@@ -240,27 +236,28 @@ func run(args []string) error {
 	defer close(stopRotation)
 	go rotateWhileRunning(stopRotation, []string{savLog, palcalcLog, serverLog})
 	if !opts.noBrowser {
-		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", dashboardURL).Start()
+		openURL(dashboardURL)
 	}
 	if opts.exitAfterHealth {
 		return nil
 	}
-	if !opts.noPrompt {
-		message := "The dashboard is ready. Choose OK to stop PalPanel."
-		if firstRun {
-			message = "The dashboard is ready. Create the first administrator in the browser, then choose OK here to stop PalPanel."
-		}
-		const title = "PalPanel is running"
+	if !opts.noTray {
+		tray := newTrayController(
+			fmt.Sprintf("PalPanel (%s)", dashboardURL),
+			func() { openURL(dashboardURL) },
+			func() { openLogsDir(logsPath) },
+		)
 		prompt := startAsyncPrompt(
-			func() error {
-				_, err := messageBox(title, message, messageBoxOK|messageBoxIconInfo|messageBoxSetForeground)
-				return err
-			},
+			tray.Run,
 			func(finished <-chan struct{}) {
-				dismissMessageBox(title, finished)
+				tray.Close()
+				<-finished
 			},
 		)
-		return waitForPromptOrManagedChildren(prompt, namedChild{"sav-cli", savChild}, namedChild{"palcalc bridge", palcalcChild}, namedChild{"palpanel server", serverChild})
+		err := waitForPromptOrManagedChildren(prompt, namedChild{"sav-cli", savChild}, namedChild{"palcalc bridge", palcalcChild}, namedChild{"palpanel server", serverChild})
+		if !errors.Is(err, errTrayUnavailable) {
+			return err
+		}
 	}
 	return waitForEitherChild(savChild, palcalcChild, serverChild)
 }
@@ -446,41 +443,10 @@ func messageBox(title, message string, flags uintptr) (int, error) {
 	return int(result), nil
 }
 
-func dismissMessageBox(title string, finished <-chan struct{}) {
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		_ = postOKToOwnMessageBox(title)
-		select {
-		case <-finished:
-			return
-		case <-ticker.C:
-		}
-	}
+func openURL(target string) {
+	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start()
 }
 
-func postOKToOwnMessageBox(title string) bool {
-	className, err := windows.UTF16PtrFromString("#32770")
-	if err != nil {
-		return false
-	}
-	titlePtr, err := windows.UTF16PtrFromString(title)
-	if err != nil {
-		return false
-	}
-	var previous uintptr
-	for {
-		window, _, _ := findWindowExProc.Call(0, previous, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(titlePtr)))
-		if window == 0 {
-			return false
-		}
-		previous = window
-		var processID uint32
-		getWindowThreadProcessIDProc.Call(window, uintptr(unsafe.Pointer(&processID)))
-		if processID != uint32(os.Getpid()) {
-			continue
-		}
-		posted, _, _ := postMessageProc.Call(window, windowMessageCommand, messageBoxResultOK, 0)
-		return posted != 0
-	}
+func openLogsDir(logsPath string) {
+	_ = exec.Command("explorer.exe", filepath.Clean(logsPath)).Start()
 }
