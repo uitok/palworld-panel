@@ -10,10 +10,12 @@ import { DataTable } from '../components/ui/DataTable';
 import { SaveIndexStatusBar } from '../components/ui/SaveIndexStatusBar';
 import { SaveDataTabs } from '../components/ui/SaveDataTabs';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useI18n } from '../i18n';
 
 const pageSize = 50;
 
 export const Guilds: React.FC = () => {
+  const { t } = useI18n();
   const { refreshKey } = useServerStore();
   const queryClient = useQueryClient();
   const [searchText, setSearchText] = useState('');
@@ -66,9 +68,9 @@ export const Guilds: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Summary label="匹配公会" value={totalItems} />
-        <Summary label="成员总数" value={guilds.reduce((sum, guild) => sum + guild.members.length, 0)} />
-        <Summary label="在线成员" value={guilds.reduce((sum, guild) => sum + guild.online_member_count, 0)} />
+        <Summary label={t('guilds.matchingGuilds')} value={totalItems} />
+        <Summary label={t('guilds.totalMembers')} value={guilds.reduce((sum, guild) => sum + guild.members.length, 0)} />
+        <Summary label={t('guilds.onlineMembers')} value={guilds.reduce((sum, guild) => sum + guild.online_member_count, 0)} />
       </div>
 
       <SaveIndexStatusBar
@@ -83,21 +85,21 @@ export const Guilds: React.FC = () => {
         {loading && guilds.length === 0 ? (
           <div className="py-12 text-center text-xs font-semibold text-slate-400">
             <RefreshCw className="mr-2 inline animate-spin text-sky-500" size={14} />
-            正在获取公会数据...
+            {t('guilds.loadingGuildData')}
           </div>
         ) : (
           <DataTable
             headers={[
-              { key: 'name', label: '公会' },
-              { key: 'members', label: '成员' },
-              { key: 'online', label: '在线' },
-              { key: 'bases', label: '基地' },
-              { key: 'owner', label: '会长 UID' },
+              { key: 'name', label: t('guilds.guild') },
+              { key: 'members', label: t('guilds.members') },
+              { key: 'online', label: t('guilds.online') },
+              { key: 'bases', label: t('guilds.bases') },
+              { key: 'owner', label: t('guilds.leaderUid') },
             ]}
             data={guilds}
             searchText={searchText}
             onSearchChange={setSearchText}
-            searchPlaceholder="搜索公会或会长 UID"
+            searchPlaceholder={t('guilds.searchByGuildOrLeader')}
             pagination={{
               currentPage: page,
               totalPages,
@@ -106,14 +108,14 @@ export const Guilds: React.FC = () => {
               onPageChange: setPage,
             }}
             virtualized
-            emptyText={error ? '存档索引不可用' : '暂无公会'}
+            emptyText={error ? t('guilds.theSaveIndexIsUnavailable') : t('guilds.noGuilds')}
             renderCard={(guild) => <GuildCard key={guild.id} guild={guild} />}
             renderRow={(guild) => (
               <tr key={guild.id} className="hover:bg-slate-50/50">
                 <td className="px-6 py-4 text-xs font-bold text-slate-700">{guild.name}</td>
-                <td className="px-6 py-4 text-xs font-semibold text-slate-600">{guild.members.length} 人</td>
-                <td className="px-6 py-4 text-xs font-semibold text-emerald-600">{guild.online_member_count} 人</td>
-                <td className="px-6 py-4 text-xs font-semibold text-slate-600">{guild.base_ids.length} 个</td>
+                <td className="px-6 py-4 text-xs font-semibold text-slate-600">{t('guilds.memberCount', { count: guild.members.length })}</td>
+                <td className="px-6 py-4 text-xs font-semibold text-emerald-600">{t('guilds.memberCount', { count: guild.online_member_count })}</td>
+                <td className="px-6 py-4 text-xs font-semibold text-slate-600">{t('guilds.baseCount', { count: guild.base_ids.length })}</td>
                 <td className="px-6 py-4 font-mono text-[10px] text-slate-400">{guild.owner_player_uid || '-'}</td>
               </tr>
             )}
@@ -133,14 +135,17 @@ const Summary: React.FC<{ label: string; value: number }> = ({ label, value }) =
   </div>
 );
 
-const GuildCard: React.FC<{ guild: Guild }> = ({ guild }) => (
+const GuildCard: React.FC<{ guild: Guild }> = ({ guild }) => {
+  const { t } = useI18n();
+  return (
   <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
     <p className="truncate text-sm font-bold text-slate-800">{guild.name}</p>
     <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-semibold text-slate-500">
-      <span>成员: {guild.members.length}</span>
-      <span>在线: {guild.online_member_count}</span>
-      <span>基地: {guild.base_ids.length}</span>
-      <span className="truncate font-mono">会长: {guild.owner_player_uid || '-'}</span>
+      <span>{t('guilds.members2')}{guild.members.length}</span>
+      <span>{t('guilds.online2')}{guild.online_member_count}</span>
+      <span>{t('guilds.bases2')}{guild.base_ids.length}</span>
+      <span className="truncate font-mono">{t('guilds.leader')}{guild.owner_player_uid || '-'}</span>
     </div>
   </div>
 );
+};

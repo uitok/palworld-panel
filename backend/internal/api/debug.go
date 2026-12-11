@@ -6,14 +6,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const debugLoggingKV = "debug_logging_enabled"
-
 type debugLoggingUpdate struct {
 	Enabled bool `json:"enabled"`
 }
 
-func (s Server) debugLoggingStatus(c *gin.Context) {
-	if s.cfg.DebugLogger == nil {
+func (s *Server) debugLoggingStatus(c *gin.Context) {
+	logger := s.cfg.DebugLogger()
+	if logger == nil {
 		ok(c, gin.H{
 			"enabled":   false,
 			"path":      s.cfg.DebugLogPath(),
@@ -23,11 +22,12 @@ func (s Server) debugLoggingStatus(c *gin.Context) {
 		})
 		return
 	}
-	ok(c, s.cfg.DebugLogger.Status())
+	ok(c, logger.Status())
 }
 
-func (s Server) putDebugLogging(c *gin.Context) {
-	if s.cfg.DebugLogger == nil {
+func (s *Server) putDebugLogging(c *gin.Context) {
+	logger := s.cfg.DebugLogger()
+	if logger == nil {
 		fail(c, http.StatusServiceUnavailable, "debug_logging_unavailable", "debug logging is unavailable")
 		return
 	}
@@ -36,23 +36,10 @@ func (s Server) putDebugLogging(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
 		return
 	}
-	previous := s.cfg.DebugLogger.Enabled()
-	if err := s.cfg.DebugLogger.SetEnabled(request.Enabled); err != nil {
+	status, err := s.cfg.RuntimeConfig().SetDebugLogging(c.Request.Context(), s.store, request.Enabled)
+	if err != nil {
 		fail(c, http.StatusInternalServerError, "debug_logging_update_failed", err.Error())
 		return
 	}
-	if err := s.store.SetKV(c.Request.Context(), debugLoggingKV, boolString(request.Enabled)); err != nil {
-		_ = s.cfg.DebugLogger.SetEnabled(previous)
-		fail(c, http.StatusInternalServerError, "debug_logging_update_failed", err.Error())
-		return
-	}
-	s.cfg.DebugLogger.Printf("debug setting changed enabled=%t", request.Enabled)
-	ok(c, s.cfg.DebugLogger.Status())
-}
-
-func boolString(value bool) string {
-	if value {
-		return "true"
-	}
-	return "false"
+	ok(c, status)
 }

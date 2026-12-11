@@ -181,6 +181,15 @@ export interface components {
       };
       "ok": false;
     };
+    "HealthEnvelope": {
+      "data": {
+        "build_time": string;
+        "commit": string;
+        "status": "ok";
+        "version": string;
+      };
+      "ok": true;
+    };
     "ImportCandidate": {
       "action": "new" | "update" | "unknown";
       "existing_mod_id"?: string;
@@ -210,15 +219,20 @@ export interface components {
       "created_at": string;
       "error"?: string;
       "error_code"?: string;
+      "finished_at"?: string;
       "id": string;
       "message": string;
       "progress": number;
-      "status": "queued" | "waiting" | "running" | "completed" | "failed";
+      "status": "queued" | "waiting" | "running" | "paused" | "completed" | "failed" | "canceled";
       "type": string;
       "updated_at": string;
     };
     "JobEnvelope": {
       "data": components["schemas"]["Job"];
+      "ok": true;
+    };
+    "JobListEnvelope": {
+      "data": Array<components["schemas"]["Job"]> | null;
       "ok": true;
     };
     "JsonObject": Record<string, unknown>;
@@ -526,6 +540,17 @@ export interface components {
       "alert"?: boolean;
       "message": string;
     };
+    "PalDefenderCapabilities": {
+      "features": Record<string, boolean>;
+      "installed": boolean;
+      "load_verified": boolean;
+      "missing_permissions": Array<string>;
+      "rest_enabled": boolean;
+      "rest_permissions": Array<string>;
+      "rest_reachable": boolean;
+      "version"?: components["schemas"]["PalDefenderRESTVersion"];
+      "warnings": Array<string>;
+    };
     "PalDefenderExportPalsEnvelope": {
       "data": components["schemas"]["PalDefenderExportPalsResult"];
       "ok": true;
@@ -545,12 +570,75 @@ export interface components {
       "player_id": string;
       "size": number;
     };
+    "PalDefenderGMBatchItems": {
+      "grant": components["schemas"]["PalDefenderGiveItemsRequest"];
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMBatchPals": {
+      "grant": components["schemas"]["PalDefenderGivePalsRequest"] | components["schemas"]["PalDefenderGivePalTemplatesRequest"] | components["schemas"]["PalDefenderGiveCustomPalsRequest"];
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMBatchProgression": {
+      "grant": components["schemas"]["PalDefenderProgressionGrantRequest"];
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMBatchTargets": {
+      "all_online"?: boolean;
+      "player_ids"?: Array<string>;
+    };
+    "PalDefenderGMDeleteResult": {
+      "deleted": boolean;
+    };
+    "PalDefenderGMGrantBatch": {
+      "bundle_id"?: string;
+      "bundle_name"?: string;
+      "created_at": string;
+      "failed": number;
+      "id": string;
+      "kind": "items" | "pals" | "progression";
+      "receipts": Array<components["schemas"]["PalDefenderGMGrantReceipt"]>;
+      "resend_of"?: string;
+      "succeeded": number;
+      "total": number;
+      "unknown": number;
+    };
+    "PalDefenderGMGrantHistory": {
+      "grants": Array<components["schemas"]["PalDefenderGMGrantBatch"]>;
+    };
+    "PalDefenderGMGrantReceipt": {
+      "error"?: string;
+      "idempotency_key": string;
+      "player_id": string;
+      "result"?: Record<string, unknown>;
+      "status": "succeeded" | "failed" | "unknown";
+    };
+    "PalDefenderGMIPBan": {
+      "ip": string;
+      "reason"?: string;
+      "transport"?: "rest" | "rcon";
+    };
     "PalDefenderGMInventory": {
       "Inventory": components["schemas"]["PalDefenderInventory"];
       "Meta": {
         "Player": string;
         "PlayerUID": string;
       };
+    };
+    "PalDefenderGMItemBundle": {
+      "created_at": string;
+      "description": string;
+      "id": string;
+      "items": Array<components["schemas"]["PalDefenderItemGrant"]>;
+      "name": string;
+      "updated_at": string;
+    };
+    "PalDefenderGMItemBundleList": {
+      "bundles": Array<components["schemas"]["PalDefenderGMItemBundle"]>;
+    };
+    "PalDefenderGMItemBundleWrite": {
+      "description"?: string;
+      "items": Array<components["schemas"]["PalDefenderItemGrant"]>;
+      "name": string;
     };
     "PalDefenderGMPlayer": {
       "GuildName": string;
@@ -570,6 +658,22 @@ export interface components {
       };
       "Players": Array<components["schemas"]["PalDefenderGMPlayer"]>;
     };
+    "PalDefenderGMRCONResult": {
+      "command": string;
+      "entries"?: Array<string>;
+      "output": string;
+    };
+    "PalDefenderGMResendGrant": {
+      "targets"?: components["schemas"]["PalDefenderGMBatchTargets"];
+    };
+    "PalDefenderGMRuntimeSetting": {
+      "name": string;
+      "operation": "get" | "set" | "add" | "sub";
+      "value"?: number;
+    };
+    "PalDefenderGMSendBundle": {
+      "targets": components["schemas"]["PalDefenderGMBatchTargets"];
+    };
     "PalDefenderGMStatus": {
       "available": boolean;
       "configured": boolean;
@@ -580,6 +684,26 @@ export interface components {
       "state": "ready" | "not_installed" | "not_loaded" | "not_configured" | "rest_disabled" | "server_not_running" | "failed";
       "version"?: components["schemas"]["PalDefenderRESTVersion"];
     };
+    "PalDefenderGMSummonNPC": {
+      "Level"?: number;
+      "NPCID": string;
+      "X": number;
+      "Y": number;
+      "Z": number;
+    };
+    "PalDefenderGMSummonPal": {
+      "Level"?: number;
+      "PalID": string;
+      "X": number;
+      "Y": number;
+      "Z": number;
+    };
+    "PalDefenderGMWorldMessage": {
+      "message": string;
+      "mode": "GuildChat" | "Alert" | "Important";
+      "player_id"?: string;
+    };
+    "PalDefenderGMWorldResult": Record<string, unknown>;
     "PalDefenderGiveCustomPalsRequest": {
       "Count": number;
       "Template": components["schemas"]["PalDefenderPalTemplate"];
@@ -592,6 +716,19 @@ export interface components {
     };
     "PalDefenderGivePalsRequest": {
       "Pals": Array<components["schemas"]["PalDefenderPalGrant"]>;
+    };
+    "PalDefenderInstallationStatus": {
+      "files": Record<string, boolean>;
+      "installed": boolean;
+      "load_evidence"?: string;
+      "load_verified": boolean;
+      "needs_first_start": boolean;
+      "paths": Record<string, string>;
+      "release_source": string;
+      "rest_api_enabled": boolean;
+      "ue4ss": Record<string, unknown>;
+      "version"?: string;
+      "warnings": Array<string>;
     };
     "PalDefenderInventory": {
       "Armor": components["schemas"]["PalDefenderInventoryContainer"];
@@ -694,6 +831,14 @@ export interface components {
       "IP"?: boolean;
       "Reason"?: string;
     };
+    "PalDefenderRESTTokenRevocation": {
+      "name": string;
+      "reload_required": boolean;
+      "revoked": boolean;
+    };
+    "PalDefenderRESTTokenRevokeRequest": {
+      "name": string;
+    };
     "PalDefenderRESTVersion": {
       "Beta": boolean;
       "Build": number;
@@ -732,7 +877,7 @@ export interface components {
     "PalworldConfig": {
       "draft"?: components["schemas"]["PalworldConfigDraft"];
       "format_issues": Array<components["schemas"]["PalworldFormatIssue"]>;
-      "issues": Array<components["schemas"]["PalworldValidationIssue"]>;
+      "issues": Array<components["schemas"]["PalworldValidationIssue"]> | null;
       "path": string;
       "pending_restart": boolean;
       "revision_sha256": string;
@@ -785,7 +930,7 @@ export interface components {
       "settings": Record<string, unknown>;
     };
     "PalworldConfigValidation": {
-      "issues": Array<components["schemas"]["PalworldValidationIssue"]>;
+      "issues": Array<components["schemas"]["PalworldValidationIssue"]> | null;
       "valid": boolean;
     };
     "PalworldConfigValidationEnvelope": {
@@ -819,20 +964,28 @@ export interface components {
       "guild_id": string;
       "guild_name": string;
       "id": string;
-      "inventory_summary"?: Record<string, unknown>;
+      "inventory_summary"?: Record<string, unknown> | null;
       "ip"?: string;
       "is_online": boolean;
       "last_online_time": string;
       "level": number;
+      "location"?: {
+        "x": number;
+        "y": number;
+        "z": number;
+      };
       "location_x": number;
       "location_y": number;
       "location_z": number;
       "nickname": string;
       "online_source": "none" | "rest" | "paldefender" | "rest+paldefender";
       "online_stale": boolean;
-      "ping"?: number;
+      "ping"?: number | null;
       "player_uid": string;
       "steam_id": string;
+      "x"?: number;
+      "y"?: number;
+      "z"?: number;
     };
     "PlayerDataView": {
       "online_overlay": boolean;
@@ -868,6 +1021,13 @@ export interface components {
       "status": components["schemas"]["SaveIndexStatus"];
       "summary": components["schemas"]["ListSummary"];
       "view": components["schemas"]["PlayerDataView"];
+    };
+    "ReadinessEnvelope": {
+      "data": {
+        "schema_version": number;
+        "status": "ready";
+      };
+      "ok": true;
     };
     "SafeLifecycleRequest": {
       "message"?: string;
@@ -1030,6 +1190,14 @@ export interface components {
       "file": string;
       "name"?: string;
     };
+    "SaveSourceList": {
+      "active_status": components["schemas"]["SaveIndexStatus"];
+      "items": Array<components["schemas"]["SaveSource"]>;
+    };
+    "SaveSourceListEnvelope": {
+      "data": components["schemas"]["SaveSourceList"];
+      "ok": true;
+    };
     "Schedule": components["schemas"]["ScheduleInput"] & {
       "created_at": string;
       "enabled": boolean;
@@ -1045,8 +1213,35 @@ export interface components {
       "message"?: string;
       "time_of_day"?: string;
       "timezone"?: string;
-      "type": "save" | "backup" | "safe_restart" | "update" | "version_check";
+      "type": "save" | "backup" | "safe_restart" | "update" | "smart_update" | "version_check";
       "waittime"?: number;
+    };
+    "ServerContainerStatus": {
+      "exists": boolean;
+      "exit_code": number;
+      "finished_at"?: string;
+      "lifecycle_available": boolean;
+      "oom_killed": boolean;
+      "restart_count": number;
+      "started_at"?: string;
+      "status": string;
+    };
+    "ServerStatus": {
+      "config_exists": boolean;
+      "container": components["schemas"]["ServerContainerStatus"];
+      "installed": boolean;
+      "paths": Record<string, string>;
+      "pending_restart": boolean;
+      "ports": Record<string, number>;
+      "runtime_mode": "wine_docker" | "windows_steamcmd";
+      "server_imported": boolean;
+      "setup_step": "prerequisites" | "installed" | "configured" | "ready";
+      "startup_args": Array<string>;
+      "warnings": Array<string> | null;
+    };
+    "ServerStatusEnvelope": {
+      "data": components["schemas"]["ServerStatus"];
+      "ok": true;
     };
     "SessionEnvelope": {
       "data": components["schemas"]["SessionInfo"];
@@ -1064,12 +1259,14 @@ export interface components {
     };
     "SteamWorkshopAuthStatus": {
       "account_name"?: string;
+      "auth_method"?: "password" | "qr";
       "credentials_secure": boolean;
       "last_verified_at"?: string;
       "logged_in": boolean;
       "login_in_progress": boolean;
       "message"?: string;
       "password_configured": boolean;
+      "qr_supported"?: boolean;
       "steam_guard_required": boolean;
       "steamcmd_installed": boolean;
       "supported": boolean;
@@ -1079,9 +1276,58 @@ export interface components {
       "data": components["schemas"]["SteamWorkshopAuthStatus"];
       "ok": true;
     };
+    "SteamWorkshopQRStatus": {
+      "account_name"?: string;
+      "challenge_url"?: string;
+      "error"?: string;
+      "expires_at"?: string;
+      "message"?: string;
+      "session_id"?: string;
+      "state": "idle" | "starting" | "pending_scan" | "authorized" | "expired" | "failed";
+    };
+    "SteamWorkshopQRStatusEnvelope": {
+      "data": components["schemas"]["SteamWorkshopQRStatus"];
+      "ok": true;
+    };
     "SuccessEnvelope": {
       "data": unknown;
       "ok": true;
+    };
+    "SystemUpdateApply": {
+      "mirror"?: string;
+      "rollback"?: boolean;
+      "version"?: string;
+    };
+    "SystemUpdateApplyEnvelope": {
+      "data": components["schemas"]["SystemUpdateApplyResult"];
+      "ok": true;
+    };
+    "SystemUpdateApplyResult": {
+      "rollback": boolean;
+      "target_version": string;
+    };
+    "SystemUpdateCheck": {
+      "apply_available": boolean;
+      "asset_available": boolean;
+      "asset_name": string;
+      "busy": boolean;
+      "checks": Array<components["schemas"]["SystemUpdateCheckItem"]>;
+      "checksum_available": boolean;
+      "configured_mirror": string;
+      "current_version": string;
+      "latest_tag": string;
+      "platform": string;
+      "release_notes": string;
+      "rollback_available": boolean;
+      "update_available": boolean;
+    };
+    "SystemUpdateCheckEnvelope": {
+      "data": components["schemas"]["SystemUpdateCheck"];
+      "ok": true;
+    };
+    "SystemUpdateCheckItem": {
+      "id": string;
+      "ok": boolean;
     };
     "WebDAVConfig": {
       "base_url": string;

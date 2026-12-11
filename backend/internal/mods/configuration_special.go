@@ -3,7 +3,9 @@ package mods
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -17,6 +19,8 @@ const (
 	gliderRestorationWorkshopID = "3625871847"
 	palSchemaWorkshopID         = "3625280368"
 	ue4ssWorkshopID             = "3625223587"
+	palSyncWorkshopID           = "3609943545"
+	resourceSharingWorkshopID   = "3763145359"
 )
 
 var palZonesReferenceURLs = map[string]string{
@@ -55,6 +59,143 @@ func resolveGliderRestorationAdapter(Manager, context.Context) ([]configTarget, 
 	return nil, nil
 }
 
+func resolvePalSyncAdapter(m Manager, ctx context.Context) ([]configTarget, error) {
+	return m.resolveDiscoveredConfigTargets(ctx, "palsync", palSyncWorkshopID, "PalSync")
+}
+
+func resolveResourceSharingAdapter(m Manager, ctx context.Context) ([]configTarget, error) {
+	return m.resolveDiscoveredConfigTargets(ctx, "resource-sharing", resourceSharingWorkshopID, "ResourceSharing")
+}
+
+func (m Manager) resolveDiscoveredConfigTargets(ctx context.Context, adapterID, workshopID, directory string) ([]configTarget, error) {
+	mods, err := m.store.ListMods(ctx)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := m.discoveredConfigRoots(mods, workshopID, directory)
+	if err != nil {
+		return nil, err
+	}
+	serverRoot, err := filepath.Abs(m.cfg.ServerDirectory())
+	if err != nil {
+		return nil, err
+	}
+	var targets []configTarget
+	for _, root := range roots {
+		relative, err := filepath.Rel(serverRoot, root)
+		if err != nil {
+			return nil, err
+		}
+		// Scope file identities and backups to their installation even if two copies
+		// expose the same relative configuration filename.
+		scope := "discovery:" + adapterID + ":" + strings.ToLower(filepath.ToSlash(relative))
+		files, err := m.scanEditableConfigTargets(configTarget{scope: scope, root: root, path: root}, func(name string) bool {
+			return !strings.EqualFold(filepath.Ext(name), ".txt") && isEditableConfigName(name)
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			if _, _, err := m.secureReadTarget(file); err != nil {
+				var failure ConfigurationError
+				if errors.Is(err, fs.ErrNotExist) || errors.As(err, &failure) &&
+					(failure.Code == "configuration_not_utf8" || failure.Code == "configuration_file_too_large") {
+					continue
+				}
+				return nil, err
+			}
+			targets = append(targets, file)
+		}
+	}
+	return targets, nil
+}
+
+func (m Manager) discoveredConfigRoots(mods []db.Mod, workshopID, directory string) ([]string, error) {
+	var roots []string
+	addRoot := func(path string) error {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := m.validateLocalActionPath(path, false); err != nil {
+			return configFailure("unsafe_configuration_path", err)
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		root, err := m.validateConfigRoot(path)
+		if err != nil {
+			return err
+		}
+		for _, existing := range roots {
+			if sameScanPath(existing, root) {
+				return nil
+			}
+		}
+		roots = append(roots, root)
+		return nil
+	}
+	for _, mod := range mods {
+		id := strings.TrimSpace(mod.WorkshopID)
+		if id == "" && strings.EqualFold(mod.Source, "workshop") {
+			id = mod.ID
+		}
+		if id != workshopID || strings.TrimSpace(mod.Path) == "" {
+			continue
+		}
+		path, err := palPanelOwnedModTarget(m.cfg.WorkshopModsDir(), mod.ID, mod.Path)
+		if err != nil {
+			return nil, configFailure("unsafe_configuration_path", err)
+		}
+		if err := addRoot(path); err != nil {
+			return nil, err
+		}
+	}
+	for _, candidate := range []struct {
+		base       string
+		components []string
+	}{
+		{m.cfg.ServerDirectory(), []string{"Mods", "Workshop", workshopID}},
+		{m.cfg.ServerDirectory(), []string{"Mods", "Workshop", directory}},
+		{m.cfg.Win64Dir(), []string{"UE4SS", "Mods", directory}},
+		{m.cfg.Win64Dir(), []string{"PalSchema", "mods", directory}},
+	} {
+		path, found, err := m.findDiscoveredModDirectory(candidate.base, candidate.components...)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			if err := addRoot(path); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return roots, nil
+}
+
+func (m Manager) findDiscoveredModDirectory(base string, components ...string) (string, bool, error) {
+	if !sameScanPath(base, m.cfg.ServerDirectory()) {
+		if err := m.validateLocalActionPath(base, true); err != nil {
+			return "", false, configFailure("unsafe_configuration_path", err)
+		}
+	}
+	current := base
+	for _, component := range components {
+		path, found, err := findCaseInsensitiveChild(current, component, true)
+		if err != nil || !found {
+			return "", false, err
+		}
+		if err := m.validateLocalActionPath(path, false); err != nil {
+			return "", false, configFailure("unsafe_configuration_path", err)
+		}
+		current = path
+	}
+	return current, true, nil
+}
+
 func (m Manager) palZonesRoot() (string, bool, error) {
 	current := m.cfg.Win64Dir()
 	for _, component := range []string{"UE4SS", "Mods", "PalZones"} {
@@ -89,6 +230,9 @@ func findCaseInsensitiveChild(parent, name string, directory bool) (string, bool
 }
 
 func adapterReloadBehavior(adapterID string) string {
+	if strings.HasPrefix(adapterID, universalConfigPrefix) {
+		return "restart_required"
+	}
 	for _, definition := range adapterRegistry() {
 		if definition.ID == adapterID {
 			return definition.ReloadBehavior
@@ -103,12 +247,63 @@ func (m Manager) enrichConfigurationAdapter(ctx context.Context, adapter Configu
 		return m.enrichPalZonesAdapter(ctx, adapter)
 	case "glider-restoration":
 		return m.enrichGliderAdapter(ctx, adapter)
+	case "palsync":
+		return m.enrichDiscoveredConfigAdapter(ctx, adapter, "PalSync")
+	case "resource-sharing":
+		return m.enrichDiscoveredConfigAdapter(ctx, adapter, "ResourceSharing")
 	default:
 		if adapter.Installed && configurationRestartPending(ctx, m) {
 			adapter.Status = ConfigurationStatusRestartRequired
 		}
 		return adapter, nil
 	}
+}
+
+func (m Manager) enrichDiscoveredConfigAdapter(ctx context.Context, adapter ConfigurationAdapter, directory string) (ConfigurationAdapter, error) {
+	mods, err := m.store.ListMods(ctx)
+	if err != nil {
+		return adapter, err
+	}
+	roots, err := m.discoveredConfigRoots(mods, adapter.WorkshopID, directory)
+	if err != nil {
+		return adapter, err
+	}
+	settings, err := ReadModSettings(m.cfg.PalModSettingsPath())
+	if err != nil {
+		return adapter, err
+	}
+	byWorkshopID := installedWorkshopMods(mods)
+	adapter.ReferenceURLs = map[string]string{"steam": "https://steamcommunity.com/sharedfiles/filedetails/?id=" + adapter.WorkshopID}
+	adapter.Installed = len(roots) > 0
+	adapter.Configured = len(adapter.Files) > 0
+	adapter.Enabled = adapter.Installed && modEnabledInSettings(byWorkshopID[adapter.WorkshopID], settings)
+	dependencies := []ConfigurationDependency{{ID: "ue4ss", Name: "UE4SS Experimental", WorkshopID: ue4ssWorkshopID, Required: true}}
+	if adapter.WorkshopID == palSyncWorkshopID {
+		dependencies = append(dependencies, ConfigurationDependency{ID: "palschema", Name: "PalSchema", WorkshopID: palSchemaWorkshopID, Required: true})
+	}
+	for i := range dependencies {
+		dependency := &dependencies[i]
+		mod, installed := byWorkshopID[dependency.WorkshopID]
+		dependency.ModID = mod.ID
+		dependency.Installed = installed
+		dependency.Enabled = installed && modEnabledInSettings(mod, settings)
+	}
+	adapter.Dependencies = dependencies
+	switch {
+	case !adapter.Installed:
+		adapter.Status = ConfigurationStatusNotInstalled
+		adapter.StatusDetail = "尚未发现 Mod 安装目录。"
+	case !adapter.Configured:
+		adapter.Status = ConfigurationStatusNotConfigured
+		adapter.StatusDetail = "已安装 Mod，但尚未发现可编辑配置文件。"
+	case configurationRestartPending(ctx, m):
+		adapter.Status = ConfigurationStatusRestartRequired
+		adapter.StatusDetail = "配置已就绪，等待安全重启游戏服务。"
+	default:
+		// Dependencies describe runtime readiness independently of file editability.
+		adapter.Status = ConfigurationStatusReady
+	}
+	return adapter, nil
 }
 
 func (m Manager) enrichPalZonesAdapter(ctx context.Context, adapter ConfigurationAdapter) (ConfigurationAdapter, error) {
@@ -210,7 +405,14 @@ func configurationRestartPending(ctx context.Context, m Manager) bool {
 }
 
 func (m Manager) RunConfigurationAction(ctx context.Context, adapterID string, request ConfigurationActionRequest) (ConfigurationActionResult, error) {
-	switch strings.TrimSpace(adapterID) {
+	adapterID = strings.TrimSpace(adapterID)
+	if strings.HasPrefix(adapterID, universalConfigPrefix) {
+		if request.Action != ConfigurationActionInitialize {
+			return ConfigurationActionResult{}, configFailure("configuration_action_not_supported", fmt.Errorf("discovered adapters only support initialize"))
+		}
+		return m.initializeUniversalConfiguration(ctx, adapterID)
+	}
+	switch adapterID {
 	case "palzones":
 		if request.Action != ConfigurationActionInitialize {
 			return ConfigurationActionResult{}, configFailure("configuration_action_not_supported", fmt.Errorf("PalZones only supports initialize"))

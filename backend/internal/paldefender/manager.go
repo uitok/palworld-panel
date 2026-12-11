@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"palpanel/internal/appconfig"
@@ -63,11 +64,31 @@ var panelRESTPermissions = []string{
 	"REST.Punishments.Kick",
 	"REST.Punishments.Ban",
 	"REST.Punishments.Unban",
+	"REST.Punishments.BanIP",
+	"REST.Punishments.UnbanIP",
+	"REST.Guild.Read",
+	"REST.Base.Delete",
+	"REST.Summon.Pal",
+	"REST.Summon.NPC",
 	"REST.Reload.Config",
 }
 
 func PanelRESTPermissions() []string {
 	return append([]string(nil), panelRESTPermissions...)
+}
+
+type githubJSONCache struct {
+	mu      sync.Mutex
+	entries map[string]githubJSONCacheEntry
+}
+
+type githubJSONCacheEntry struct {
+	etag string
+	body []byte
+}
+
+func newGitHubJSONCache() *githubJSONCache {
+	return &githubJSONCache{entries: map[string]githubJSONCacheEntry{}}
 }
 
 type Manager struct {
@@ -80,6 +101,7 @@ type Manager struct {
 	jobs               *jobs.Executor
 	ue4ss              *dependencyTracker
 	serverState        ServerState
+	githubCache        *githubJSONCache
 	exportRCON         func(context.Context, string) (RCONResult, error)
 	exportPollInterval time.Duration
 	exportTimeout      time.Duration
@@ -132,7 +154,7 @@ func NewManager(cfg appconfig.Config, store *db.Store, executors ...*jobs.Execut
 	return Manager{
 		cfg: cfg, store: store, client: &http.Client{Transport: directTransport, Timeout: 60 * time.Second},
 		proxyURL: proxyService.InstallProxyURL, restClient: newRESTHTTPClient(), restBaseURL: cfg.EffectivePalDefenderRESTBaseURL(),
-		jobs: executor, ue4ss: newDependencyTracker(), exportPollInterval: 500 * time.Millisecond, exportTimeout: 30 * time.Second,
+		jobs: executor, ue4ss: newDependencyTracker(), githubCache: newGitHubJSONCache(), exportPollInterval: 500 * time.Millisecond, exportTimeout: 30 * time.Second,
 	}
 }
 
@@ -322,16 +344,39 @@ func (m Manager) WriteConfig(cfg map[string]any) (map[string]any, error) {
 	return cfg, nil
 }
 
+func mergeConfigMaps(base, overlay map[string]any) map[string]any {
+	merged := make(map[string]any, len(base)+len(overlay))
+	for k, v := range base {
+		merged[k] = v
+	}
+	for k, v := range overlay {
+		if overlayMap, ok := v.(map[string]any); ok {
+			if baseMap, ok := merged[k].(map[string]any); ok {
+				merged[k] = mergeConfigMaps(baseMap, overlayMap)
+				continue
+			}
+		}
+		merged[k] = v
+	}
+	return merged
+}
+
 func (m Manager) ApplyPreset(name string) (map[string]any, error) {
 	switch strings.TrimSpace(strings.ToLower(name)) {
 	case "", "balanced":
-		return m.WriteConfig(BalancedPreset())
+		existing, err := m.ReadConfig()
+		if err != nil {
+			existing = map[string]any{}
+		}
+		return m.WriteConfig(mergeConfigMaps(existing, BalancedPreset()))
 	default:
 		return nil, fmt.Errorf("unknown PalDefender preset: %s", name)
 	}
 }
 
 func (m Manager) CreateRESTToken(ctx context.Context, name string, permissions []string) (TokenResult, error) {
+	restTokenWriteMu.Lock()
+	defer restTokenWriteMu.Unlock()
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "AdminPanel"
@@ -358,15 +403,25 @@ func (m Manager) CreateRESTToken(ctx context.Context, name string, permissions [
 	if err := m.enableRESTConfig(ctx); err != nil {
 		return TokenResult{}, err
 	}
-	_ = m.store.SetKV(ctx, kvRESTToken, token)
+	if err := m.store.SetKV(ctx, kvRESTToken, token); err != nil {
+		return TokenResult{}, err
+	}
 	return TokenResult{Name: name, Token: token, Permissions: permissions, Path: path}, nil
 }
 
 func (m Manager) ReloadConfig(ctx context.Context) error {
+	token, _, err := m.store.GetKV(ctx, kvRESTToken)
+	if err != nil {
+		return err
+	}
+	return m.reloadConfigWithToken(ctx, strings.TrimSpace(token))
+}
+
+func (m Manager) reloadConfigWithToken(ctx context.Context, token string) error {
 	paths := []string{"/v1/pdapi/ReloadConfig", "/ReloadConfig"}
 	var lastErr error
 	for _, path := range paths {
-		if err := m.doREST(ctx, http.MethodPost, path, nil, nil); err == nil {
+		if err := m.doRESTWithToken(ctx, token, http.MethodPost, path, nil, nil); err == nil {
 			return nil
 		} else {
 			lastErr = err
@@ -480,7 +535,16 @@ func (m Manager) installRelease(ctx context.Context, release Release) error {
 	} else {
 		zipAsset := findAsset(release.Assets, "PalDefender.zip")
 		if zipAsset.BrowserDownloadURL == "" {
-			return fmt.Errorf("latest release must provide d3d9.dll and PalDefender.dll, or a PalDefender.zip fallback")
+			for _, candidate := range release.Assets {
+				lower := strings.ToLower(strings.TrimSpace(candidate.Name))
+				if strings.HasSuffix(lower, ".zip") && strings.Contains(lower, "paldefender") {
+					zipAsset = candidate
+					break
+				}
+			}
+		}
+		if zipAsset.BrowserDownloadURL == "" {
+			return fmt.Errorf("latest release must provide d3d9.dll and PalDefender.dll, or a PalDefender*.zip fallback")
 		}
 		zipPath := filepath.Join(stage, "PalDefender.zip")
 		if err := m.downloadAsset(ctx, zipAsset, zipPath); err != nil {
@@ -657,19 +721,54 @@ func (m Manager) getJSON(ctx context.Context, url string, out any) error {
 		return err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "PalPanel")
+	var cached githubJSONCacheEntry
+	var hasCached bool
+	if m.githubCache != nil {
+		m.githubCache.mu.Lock()
+		cached, hasCached = m.githubCache.entries[url]
+		m.githubCache.mu.Unlock()
+		if hasCached && cached.etag != "" {
+			req.Header.Set("If-None-Match", cached.etag)
+		}
+	}
 	client, err := m.publicHTTPClient()
 	if err != nil {
 		return err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if hasCached && len(cached.body) > 0 {
+			return json.Unmarshal(cached.body, out)
+		}
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && hasCached && len(cached.body) > 0 {
+		return json.Unmarshal(cached.body, out)
+	}
+	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && hasCached && len(cached.body) > 0 {
+		return json.Unmarshal(cached.body, out)
+	}
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("GET %s returned status %d", url, resp.StatusCode)
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return err
+	}
+	if m.githubCache != nil {
+		m.githubCache.mu.Lock()
+		m.githubCache.entries[url] = githubJSONCacheEntry{
+			etag: strings.TrimSpace(resp.Header.Get("ETag")),
+			body: raw,
+		}
+		m.githubCache.mu.Unlock()
+	}
+	return nil
 }
 
 func (m Manager) update(jobID, status string, progress int, message, errText string) {

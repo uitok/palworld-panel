@@ -15,6 +15,8 @@ func TestExecutorSerializesLifecycleJobs(t *testing.T) {
 	executor := New(store, 2)
 	var active atomic.Int32
 	var maximum atomic.Int32
+	started := make(chan struct{}, 2)
+	finished := make(chan struct{}, 2)
 	release := make(chan struct{})
 	for range 2 {
 		_, err := executor.Submit(t.Context(), ClassLifecycle, "test", "queued", func(_ context.Context, id string) {
@@ -25,15 +27,25 @@ func TestExecutorSerializesLifecycleJobs(t *testing.T) {
 					break
 				}
 			}
+			started <- struct{}{}
 			<-release
 			active.Add(-1)
 			_ = executor.Update(id, "completed", 100, "done", "")
+			finished <- struct{}{}
 		})
 		if err != nil {
 			t.Fatalf("Submit returned error: %v", err)
 		}
 	}
+	<-started
 	close(release)
+	for range 2 {
+		select {
+		case <-finished:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for lifecycle jobs to finish")
+		}
+	}
 	shutdownCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	if err := executor.Shutdown(shutdownCtx); err != nil {

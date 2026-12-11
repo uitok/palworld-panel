@@ -2,6 +2,7 @@ import { apiClient, handleRequest } from './client';
 import { emptySummary, entityListQuery, mapSummary } from './entityList';
 import { emptySaveIndexStatus, mapSaveIndexStatus } from './saveIndex';
 import { palDefenderGMApi } from './paldefenderGM';
+import type { components } from './generated/contracts';
 import type {
   EntityListParams,
   Player,
@@ -16,6 +17,14 @@ import type {
 
 type PlayerSource = 'server';
 type PlayerSourceOptions = { source?: PlayerSource };
+type Schemas = components['schemas'];
+type PlayerInput = Partial<Schemas['Player']> & {
+  userId?: string;
+  playerId?: string;
+  name?: string;
+  playerName?: string;
+  guild?: string;
+};
 
 const defaultPlayerView = (source?: PlayerSource): PlayerDataView => ({
   scope: source === 'server' ? 'server' : 'active',
@@ -26,7 +35,7 @@ const defaultPlayerView = (source?: PlayerSource): PlayerDataView => ({
 });
 
 const mapPlayerView = (raw: unknown, source?: PlayerSource): PlayerDataView => {
-  const view = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const view = (raw && typeof raw === 'object' ? raw : {}) as Partial<PlayerDataView>;
   const fallback = defaultPlayerView(source);
   return {
     scope: view.scope === 'server' ? 'server' : 'active',
@@ -40,10 +49,13 @@ const mapPlayerView = (raw: unknown, source?: PlayerSource): PlayerDataView => {
 const withPlayerSource = (path: string, source?: PlayerSource) => source ? `${path}${path.includes('?') ? '&' : '?'}source=${source}` : path;
 
 export const mapPlayer = (raw: unknown): Player | null => {
-  const player = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const player = (raw && typeof raw === 'object' ? raw : {}) as PlayerInput;
   const steamId = String(player.userId || player.steam_id || player.playerId || player.player_uid || '').trim();
   const playerUid = String(player.player_uid || '').trim();
   if (!steamId && !playerUid) return null;
+  const x = Number(player.location_x ?? player.location?.x ?? player.x ?? 0);
+  const y = Number(player.location_y ?? player.location?.y ?? player.y ?? 0);
+  const z = Number(player.location_z ?? player.location?.z ?? player.z ?? 0);
   return {
     id: steamId || playerUid,
     steam_id: steamId,
@@ -61,21 +73,26 @@ export const mapPlayer = (raw: unknown): Player | null => {
     online_stale: Boolean(player.online_stale),
     gm_user_id: player.gm_user_id ? String(player.gm_user_id) : undefined,
     last_online_time: String(player.last_online_time || ''),
-    x: Number(player.location_x || player.x || 0),
-    y: Number(player.location_y || player.y || 0),
-    z: Number(player.location_z || player.z || 0),
-    ping: player.ping ? Number(player.ping) : undefined,
+    location_x: x,
+    location_y: y,
+    location_z: z,
+    x,
+    y,
+    z,
+    ping: player.ping == null ? undefined : Number(player.ping),
     ip: player.ip ? String(player.ip) : undefined,
     inventory_summary:
       player.inventory_summary && typeof player.inventory_summary === 'object'
-        ? (player.inventory_summary as Record<string, unknown>)
+        ? player.inventory_summary
         : undefined,
   };
 };
 
 const mapPlayers = (raw: unknown): Player[] => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const body = data.body && typeof data.body === 'object' ? (data.body as Record<string, unknown>) : data;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<Schemas['PlayerListResult']> & {
+    body?: Pick<Schemas['PlayerListResult'], 'players'>;
+  };
+  const body = data.body && typeof data.body === 'object' ? data.body : data;
   const list = Array.isArray(body.players) ? body.players : Array.isArray(raw) ? raw : [];
 
   return list.flatMap((item) => {
@@ -115,7 +132,7 @@ export const mapSaveInventoryContainers = (raw: unknown): SaveInventoryContainer
 };
 
 const mapPlayersList = (raw: unknown, source?: PlayerSource): PlayerListResponse => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<Schemas['PlayerListResult']>;
   const items = mapPlayers(raw);
   return {
     items,
@@ -167,7 +184,7 @@ export const playersApi = {
       { player: mapPlayer({ player_uid: identifier })!, status: emptySaveIndexStatus, view: defaultPlayerView(source) },
       {
         map: (raw) => {
-          const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+          const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<Schemas['PlayerDetailResult']>;
           return {
             player: mapPlayer(data.player) || mapPlayer({ player_uid: identifier })!,
             status: data.status ? mapSaveIndexStatus(data.status) : emptySaveIndexStatus,
@@ -185,7 +202,7 @@ export const playersApi = {
       { containers: [], status: emptySaveIndexStatus, view: defaultPlayerView(source) },
       {
         map: (raw) => {
-          const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+          const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<Schemas['PlayerInventoryResult']>;
           return {
             containers: mapSaveInventoryContainers(raw),
             status: data.status ? mapSaveIndexStatus(data.status) : emptySaveIndexStatus,

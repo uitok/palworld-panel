@@ -133,6 +133,8 @@ func TestRunWorkshopImportKeepsDockerWineBranch(t *testing.T) {
 	}
 	fake := &fakeNativeWorkshopDownloader{ensureErr: errors.New("native path must not run")}
 	manager.native = fake
+	runner := &fakeWorkshopDownloadRunner{imageErr: errors.New("fixture image check failed")}
+	manager.runner = runner
 	job, directory := newWorkshopImportJob(t, manager, store, "wine-workshop")
 
 	manager.runWorkshopImport(t.Context(), job.ID, "123456789", false, WorkshopItem{}, directory)
@@ -145,6 +147,9 @@ func TestRunWorkshopImportKeepsDockerWineBranch(t *testing.T) {
 	}
 	if fake.ensureCalls != 0 || fake.downloadCalls != 0 {
 		t.Fatalf("native path ran in Wine mode: %#v", fake)
+	}
+	if runner.inspectCalls != 1 || runner.buildCalls != 0 || runner.downloadCalls != 0 {
+		t.Fatalf("Wine runner calls = inspect %d, build %d, download %d", runner.inspectCalls, runner.buildCalls, runner.downloadCalls)
 	}
 }
 
@@ -179,6 +184,57 @@ func TestDownloadWorkshopBuildsMissingWineRunnerImage(t *testing.T) {
 	}
 	if runner.inspectCalls != 1 || runner.buildCalls != 1 || runner.downloadCalls != 1 {
 		t.Fatalf("runner calls = inspect %d, build %d, download %d", runner.inspectCalls, runner.buildCalls, runner.downloadCalls)
+	}
+}
+
+type fakeWorkshopDepot struct {
+	workshopDepotDownloader
+	status   steamcmd.LoginStatus
+	download func(appID, itemID, destination string) error
+	cleared  bool
+}
+
+func (f *fakeWorkshopDepot) LoginStatus() (steamcmd.LoginStatus, error) { return f.status, nil }
+func (f *fakeWorkshopDepot) DownloadWorkshopTo(_ context.Context, appID, itemID, destination string) error {
+	return f.download(appID, itemID, destination)
+}
+func (f *fakeWorkshopDepot) Clear(context.Context) error {
+	f.cleared = true
+	f.status = steamcmd.LoginStatus{QRSupported: true}
+	return nil
+}
+
+func TestWorkshopDownloadUsesAuthorizedDepotWithoutWine(t *testing.T) {
+	manager, store := newImportTestManager(t)
+	if err := store.SetKV(t.Context(), "runtime_mode", server.RuntimeWineDocker); err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeWorkshopDownloadRunner{}
+	manager.runner = runner
+	job, destination := newWorkshopImportJob(t, manager, store, "qr-native-download")
+	const itemID = "123456789"
+	var called bool
+	manager.depot = &fakeWorkshopDepot{
+		status: steamcmd.LoginStatus{AuthMethod: "qr", LoggedIn: true, QRSupported: true, AccountName: "fixture_user"},
+		download: func(app, item, dir string) error {
+			called = true
+			if app != manager.cfg.WorkshopAppID || item != itemID || dir != destination {
+				t.Fatalf("DepotDownloader args = %q, %q, %q", app, item, dir)
+			}
+			return nil
+		},
+	}
+	if auth, err := manager.WorkshopAuthStatus(t.Context()); err != nil || auth.AuthMethod != "qr" || !auth.LoggedIn {
+		t.Fatalf("QR login status = %+v, %v", auth, err)
+	}
+	if _, err := manager.RequireWorkshopLogin(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.downloadWorkshopTo(t.Context(), job.ID, itemID, destination); err != nil {
+		t.Fatal(err)
+	}
+	if !called || runner.inspectCalls != 0 || runner.buildCalls != 0 || runner.downloadCalls != 0 {
+		t.Fatalf("Depot %t, Wine calls = %d/%d/%d", called, runner.inspectCalls, runner.buildCalls, runner.downloadCalls)
 	}
 }
 

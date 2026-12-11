@@ -1,5 +1,6 @@
-import { apiClient, handleRequest } from './client';
-import { isJobDone, mapJob } from './tasks';
+import type { AxiosError } from 'axios';
+import { ApiError, apiClient, handleRequest } from './client';
+import { mapJob } from './tasks';
 import type { BreedingCatalog, BreedingSolveResult, Job } from '../types';
 
 export interface BreedSessionPrincipal {
@@ -71,6 +72,39 @@ export interface BreedSessionSubmitResponse {
 
 export type BreedingAccess = 'admin' | 'session';
 
+const handleBreedingRequest = <Result>(
+  access: BreedingAccess,
+  request: () => Promise<unknown>,
+  fallback: Result,
+  options: Parameters<typeof handleRequest<unknown, Result>>[2],
+) => handleRequest<unknown, Result>(async () => {
+  try {
+    return await request();
+  } catch (error) {
+    if (access === 'session') {
+      const response = (error as AxiosError<{ error?: { code?: string; message?: string } | string }> | undefined)?.response;
+      // QQ uses a different cookie. Its expiration must not sign out the panel.
+      if (response?.status === 401) {
+        const detail = response.data?.error;
+        const message = typeof detail === 'string' ? detail : detail?.message;
+        const code = typeof detail === 'object' && detail !== null ? detail.code : undefined;
+        throw new ApiError(message || 'QQ 配种会话已失效，请从 QQ 获取新链接。', 401, code || 'breed_auth_required');
+      }
+    }
+    throw error;
+  }
+}, fallback, options);
+
+/** Thrown when a caller aborts a job wait; not a real failure and never surfaced as an error. */
+export class BreedingWaitAbortedError extends Error {
+  constructor() {
+    super('配种任务等待已取消');
+    this.name = 'BreedingWaitAbortedError';
+  }
+}
+
+export const isBreedingWaitAborted = (error: unknown) => error instanceof BreedingWaitAbortedError;
+
 export interface CustomPalContainerSummary {
   id: string;
   name: string;
@@ -101,8 +135,8 @@ const mapCatalog = (raw: unknown): BreedingCatalog => {
 };
 
 export const breedingApi = {
-  status: () => handleRequest<unknown, BreedingServiceStatus>(
-    () => apiClient.get('/breeding/status'),
+  status: ({ signal }: { signal?: AbortSignal } = {}) => handleRequest<unknown, BreedingServiceStatus>(
+    () => apiClient.get('/breeding/status', { signal }),
     { configured: false, available: false, latency_ms: 0 },
     {
       fallbackOnError: false,
@@ -120,24 +154,33 @@ export const breedingApi = {
       },
     },
   ),
-  catalog: (access: BreedingAccess = 'admin') => handleRequest<unknown, BreedingCatalog>(() => apiClient.get(access === 'session' ? '/breed/catalog' : '/breeding/catalog'), { version: '', pals: [], passives: [], active_skills: [] }, { map: mapCatalog, fallbackOnError: false }),
-  customContainers: (access: BreedingAccess = 'admin') => handleRequest<unknown, CustomPalContainerSummary[]>(
-    () => apiClient.get(access === 'session' ? '/breed/custom-containers' : '/breeding/custom-containers'),
+  catalog: (access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest<BreedingCatalog>(
+    access,
+    () => apiClient.get(access === 'session' ? '/breed/catalog' : '/breeding/catalog', { signal }),
+    { version: '', pals: [], passives: [], active_skills: [] },
+    { map: mapCatalog, fallbackOnError: false },
+  ),
+  customContainers: (access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest<CustomPalContainerSummary[]>(
+    access,
+    () => apiClient.get(access === 'session' ? '/breed/custom-containers' : '/breeding/custom-containers', { signal }),
     [],
     { fallbackOnError: false, map: (raw) => (Array.isArray(raw) ? raw : []).map((entry) => { const item = entry as Record<string, unknown>; return { id: String(item.id || ''), name: String(item.name || item.id || ''), pals: Array.isArray(item.pals) ? item.pals as Array<Record<string, unknown>> : [] }; }) },
   ),
-  presets: (access: BreedingAccess = 'admin') => handleRequest<unknown, BreedingPresetSummary[]>(
-    () => apiClient.get(access === 'session' ? '/breed/presets' : '/breeding/presets'),
+  presets: (access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest<BreedingPresetSummary[]>(
+    access,
+    () => apiClient.get(access === 'session' ? '/breed/presets' : '/breeding/presets', { signal }),
     [],
     { fallbackOnError: false, map: (raw) => (Array.isArray(raw) ? raw : []).map((entry) => { const item = entry as Record<string, unknown>; return { id: String(item.id || ''), name: String(item.name || item.id || ''), config: item.config && typeof item.config === 'object' ? item.config as Record<string, unknown> : {} }; }) },
   ),
-  savePreset: (access: BreedingAccess, name: string, config: Record<string, unknown>) => handleRequest(
+  savePreset: (access: BreedingAccess, name: string, config: Record<string, unknown>) => handleBreedingRequest(
+    access,
     () => apiClient.post(access === 'session' ? '/breed/presets' : '/breeding/presets', { name, config }),
     {},
     { fallbackOnError: false },
   ),
-  submit: (input: BreedingSubmitInput, access: BreedingAccess = 'admin') => handleRequest<unknown, BreedSessionSubmitResponse>(
-    () => apiClient.post(access === 'session' ? '/breed/jobs' : '/breeding/jobs', input),
+  submit: (input: BreedingSubmitInput, access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest<BreedSessionSubmitResponse>(
+    access,
+    () => apiClient.post(access === 'session' ? '/breed/jobs' : '/breeding/jobs', input, { signal }),
     { job: mapJob({}), balance: 0 },
     {
       map: (raw) => {
@@ -149,34 +192,47 @@ export const breedingApi = {
       fallbackOnError: false,
     },
   ),
-  job: (jobId: string, access: BreedingAccess = 'admin') => handleRequest<unknown, Job>(
-    () => apiClient.get(access === 'session' ? `/breed/jobs/${encodeURIComponent(jobId)}` : `/jobs/${encodeURIComponent(jobId)}`),
+  job: (jobId: string, access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest<Job>(
+    access,
+    () => apiClient.get(access === 'session' ? `/breed/jobs/${encodeURIComponent(jobId)}` : `/jobs/${encodeURIComponent(jobId)}`, { signal }),
     mapJob({ id: jobId }),
     { map: mapJob, fallbackOnError: false },
   ),
-  waitForJob: async (jobId: string, access: BreedingAccess, onUpdate?: (job: Job) => void) => {
-    let current = await breedingApi.job(jobId, access);
-    onUpdate?.(current);
-    for (let attempt = 0; attempt < 1800 && !isJobDone(current); attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      current = await breedingApi.job(jobId, access);
-      onUpdate?.(current);
-    }
-    return current;
-  },
-  result: (jobId: string, access: BreedingAccess = 'admin') => handleRequest<unknown, BreedingResultResponse>(() => apiClient.get(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/result`), { job_id: jobId, status: 'waiting' }, { fallbackOnError: false }),
-  pause: (jobId: string, access: BreedingAccess = 'admin') => handleRequest(() => apiClient.post(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/pause`), {}, { fallbackOnError: false }),
-  resume: (jobId: string, access: BreedingAccess = 'admin') => handleRequest(() => apiClient.post(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/resume`), {}, { fallbackOnError: false }),
-  cancel: (jobId: string, access: BreedingAccess = 'admin') => handleRequest(() => apiClient.post(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/cancel`), {}, { fallbackOnError: false }),
+  result: (jobId: string, access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest<BreedingResultResponse>(
+    access,
+    () => apiClient.get(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/result`, { signal }),
+    { job_id: jobId, status: 'waiting' },
+    { fallbackOnError: false },
+  ),
+  pause: (jobId: string, access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest(
+    access,
+    () => apiClient.post(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/pause`, undefined, { signal }),
+    {},
+    { fallbackOnError: false },
+  ),
+  resume: (jobId: string, access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest(
+    access,
+    () => apiClient.post(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/resume`, undefined, { signal }),
+    {},
+    { fallbackOnError: false },
+  ),
+  cancel: (jobId: string, access: BreedingAccess = 'admin', signal?: AbortSignal) => handleBreedingRequest(
+    access,
+    () => apiClient.post(`${access === 'session' ? '/breed' : '/breeding'}/jobs/${encodeURIComponent(jobId)}/cancel`, undefined, { signal }),
+    {},
+    { fallbackOnError: false },
+  ),
 };
 
 export const breedSessionApi = {
-  exchange: (ticket: string) => handleRequest<unknown, BreedSessionPrincipal>(
+  exchange: (ticket: string) => handleBreedingRequest<BreedSessionPrincipal>(
+    'session',
     () => apiClient.post('/breed/session/exchange', { ticket }),
     { subject: '', qq_id: '', player_uid: '' },
     { fallbackOnError: false },
   ),
-  me: () => handleRequest<unknown, BreedSessionPrincipal>(
+  me: () => handleBreedingRequest<BreedSessionPrincipal>(
+    'session',
     () => apiClient.get('/breed/me'),
     { subject: '', qq_id: '', player_uid: '' },
     { fallbackOnError: false },

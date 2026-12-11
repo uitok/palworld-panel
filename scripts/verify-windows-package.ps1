@@ -98,6 +98,7 @@ try {
     "config\palpanel.env.example",
     "LICENSE",
     "THIRD_PARTY_LICENSES.txt",
+    "licenses\GPL-3.0.txt",
     "licenses\sav-cli-LICENSE.txt",
     "licenses\pallocalize-Apache-2.0.txt",
     "licenses\PalDefender-MIT.txt",

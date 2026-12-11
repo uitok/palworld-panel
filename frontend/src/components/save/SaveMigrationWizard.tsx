@@ -1,152 +1,323 @@
-import React, { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, CheckCircle2, LoaderCircle, Play, ShieldCheck, Users, X } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, ArrowRightLeft, LoaderCircle, Play, ShieldCheck, Users, X } from 'lucide-react';
 import { getErrorMessage } from '../../api/client';
-import { saveSourcesApi, type SaveMigrationPlayer, type SaveMigrationPreview } from '../../api/saveSources';
+import { saveSourcesApi, type SaveMigrationMode, type SaveMigrationPlayer, type SaveMigrationPreview, type SaveMigrationRequest, type SaveMigrationUIDPair } from '../../api/saveSources';
 import type { SaveSource } from '../../types';
+import { ConfirmationPhraseInput } from '../ui/ConfirmDialog';
+import { useI18n } from '../../i18n';
 
-interface MappingDraft {
-  player: SaveMigrationPlayer;
-  steamID: string;
+const steamIDPattern = /^\d{17}$/;
+const localHostUID = '00000000-0000-0000-0000-000000000001';
+type SteamIDs = Record<string, string>;
+
+function matchBatchPlayer(key: string, players: SaveMigrationPlayer[]): SaveMigrationPlayer | undefined {
+  const uid = key.trim().toLowerCase().replaceAll('-', '');
+  const match = players.find((player) => player.player_uid.toLowerCase().replaceAll('-', '') === uid);
+  if (match) return match;
+
+  const name = key.trim().toLowerCase();
+  const byName = players.filter((player) => player.nickname.trim().toLowerCase() === name);
+  return byName.length === 1 ? byName[0] : undefined;
+}
+
+function batchSteamIDs(text: string, players: SaveMigrationPlayer[], currentIDs: SteamIDs) {
+  const entries = text.split(/[\n,，;；]+|(?<=\d{17})\s+(?=\S)/).map((entry) => entry.trim()).filter(Boolean);
+  const assignments: SteamIDs = {};
+  const unlabeled: string[] = [];
+  let skipped = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (steamIDPattern.test(entry)) {
+      unlabeled.push(entry);
+      continue;
+    }
+    const keyed = entry.match(/^(.+?)(?:\s*=\s*|\s+)(\d{17})$/);
+    const steamID = keyed?.[2] || entries[i + 1] || '';
+    const key = keyed?.[1] || entry;
+    const player = matchBatchPlayer(key, players);
+    if (!keyed && steamIDPattern.test(steamID)) i++;
+    if (player && steamIDPattern.test(steamID) && !Object.hasOwn(assignments, player.player_uid)) {
+      assignments[player.player_uid] = steamID;
+    } else {
+      skipped++;
+    }
+  }
+  const available = players.filter((player) =>
+    !Object.hasOwn(assignments, player.player_uid) && !steamIDPattern.test(currentIDs[player.player_uid]));
+  unlabeled.forEach((steamID, index) => {
+    if (available[index]) assignments[available[index].player_uid] = steamID;
+    else skipped++;
+  });
+  return { assignments, skipped };
 }
 
 export const SaveMigrationWizard: React.FC<{ sources: SaveSource[]; activeSourceID?: string; onClose: () => void }> = ({ sources, activeSourceID, onClose }) => {
+  const { t } = useI18n();
+  const manualModeGroup = useId();
   const migrationSources = sources.filter((source) => source.kind === 'import' || source.kind === 'server');
   const [sourceID, setSourceID] = useState(activeSourceID || migrationSources[0]?.id || '');
-  const [players, setPlayers] = useState<SaveMigrationPlayer[]>([]);
-  const [fingerprint, setFingerprint] = useState('');
-  const [selected, setSelected] = useState<Record<string, MappingDraft>>({});
-  const [preview, setPreview] = useState<SaveMigrationPreview | null>(null);
-  const [manualMode, setManualMode] = useState<'steam' | 'nosteam' | ''>('');
+  const [steamIDs, setSteamIDs] = useState<SteamIDs>({});
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [batch, setBatch] = useState('');
+  const [batchNotice, setBatchNotice] = useState('');
+  const [preflight, setPreflight] = useState<{ request: SaveMigrationRequest; result: SaveMigrationPreview } | null>(null);
+  const [manualMode, setManualMode] = useState<SaveMigrationMode | ''>('');
   const [riskConfirmation, setRiskConfirmation] = useState('');
-  const [pending, setPending] = useState<'players' | 'preview' | 'start' | ''>('');
+  const [pending, setPending] = useState<'preview' | 'start' | ''>('');
   const [error, setError] = useState('');
   const [jobID, setJobID] = useState('');
 
-  const drafts = useMemo(() => Object.values(selected), [selected]);
-  const effectiveMode = preview?.target_mode === 'steam' || preview?.target_mode === 'nosteam' ? preview.target_mode : manualMode;
-  const expectedRisk = effectiveMode === 'steam' ? 'USE STEAM UID' : 'USE NOSTEAM UID';
-  const manualConfirmed = !preview?.requires_manual_confirmation || (Boolean(effectiveMode) && riskConfirmation === expectedRisk);
-  const readyToStart = Boolean(preview?.ready && effectiveMode && manualConfirmed && preview.conflicts.length === 0 && !pending && !jobID);
+  const candidates = useQuery({
+    queryKey: ['save-migration-candidates', sourceID],
+    queryFn: () => saveSourcesApi.migrationPlayers(sourceID),
+    enabled: Boolean(sourceID),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const players = candidates.data?.players || [];
+  const detectedMode = candidates.data?.target_mode;
+  const mode = detectedMode === 'steam' || detectedMode === 'nosteam' ? detectedMode : manualMode;
+  const isImport = migrationSources.some((source) => source.id === sourceID && source.kind === 'import');
+  const currentIDs = Object.fromEntries(players.map((player) => [
+    player.player_uid, (steamIDs[player.player_uid] ?? player.steam_id ?? '').trim(),
+  ]));
+  const knownPairs = new Map<string, SaveMigrationUIDPair>();
+  for (const player of players) {
+    if (player.steam_id && player.steam_uid && player.nosteam_uid) {
+      knownPairs.set(player.steam_id, { steam_uid: player.steam_uid, nosteam_uid: player.nosteam_uid });
+    }
+  }
+  const idsToCalculate = [...new Set(Object.values(currentIDs).filter((id) => steamIDPattern.test(id) && !knownPairs.has(id)))].sort();
+  const calculation = useQuery({
+    queryKey: ['save-migration-uids', idsToCalculate],
+    queryFn: () => saveSourcesApi.calculateMigrationUIDs(idsToCalculate),
+    enabled: idsToCalculate.length > 0,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const rows = players.map((player) => {
+    const steamID = currentIDs[player.player_uid];
+    const pair = knownPairs.get(steamID) ?? calculation.data?.[steamID];
+    const targetUID = mode === 'steam' ? pair?.steam_uid : mode === 'nosteam' ? pair?.nosteam_uid : undefined;
+    const changed = Boolean(targetUID && targetUID !== player.player_uid);
+    return { player, steamID, targetUID, changed, selected: changed && !excluded.has(player.player_uid) };
+  });
+  const mappings = rows.filter((row) => row.selected).map((row) => ({ source_uid: row.player.player_uid, steam_id: row.steamID }));
+  const migrationRequest = (replace: boolean): SaveMigrationRequest => ({
+    source_id: sourceID,
+    target_mode: mode || 'auto',
+    expected_fingerprint: candidates.data?.source_fingerprint,
+    mappings,
+    replace_existing_targets: replace,
+  });
+  const displayedPreflight = preflight &&
+    JSON.stringify(preflight.request) === JSON.stringify(migrationRequest(Boolean(preflight.request.replace_existing_targets)))
+    ? preflight : null;
+  const preview = displayedPreflight?.result;
+  const replacementApproved = displayedPreflight?.request.replace_existing_targets === true;
+  const directDeploy = isImport && mappings.length === 0;
+  const canPreview = candidates.isSuccess && !candidates.isFetching && !pending &&
+    (directDeploy || mappings.length > 0) && (!mode || idsToCalculate.length === 0 || calculation.isSuccess);
+  const hasOccupants = Boolean(preview?.mappings.some((mapping) => mapping.replaceable));
+  const expectedRisk = mode === 'steam' ? 'USE STEAM UID' : 'USE NOSTEAM UID';
+  const manualConfirmed = !preview?.requires_manual_confirmation || (Boolean(mode) && riskConfirmation === expectedRisk);
+  const readyToStart = Boolean(preview?.ready && manualConfirmed && (!hasOccupants || replacementApproved) && canPreview && !jobID);
 
-  const loadPlayers = async () => {
-    setPending('players'); setError(''); setPreview(null); setSelected({}); setJobID('');
-    try {
-      const response = await saveSourcesApi.migrationPlayers(sourceID);
-      setPlayers(response.players); setFingerprint(response.source_fingerprint);
-    } catch (nextError) { setError(getErrorMessage(nextError)); }
-    finally { setPending(''); }
+  const clearPreview = () => {
+    setPreflight(null);
+    setRiskConfirmation('');
+    setJobID('');
+    setError('');
   };
-
-  const togglePlayer = (player: SaveMigrationPlayer) => {
-    setPreview(null); setJobID('');
-    setSelected((current) => {
-      const next = { ...current };
-      if (next[player.player_uid]) delete next[player.player_uid];
-      else next[player.player_uid] = { player, steamID: player.steam_id || '' };
+  const resetPlayers = () => {
+    clearPreview();
+    setExcluded(new Set());
+    setSteamIDs({});
+    setBatch('');
+    setBatchNotice('');
+    setManualMode('');
+  };
+  const updateSteamIDs = (changes: SteamIDs) => {
+    clearPreview();
+    setSteamIDs((current) => ({ ...current, ...changes }));
+    setExcluded((current) => {
+      const next = new Set(current);
+      Object.keys(changes).forEach((uid) => next.delete(uid));
       return next;
     });
   };
-
-  const migrationRequest = (targetMode: 'auto' | 'steam' | 'nosteam') => ({
-    source_id: sourceID, target_mode: targetMode, expected_fingerprint: fingerprint,
-    mappings: drafts.map((draft) => ({ source_uid: draft.player.player_uid, steam_id: draft.steamID.trim() })),
-  });
-
-  const runPreview = async () => {
-    setPending('preview'); setError(''); setJobID(''); setManualMode(''); setRiskConfirmation('');
-    try { setPreview(await saveSourcesApi.previewMigration(migrationRequest('auto'))); }
-    catch (nextError) { setError(getErrorMessage(nextError)); }
-    finally { setPending(''); }
+  const applyBatch = () => {
+    const { assignments, skipped } = batchSteamIDs(batch, players, currentIDs);
+    const count = Object.keys(assignments).length;
+    if (count) updateSteamIDs(assignments);
+    setBatchNotice(t('saveMigration.batchResult', { count, skipped }));
   };
-
+  const runPreview = async (replace: boolean, expectedTargetID?: string) => {
+    setPending('preview');
+    setError('');
+    setPreflight(null);
+    setJobID('');
+    setRiskConfirmation('');
+    try {
+      const request = migrationRequest(replace);
+      const result = await saveSourcesApi.previewMigration({ ...request, expected_target_id: expectedTargetID });
+      setPreflight({ request, result });
+    } catch (nextError) {
+      setError(getErrorMessage(nextError));
+    } finally {
+      setPending('');
+    }
+  };
   const startMigration = async () => {
-    if (!readyToStart || !effectiveMode) return;
-    setPending('start'); setError('');
+    if (!readyToStart || !displayedPreflight) return;
+    setPending('start');
+    setError('');
     try {
       const job = await saveSourcesApi.startMigration({
-        ...migrationRequest(effectiveMode), confirmation: 'MIGRATE PLAYERS',
-        ...(preview?.requires_manual_confirmation ? { manual_mode_confirmation: riskConfirmation } : {}),
+        ...displayedPreflight.request,
+        expected_fingerprint: displayedPreflight.result.source_fingerprint,
+        expected_target_id: displayedPreflight.result.target_id,
+        confirmation: 'MIGRATE PLAYERS',
+        ...(displayedPreflight.result.requires_manual_confirmation ? { manual_mode_confirmation: riskConfirmation } : {}),
       });
       setJobID(job.id);
-    } catch (nextError) { setError(getErrorMessage(nextError)); }
-    finally { setPending(''); }
+    } catch (nextError) {
+      setError(getErrorMessage(nextError));
+    } finally {
+      setPending('');
+    }
   };
 
   return (
-    <section className="pp-card border-sky-200" aria-label="玩家迁移向导">
+    <section className="pp-card border-sky-200" aria-label={t('saveMigration.playerMigrationWizard')}>
       <div className="pp-card-head">
-        <div><p className="eyebrow">Player migration</p><h2>旧存档玩家迁移</h2><p>离线计算目标 UID，并通过停服、完整备份、验证、原子切换和失败回滚完成迁移。</p></div>
-        <button type="button" className="icon-button" aria-label="关闭迁移向导" onClick={onClose}><X size={16} /></button>
+        <div><h2>{t('saveMigration.deployOrMigrate')}</h2><p>{t('saveMigration.calculateTargetUidsOfflineThen')}</p></div>
+        <button type="button" className="icon-button" aria-label={t('saveMigration.closeMigrationWizard')} onClick={onClose}><X size={16} /></button>
       </div>
-
       <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div className="space-y-3">
-          <label className="field-label">1. 旧存档源
-            <select value={sourceID} onChange={(event) => { setSourceID(event.target.value); setPlayers([]); setSelected({}); setPreview(null); }}>
-              {migrationSources.map((source) => <option key={source.id} value={source.id}>{source.name} · {source.kind === 'server' ? '当前服务器' : '导入存档'}</option>)}
+          <label className="field-label">{t('saveMigration.1SourceSave')}
+            <select value={sourceID} disabled={Boolean(pending)} onChange={(event) => { setSourceID(event.target.value); resetPlayers(); }}>
+              {migrationSources.map((source) => <option key={source.id} value={source.id}>{source.name} · {source.kind === 'server' ? t('saveMigration.currentServer') : t('saveMigration.importedSave')}</option>)}
             </select>
           </label>
-          <button type="button" className="pp-button wide" disabled={!sourceID || Boolean(pending)} onClick={() => void loadPlayers()}>
-            {pending === 'players' ? <LoaderCircle size={15} className="animate-spin" /> : <Users size={15} />}载入旧玩家
+          <button type="button" className="pp-button wide" disabled={!sourceID || candidates.isFetching || Boolean(pending)} onClick={() => { resetPlayers(); void candidates.refetch(); }}>
+            {candidates.isFetching ? <LoaderCircle size={15} className="animate-spin" /> : <Users size={15} />}{t('saveMigration.loadOldPlayers')}
           </button>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-[11px] font-semibold leading-5 text-slate-600">
-            <strong className="block text-slate-800">迁移会自动停服并重启</strong>
-            玩家无需先进入目标服务器。成功后仍需安排一名玩家首登验收，确认角色、背包、帕鲁、公会和基地归属。
-          </div>
+          {isImport && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-900">{t('saveMigration.deployReplacesWorld')}</p>}
+          {candidates.isSuccess && (
+            detectedMode && detectedMode !== 'unknown'
+              ? <p className="text-xs font-bold text-emerald-800">{t('saveMigration.confirmedUidMode', { mode: detectedMode === 'steam' ? 'Steam' : 'NoSteam' })}</p>
+              : <fieldset className="space-y-2" disabled={Boolean(pending)}>
+                <legend className="text-xs font-bold text-amber-900">{t('saveMigration.unableToDetectTheTarget')}</legend>
+                <p className="text-xs text-slate-600">{t('saveMigration.chooseModeToCompare')}</p>
+                <label className="flex items-center gap-2 text-xs font-bold"><input type="radio" name={manualModeGroup} aria-label={t('saveMigration.selectSteamUidManually')} checked={manualMode === 'steam'} onChange={() => { setManualMode('steam'); clearPreview(); }} />Steam UID</label>
+                <label className="flex items-center gap-2 text-xs font-bold"><input type="radio" name={manualModeGroup} aria-label={t('saveMigration.selectNosteamUidManually')} checked={manualMode === 'nosteam'} onChange={() => { setManualMode('nosteam'); clearPreview(); }} />NoSteam UID</label>
+              </fieldset>
+          )}
         </div>
 
         <div>
-          <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-black text-slate-800">2. 选择旧玩家并填写新 SteamID64</h3><p className="mt-1 text-[11px] font-semibold text-slate-500">可一次迁移多人；每个目标 SteamID 必须唯一。</p></div><span className="state-pill">已选 {drafts.length}</span></div>
-          <div className="mt-3 max-h-64 space-y-2 overflow-auto pr-1">
-            {players.length === 0 && <div className="rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-xs font-semibold text-slate-400">先载入一个存档源的玩家索引</div>}
-            {players.map((player) => {
-              const draft = selected[player.player_uid];
-              return <div key={player.player_uid} className={`rounded-lg border p-3 ${draft ? 'border-sky-300 bg-sky-50/70' : 'border-slate-200 bg-white'}`}>
-                <label className="flex cursor-pointer items-center gap-3">
-                  <input type="checkbox" aria-label={`选择旧玩家 ${player.nickname}`} checked={Boolean(draft)} onChange={() => togglePlayer(player)} />
-                  <span className="min-w-0 flex-1"><strong className="block truncate text-xs text-slate-800">{player.nickname}</strong><span className="block truncate font-mono text-[10px] text-slate-400">{player.player_uid}</span></span>
-                  <span className="text-[10px] font-bold text-slate-500">Lv.{player.level}</span>
-                </label>
-                {draft && <label className="mt-3 block text-[11px] font-bold text-slate-600">{player.nickname} 的新 SteamID64
-                  <input aria-label={`${player.nickname}的新 SteamID64`} inputMode="numeric" maxLength={17} value={draft.steamID} onChange={(event) => { const value = event.target.value.replace(/\D/g, ''); setSelected((current) => ({ ...current, [player.player_uid]: { ...current[player.player_uid], steamID: value } })); setPreview(null); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" placeholder="7656119xxxxxxxxxx" />
-                </label>}
-              </div>;
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-black text-slate-800">{t('saveMigration.2SelectOldPlayersAnd')}</h3>
+            <span className="state-pill">{t('saveMigration.selectedCount', { count: mappings.length })}</span>
+          </div>
+          {players.length > 0 && <details className="mt-2 rounded-lg border border-slate-200 p-2">
+            <summary className="cursor-pointer text-xs font-bold">{t('saveMigration.batchPaste')}</summary>
+            <p className="mt-1 text-xs text-slate-600">{t('saveMigration.batchHelp')}</p>
+            <textarea aria-label={t('saveMigration.batchPaste')} className="my-2 w-full rounded-md border border-slate-200 px-2 py-1 font-mono text-xs" rows={3} value={batch} disabled={Boolean(pending)} onChange={(event) => setBatch(event.target.value)} />
+            <button type="button" className="pp-button" disabled={!batch.trim() || Boolean(pending)} onClick={applyBatch}>{t('saveMigration.applyBatch')}</button>
+            {batchNotice && <p role="status" className="mt-1 text-xs">{batchNotice}</p>}
+          </details>}
+          <div className="mt-3 max-h-80 space-y-2 overflow-auto pr-1">
+            {candidates.isSuccess && players.length === 0 && <p className="text-xs text-slate-500">{t('saveMigration.noMigrationPlayers')}</p>}
+            {rows.map(({ player, steamID, targetUID, changed, selected }) => {
+              const host = player.is_local_host || player.player_uid === localHostUID;
+              const badge = !steamIDPattern.test(steamID) ? 'saveMigration.steamIDMissing'
+                : !targetUID ? 'saveMigration.uidNotCalculated'
+                  : changed ? 'saveMigration.uidChanged' : 'saveMigration.uidUnchanged';
+              return (
+                <div key={player.player_uid} className={'rounded-lg border p-2 ' + (host ? 'border-amber-300 bg-amber-50' : 'border-slate-200')}>
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                    <input type="checkbox" checked={selected} disabled={!changed || Boolean(pending)} aria-label={t('saveMigration.selectOldPlayer', { name: player.nickname })} onChange={(event) => {
+                      const checked = event.target.checked;
+                      clearPreview();
+                      setExcluded((current) => {
+                        const next = new Set(current);
+                        if (checked) next.delete(player.player_uid);
+                        else next.add(player.player_uid);
+                        return next;
+                      });
+                    }} />
+                    {player.nickname} · Lv.{player.level}
+                  </label>
+                  {host && <p className="mt-1 text-xs font-bold text-amber-900">{t('saveMigration.localHostHint')}</p>}
+                  <p className="mt-1 break-all font-mono text-[11px] text-slate-600">{player.player_uid}{targetUID && changed && ' → ' + targetUID}</p>
+                  <span className={'mt-1 block text-xs font-semibold ' + (changed ? 'text-sky-800' : 'text-slate-600')}>{t(badge)}</span>
+                  <input
+                    aria-label={t('saveMigration.newSteamIdAriaLabel', { name: player.nickname })}
+                    className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1 font-mono text-xs"
+                    inputMode="numeric"
+                    value={steamIDs[player.player_uid] ?? player.steam_id ?? ''}
+                    placeholder="SteamID64"
+                    disabled={Boolean(pending)}
+                    onChange={(event) => updateSteamIDs({ [player.player_uid]: event.target.value })}
+                  />
+                  {steamIDs[player.player_uid] === undefined && player.steam_id_source && <p className="mt-1 text-[11px] text-slate-600">{
+                    t(player.steam_id_source === 'direct' ? 'saveMigration.steamIDFromSave' : player.steam_id_source === 'uid_match' ? 'saveMigration.steamIDFromUID' : 'saveMigration.steamIDFromNickname')
+                  }</p>}
+                </div>
+              );
             })}
           </div>
+          {calculation.isError && <button type="button" className="pp-button mt-2" onClick={() => void calculation.refetch()}>{t('saveMigration.retryUIDCalculation')}</button>}
         </div>
       </div>
 
-      <div className="mt-4 border-t border-slate-100 pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-black text-slate-800">3. 模式、冲突与备份预检</h3><p className="mt-1 text-[11px] font-semibold text-slate-500">目标服务器模式能被现有身份精确证明时自动选择，否则必须人工确认。</p></div><button type="button" className="pp-button accent" disabled={drafts.length === 0 || drafts.some((draft) => !/^\d{17}$/.test(draft.steamID)) || Boolean(pending)} onClick={() => void runPreview()}>{pending === 'preview' ? <LoaderCircle size={15} className="animate-spin" /> : <ShieldCheck size={15} />}运行迁移预检</button></div>
-
-        {preview && <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <div className={`rounded-lg border p-3 ${preview.requires_manual_confirmation ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
-            <strong className="flex items-center gap-2 text-xs text-slate-800">{preview.requires_manual_confirmation ? <AlertTriangle size={15} className="text-amber-700" /> : <CheckCircle2 size={15} className="text-emerald-700" />}{preview.requires_manual_confirmation ? '无法自动证明目标 UID 模式' : `已确认 ${preview.target_mode === 'steam' ? 'Steam' : 'NoSteam'} UID 模式`}</strong>
-            <p className="mt-2 text-[11px] font-semibold leading-5 text-slate-600">{preview.requires_manual_confirmation ? '当前服务器索引没有足够的 SteamID/PlayerUID 对照。请根据实际认证运行方式手动选择，并输入固定确认短语。' : `服务器索引 ${preview.mode_matched}/${preview.mode_total} 条身份全部匹配。`}</p>
-            {preview.requires_manual_confirmation && <div className="mt-3 space-y-2">
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="radio" aria-label="手动选择 Steam UID" checked={manualMode === 'steam'} onChange={() => { setManualMode('steam'); setRiskConfirmation(''); }} />Steam UID</label>
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="radio" aria-label="手动选择 NoSteam UID" checked={manualMode === 'nosteam'} onChange={() => { setManualMode('nosteam'); setRiskConfirmation(''); }} />NoSteam UID</label>
-              <label className="block text-[11px] font-bold text-amber-900">高风险确认
-                <input aria-label="高风险确认" value={riskConfirmation} onChange={(event) => setRiskConfirmation(event.target.value)} className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 font-mono text-xs" placeholder={effectiveMode ? expectedRisk : '先选择 UID 模式'} />
-              </label>
-            </div>}
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <strong className="text-xs text-slate-800">映射预览</strong>
-            <div className="mt-2 space-y-2">{preview.mappings.map((mapping) => <div key={mapping.source_uid} className="text-[10px] font-semibold text-slate-600"><span className="block text-xs font-bold text-slate-800">{mapping.nickname} · Lv.{mapping.level}</span><span className="block font-mono">{mapping.source_uid}</span><span className="block font-mono text-sky-700">→ {effectiveMode === 'steam' ? mapping.steam_uid : effectiveMode === 'nosteam' ? mapping.nosteam_uid : '请选择目标模式'}</span></div>)}</div>
-            {preview.conflicts.map((conflict) => <p key={conflict} className="mt-2 text-[11px] font-bold text-rose-700">{conflict}</p>)}
-          </div>
+      <div className="mt-4 border-t border-slate-200 pt-3">
+        <button type="button" className="pp-button" disabled={!canPreview} onClick={() => void runPreview(false)}>
+          {pending === 'preview' ? <LoaderCircle size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
+          {t(directDeploy ? 'saveMigration.previewDirectDeployment' : 'saveMigration.runMigrationPreflight')}
+        </button>
+        {preview && <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <strong className="text-xs text-slate-800">{t(preview.mappings.length ? 'saveMigration.mappingPreview' : 'saveMigration.noUIDChanges')}</strong>
+          {preview.mappings.map((mapping) => <div key={mapping.source_uid} className="mt-2 text-xs text-slate-700">
+            <strong>{mapping.nickname} · Lv.{mapping.level}</strong>
+            <div className="break-all font-mono text-[11px]">{mapping.source_uid} → {mapping.target_uid}</div>
+            {mapping.replaceable && <p className="font-semibold text-amber-900">{t('saveMigration.occupiedTarget', {
+              name: mapping.conflict_player_name || mapping.target_uid || '',
+              level: mapping.conflict_level ?? 0,
+            })}</p>}
+          </div>)}
+          {preview.conflicts.map((conflict, index) => <p key={index} className="mt-2 text-xs font-bold text-rose-700">{conflict}</p>)}
+          {hasOccupants && <label className="mt-2 flex items-center gap-2 text-xs font-bold text-amber-900">
+            <AlertTriangle size={15} />
+            <input type="checkbox" checked={replacementApproved} disabled={Boolean(pending)} onChange={(event) => void runPreview(event.target.checked, preview.target_id)} />
+            {t('saveMigration.replaceExistingTargets')}
+          </label>}
+          {preview.requires_manual_confirmation && <div className="mt-2">
+            <ConfirmationPhraseInput phrase={expectedRisk} value={riskConfirmation} onChange={setRiskConfirmation} label={t('saveMigration.highRiskConfirmation')} />
+          </div>}
         </div>}
       </div>
 
-      {error && <div role="alert" className="pp-notice mt-3">{error}</div>}
-      {jobID && <div role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-bold text-emerald-800">迁移任务已启动：{jobID}。可在任务中心查看停服、备份、转换、验证、切换与重启进度。</div>}
+      {(error || candidates.isError || calculation.isError) && <div role="alert" className="pp-notice mt-3">{error || getErrorMessage(candidates.error || calculation.error)}</div>}
+      {jobID && <div role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-bold text-emerald-800">{t('saveMigration.migrationTaskStarted', { id: jobID })}</div>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button type="button" className="pp-button" onClick={onClose}>稍后处理</button>
-        <button type="button" className="pp-button accent" disabled={!readyToStart} onClick={() => void startMigration()}>{pending === 'start' ? <LoaderCircle size={15} className="animate-spin" /> : <Play size={15} />}开始自动迁移</button>
+        <button type="button" className="pp-button" onClick={onClose}>{t('saveMigration.doThisLater')}</button>
+        <button type="button" className="pp-button accent" disabled={!readyToStart} onClick={() => void startMigration()}>
+          {pending === 'start' ? <LoaderCircle size={15} className="animate-spin" /> : <Play size={15} />}
+          {t(directDeploy ? 'saveMigration.deployWithoutUIDChanges' : 'saveMigration.startAutomaticMigration')}
+        </button>
       </div>
     </section>
   );
 };
 
-export const MigrationWizardButton: React.FC<{ onClick: () => void }> = ({ onClick }) => <button type="button" className="pp-button accent" onClick={onClick}><ArrowRightLeft size={15} />玩家迁移向导</button>;
+export const MigrationWizardButton: React.FC<{ onClick: () => void }> = ({ onClick }) => {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="pp-button accent" onClick={onClick}><ArrowRightLeft size={15} />{t('saveMigration.playerMigrationWizard')}</button>
+  );
+};

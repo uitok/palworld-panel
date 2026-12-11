@@ -6,9 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"palpanel/internal/appconfig"
-	"palpanel/internal/db"
 )
 
 type ServerImportResult struct {
@@ -18,24 +15,6 @@ type ServerImportResult struct {
 	ConfigExists  bool   `json:"config_exists"`
 	AlreadyBound  bool   `json:"already_bound"`
 	OriginalInput string `json:"original_input"`
-}
-
-// RestoreImportedServerDirectory reloads the path selected in the setup
-// wizard before managers begin serving requests. The database stores only a
-// validated absolute path; no game files are copied into PalPanel's data tree.
-func RestoreImportedServerDirectory(ctx context.Context, cfg appconfig.Config, store *db.Store) error {
-	path, ok, err := store.GetKV(ctx, kvServerDir)
-	if err != nil {
-		return err
-	}
-	if !ok || strings.TrimSpace(path) == "" {
-		return nil
-	}
-	path, err = normalizeStoredServerDirectory(path)
-	if err != nil {
-		return fmt.Errorf("restore imported server directory: %w", err)
-	}
-	return cfg.BindImportedServerDirectory(path)
 }
 
 func (m Manager) ImportServerDirectory(ctx context.Context, input string) (ServerImportResult, error) {
@@ -92,10 +71,7 @@ func (m Manager) ImportServerDirectory(ctx context.Context, input string) (Serve
 	if err := m.SetRuntimeMode(ctx, RuntimeWindowsSteamCMD); err != nil {
 		return ServerImportResult{}, err
 	}
-	if err := m.store.SetKV(ctx, kvServerDir, path); err != nil {
-		return ServerImportResult{}, err
-	}
-	if err := m.cfg.BindImportedServerDirectory(path); err != nil {
+	if err := m.cfg.RuntimeConfig().SetImportedServerDirectory(ctx, m.store, path); err != nil {
 		return ServerImportResult{}, err
 	}
 
@@ -193,14 +169,6 @@ func (m Manager) validateImportBoundary(path string) error {
 		}
 	}
 	return nil
-}
-
-func normalizeStoredServerDirectory(path string) (string, error) {
-	path = filepath.Clean(strings.TrimSpace(path))
-	if path == "" || path == "." || !filepath.IsAbs(path) {
-		return "", fmt.Errorf("stored server directory must be an absolute path")
-	}
-	return path, nil
 }
 
 func sameServerDirectory(left, right, goos string) bool {

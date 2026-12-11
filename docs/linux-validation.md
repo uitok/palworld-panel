@@ -14,21 +14,22 @@ Docker, shellcheck, curl, tar, and sha256sum:
 (cd sav-cli && CGO_ENABLED=1 go test -p=1 ./...)
 (cd frontend && npm ci && npm run check)
 
-scripts/package.sh --version v1.1.0 --targets linux-amd64 --skip-tests --clean
+scripts/package.sh --version v1.5.0 --targets linux-amd64 --skip-tests --clean
 scripts/verify-release-contents.sh \
-  dist/packages/palpanel_v1.1.0_linux_amd64.tar.gz \
-  dist/packages/palpanel-sav-cli_v1.1.0_source.tar.gz \
-  dist/packages/palpanel_v1.1.0_source.tar.gz
-scripts/smoke-linux.sh dist/packages/palpanel_v1.1.0_linux_amd64.tar.gz
-sudo scripts/test-install.sh dist/packages/palpanel_v1.1.0_linux_amd64.tar.gz
-sudo scripts/test-bootstrap-install.sh dist/packages/palpanel_v1.1.0_linux_amd64.tar.gz
-sudo scripts/test-upgrade.sh dist/packages/palpanel_v1.1.0_linux_amd64.tar.gz v1.0.2
+  dist/packages/palpanel_v1.5.0_linux_amd64.tar.gz \
+  dist/packages/palpanel-sav-cli_v1.5.0_source.tar.gz \
+  dist/packages/palpanel_v1.5.0_source.tar.gz
+scripts/smoke-linux.sh dist/packages/palpanel_v1.5.0_linux_amd64.tar.gz
+sudo scripts/test-install.sh dist/packages/palpanel_v1.5.0_linux_amd64.tar.gz
+sudo scripts/test-bootstrap-install.sh dist/packages/palpanel_v1.5.0_linux_amd64.tar.gz
+sudo scripts/test-upgrade.sh dist/packages/palpanel_v1.5.0_linux_amd64.tar.gz v1.4.0
+scripts/test-self-update.sh
 ```
 
 These checks verify embedded frontend delivery, authentication, the native save
 indexer, checksums, portable supervision, systemd installation, upgrade data
-preservation, uninstall, and purge behavior. They do not prove a real Palworld
-process or player session.
+preservation, self-update and rollback, uninstall, and purge behavior. A real
+Palworld process and player session require separate live checks.
 
 ## Docker/Wine live checks
 
@@ -43,11 +44,13 @@ process or player session.
    RCON, and PalDefender REST only on loopback.
 6. In Mod Management, submit the Steam account/password and an optional transient
    Steam Guard code, approve Steam Mobile if requested, and download one disposable
-   Workshop item. Confirm `data/secrets/steam-workshop-credentials.json` is mode
-   0600, `data/steamcmd-workshop-config` is mounted at `/root/Steam`, no temporary
-   `steamcmd-docker-login-*.txt` remains, Docker arguments and redacted logs do not
-   contain the password or code, and a later download in a new container reuses
-   the approved cache without asking for the password again.
+   Workshop item. Confirm `data/secrets/steam-workshop-credentials.json` has mode
+   `0600`, stores `version: 2` AES-256-GCM ciphertext (`encryption: "local-keyfile-aes256gcm"`)
+   with no plaintext password, and `data/secrets/steam-workshop-master.key`
+   has mode `0600` as well. Confirm `data/steamcmd-workshop-config` is mounted
+   at `/root/Steam` and the temporary `steamcmd-docker-login-*.txt` is removed.
+   Check Docker arguments and redacted logs for credential leaks. A later
+   download in a new container should reuse the approved cache.
 7. Scan Workshop, Pak, and UE4SS Mod layouts. Exercise only non-destructive
    actions unless the target is disposable.
 8. Install PalDefender, which installs pinned UE4SS first. Start the server and

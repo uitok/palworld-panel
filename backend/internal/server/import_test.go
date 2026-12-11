@@ -27,7 +27,7 @@ func TestImportServerDirectoryBindsSteamLibraryInPlace(t *testing.T) {
 		GamePort:    8211,
 		QueryPort:   27015,
 		RESTPort:    8212,
-	}).WithServerDirectoryState()
+	}).WithRuntimeConfig()
 	if err := cfg.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,9 +83,9 @@ func TestImportServerDirectoryBindsSteamLibraryInPlace(t *testing.T) {
 		RuntimeRoot: runtimeRoot,
 		DataDir:     filepath.Join(runtimeRoot, "data"),
 		ServerDir:   filepath.Join(runtimeRoot, "palworld"),
-	}).WithServerDirectoryState()
-	if err := RestoreImportedServerDirectory(context.Background(), restored, store); err != nil {
-		t.Fatalf("RestoreImportedServerDirectory returned error: %v", err)
+	}).WithRuntimeConfig()
+	if err := restored.RuntimeConfig().RestoreServerDirectory(context.Background(), store); err != nil {
+		t.Fatalf("RestoreServerDirectory returned error: %v", err)
 	}
 	if !sameServerDirectory(restored.ServerDirectory(), expectedServerRoot, "windows") || !restored.ServerDirectoryImported() {
 		t.Fatalf("restored state = %q imported=%v", restored.ServerDirectory(), restored.ServerDirectoryImported())
@@ -99,7 +99,7 @@ func TestImportServerDirectoryRejectsIncompleteInstall(t *testing.T) {
 		DataDir:     filepath.Join(root, "runtime", "data"),
 		ServerDir:   filepath.Join(root, "runtime", "palworld"),
 		DBPath:      filepath.Join(root, "runtime", "data", "palpanel.db"),
-	}).WithServerDirectoryState()
+	}).WithRuntimeConfig()
 	if err := cfg.EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}

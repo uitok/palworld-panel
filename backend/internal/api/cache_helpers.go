@@ -17,14 +17,14 @@ const (
 	cacheKeySavePrefix   = "save:"
 )
 
-func (s Server) cached(c *gin.Context, key string, ttl time.Duration, loader func(context.Context) (any, error)) (any, cacheStatus, error) {
+func (s *Server) cached(c *gin.Context, key string, ttl time.Duration, loader func(context.Context) (any, error)) (any, cacheStatus, error) {
 	refresh := c.Query("refresh") == "1" || strings.EqualFold(c.Query("refresh"), "true")
 	value, status, err := s.cache.GetOrLoad(c.Request.Context(), key, ttl, refresh, loader)
 	c.Header("X-Palpanel-Cache", string(status))
 	return value, status, err
 }
 
-func cachedAs[T any](s Server, c *gin.Context, key string, ttl time.Duration, loader func(context.Context) (T, error)) (T, cacheStatus, error) {
+func cachedAs[T any](s *Server, c *gin.Context, key string, ttl time.Duration, loader func(context.Context) (T, error)) (T, cacheStatus, error) {
 	var zero T
 	value, status, err := s.cached(c, key, ttl, func(ctx context.Context) (any, error) {
 		return loader(ctx)
@@ -47,15 +47,15 @@ func cacheKey(parts ...any) string {
 	return strings.Join(values, ":")
 }
 
-func (s Server) invalidateServerCaches() {
+func (s *Server) invalidateServerCaches() {
 	s.cache.DeletePrefix(cacheKeyServerPrefix)
 }
 
-func (s Server) invalidateSaveCaches() {
+func (s *Server) invalidateSaveCaches() {
 	s.cache.DeletePrefix(cacheKeySavePrefix)
 }
 
-func (s Server) invalidateSaveIndexes() {
+func (s *Server) invalidateSaveIndexes() {
 	if s.saveIndex != nil {
 		s.saveIndex.Invalidate()
 	}
@@ -64,13 +64,13 @@ func (s Server) invalidateSaveIndexes() {
 	}
 }
 
-func (s Server) invalidateServerSaveIndex() {
+func (s *Server) invalidateServerSaveIndex() {
 	if s.serverSaveIndex != nil {
 		s.serverSaveIndex.Invalidate()
 	}
 }
 
-func (s Server) palworldRESTRead() palrest.Client {
+func (s *Server) palworldRESTRead() palrest.Client {
 	client := s.palworldREST()
 	timeout := time.Duration(s.cfg.PalworldRESTReadTimeoutMS) * time.Millisecond
 	if timeout <= 0 {

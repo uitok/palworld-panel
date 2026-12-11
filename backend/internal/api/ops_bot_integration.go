@@ -23,7 +23,7 @@ type astrBotControlRequest struct {
 
 // serverSafeStop is registered by the shared route table at
 // POST /api/server/safe-stop with server:control permission.
-func (s Server) serverSafeStop(c *gin.Context) {
+func (s *Server) serverSafeStop(c *gin.Context) {
 	var req struct {
 		WaitTime int    `json:"waittime"`
 		Message  string `json:"message"`
@@ -43,7 +43,7 @@ func (s Server) serverSafeStop(c *gin.Context) {
 
 // astrBotServerStatus exposes only the bounded operational data needed by QQ
 // commands. The route is protected by astrBotSignatureAuth, not browser auth.
-func (s Server) astrBotServerStatus(c *gin.Context) {
+func (s *Server) astrBotServerStatus(c *gin.Context) {
 	status, err := s.server.Status(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusServiceUnavailable, "server_status_unavailable", err.Error())
@@ -72,7 +72,7 @@ func (s Server) astrBotServerStatus(c *gin.Context) {
 // astrBotServerControl accepts a small action allow-list. Administrator
 // membership is enforced by the AstrBot plugin; HMAC authentication prevents
 // callers outside that trusted plugin from reaching this endpoint.
-func (s Server) astrBotServerControl(c *gin.Context) {
+func (s *Server) astrBotServerControl(c *gin.Context) {
 	var req astrBotControlRequest
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.ActorQQID) == "" {
 		fail(c, http.StatusBadRequest, "astrbot_control_invalid", "actor_qq_id and action are required")
@@ -124,7 +124,7 @@ func normalizeAstrBotInfo(body any) gin.H {
 	}
 }
 
-func (s Server) requestPalworldShutdown(ctx context.Context, wait int, message string) error {
+func (s *Server) requestPalworldShutdown(ctx context.Context, wait int, message string) error {
 	client := s.palworldREST()
 	var failures []error
 	if _, err := client.Do(ctx, http.MethodPost, "save", nil); err != nil {
@@ -136,7 +136,7 @@ func (s Server) requestPalworldShutdown(ctx context.Context, wait int, message s
 	return errors.Join(failures...)
 }
 
-func (s Server) auditAstrBotControl(req astrBotControlRequest, ip, status, message string) {
+func (s *Server) auditAstrBotControl(req astrBotControlRequest, ip, status, message string) {
 	_ = s.store.CreateAuditLog(context.Background(), db.AuditLog{
 		ID:      id.New("audit"),
 		Actor:   "qq:" + strings.TrimSpace(req.ActorQQID),

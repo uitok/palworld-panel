@@ -11,6 +11,25 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rolldownOptions: {
+        output: {
+          // Vite 8's supported manual chunk configuration.
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-leaflet', test: /[\\/]node_modules[\\/]leaflet[\\/]/ },
+              { name: 'vendor-turf', test: /[\\/]node_modules[\\/]@turf[\\/]/ },
+              {
+                name: 'vendor-recharts',
+                test: /[\\/]node_modules[\\/]recharts[\\/]/,
+                // React is shared with the application entry and must stay outside the lazy chart chunk.
+                includeDependenciesRecursively: false,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       port: devPort,
       proxy: {
@@ -24,9 +43,9 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       setupFiles: './src/test/setup.ts',
       css: true,
-	  fileParallelism: false,
-	  maxWorkers: 1,
-	  exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
+      pool: 'threads',
+      maxWorkers: 4,
+      exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     }
   }
 })

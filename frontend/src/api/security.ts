@@ -1,6 +1,10 @@
 import { apiClient, handleRequest } from './client';
 import type { Job, PalDefenderRelease, PalDefenderStatus, TokenResult, UE4SSDependencyStatus, UE4SSDependencyState } from '../types';
 import { createFallbackJob, mapJob } from './tasks';
+import type { components } from './generated/contracts';
+
+export type PalDefenderCapabilities = components['schemas']['PalDefenderCapabilities'];
+export type PalDefenderRESTTokenRevocation = components['schemas']['PalDefenderRESTTokenRevocation'];
 
 export const palDefenderPanelPermissions = [
   'REST.Version.Read',
@@ -26,6 +30,12 @@ export const palDefenderPanelPermissions = [
   'REST.Punishments.Kick',
   'REST.Punishments.Ban',
   'REST.Punishments.Unban',
+  'REST.Punishments.BanIP',
+  'REST.Punishments.UnbanIP',
+  'REST.Guild.Read',
+  'REST.Base.Delete',
+  'REST.Summon.Pal',
+  'REST.Summon.NPC',
   'REST.Reload.Config',
 ] as const;
 
@@ -133,12 +143,32 @@ export const securityApi = {
       { map: mapStatus, quiet: true },
     ),
 
+  capabilities: () =>
+    handleRequest<PalDefenderCapabilities | null>(
+      () => apiClient.get('/security/paldefender/capabilities'),
+      null,
+      { quiet: true, fallbackOnError: false },
+    ),
+
   install: () =>
     handleRequest<unknown, Job>(
       () => apiClient.post('/security/paldefender/install'),
       createFallbackJob('paldefender_install', '已提交 PalDefender 安装任务'),
       { map: mapJob, quiet: true, fallbackOnError: false },
     ),
+
+  installArchive: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return handleRequest<unknown, PalDefenderStatus>(
+      () => apiClient.post('/security/paldefender/install-archive', form, {
+        headers: { 'Content-Type': undefined },
+        timeout: 120_000,
+      }),
+      fallbackStatus,
+      { map: mapStatus, quiet: true, fallbackOnError: false },
+    );
+  },
 
   update: () =>
     handleRequest<unknown, Job>(
@@ -180,6 +210,13 @@ export const securityApi = {
       () => apiClient.post('/security/paldefender/rest-token', { name, permissions }),
       { name, token: '', permissions, path: '' },
       { map: mapToken, quiet: true, fallbackOnError: false },
+    ),
+
+  revokeToken: (name: string) =>
+    handleRequest<PalDefenderRESTTokenRevocation>(
+      () => apiClient.delete('/security/paldefender/rest-token', { data: { name } }),
+      { name, revoked: false, reload_required: true },
+      { quiet: true, fallbackOnError: false },
     ),
 
   reloadConfig: () =>

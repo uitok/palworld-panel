@@ -17,10 +17,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"palpanel/internal/appconfig"
+	"palpanel/internal/atomicfile"
 	"palpanel/internal/db"
 )
 
@@ -95,7 +95,6 @@ type Service struct {
 	client          *http.Client
 	customHeaders   http.Header
 	defaultProxyURL string
-	mu              sync.Mutex
 }
 
 // HTTPOptions configures provider transport behavior without exposing these
@@ -125,6 +124,8 @@ type persistedHTTPConfig struct {
 	CustomHeaders  http.Header `json:"custom_headers,omitempty"`
 }
 
+var translationSetting appconfig.RuntimeSetting[runtimeConfig]
+
 func New(cfg appconfig.Config, store *db.Store) *Service {
 	return newService(cfg, store, providerTimeout(cfg, 0), nil, "", nil)
 }
@@ -151,7 +152,7 @@ func newService(cfg appconfig.Config, store *db.Store, timeout time.Duration, he
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = proxy
 	return &Service{
-		cfg:             cfg,
+		cfg:             cfg.WithRuntimeConfig(),
 		store:           store,
 		customHeaders:   cloneHeaders(headers),
 		defaultProxyURL: proxyURL,
@@ -299,43 +300,86 @@ func (s *Service) Config(ctx context.Context) (PublicConfig, error) {
 }
 
 func (s *Service) UpdateConfig(ctx context.Context, update ConfigUpdate) (PublicConfig, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	cfg, err := s.readRuntimeConfig(ctx)
+	cfg, err := translationSetting.Update(s.cfg.RuntimeConfig(), func() (runtimeConfig, error) {
+		return s.loadRuntimeConfig(ctx)
+	}, func(current runtimeConfig) (runtimeConfig, error) {
+		next, err := applyConfigUpdate(current, update)
+		if err != nil {
+			return runtimeConfig{}, err
+		}
+		return next, s.persistRuntimeConfig(ctx, next, update)
+	})
 	if err != nil {
 		return PublicConfig{}, err
-	}
-	cfg, err = applyConfigUpdate(cfg, update)
-	if err != nil {
-		return PublicConfig{}, err
-	}
-	if err := s.store.SetKV(ctx, kvBaseURL, cfg.BaseURL); err != nil {
-		return PublicConfig{}, err
-	}
-	if err := s.store.SetKV(ctx, kvModel, cfg.Model); err != nil {
-		return PublicConfig{}, err
-	}
-	if update.ClearAPIKey || (update.APIKey != nil && strings.TrimSpace(*update.APIKey) != "") {
-		if err := s.validateSecretPath(s.cfg.AITranslationKeyPath()); err != nil {
-			return PublicConfig{}, err
-		}
-	}
-	if update.ClearAPIKey {
-		if err := os.Remove(s.cfg.AITranslationKeyPath()); err != nil && !os.IsNotExist(err) {
-			return PublicConfig{}, err
-		}
-	} else if update.APIKey != nil && strings.TrimSpace(*update.APIKey) != "" {
-		if err := writeSecretAtomic(s.cfg.AITranslationKeyPath(), cfg.APIKey); err != nil {
-			return PublicConfig{}, err
-		}
-	}
-	if transportUpdateRequested(update) {
-		if err := s.writeHTTPConfig(cfg.Transport); err != nil {
-			return PublicConfig{}, err
-		}
 	}
 	return publicConfig(cfg), nil
+}
+
+func (s *Service) persistRuntimeConfig(ctx context.Context, cfg runtimeConfig, update ConfigUpdate) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var changes []secretFileChange
+	if update.ClearAPIKey || (update.APIKey != nil && strings.TrimSpace(*update.APIKey) != "") {
+		change := secretFileChange{path: s.cfg.AITranslationKeyPath()}
+		if !update.ClearAPIKey {
+			change.next = []byte(cfg.APIKey + "\n")
+		}
+		changes = append(changes, change)
+	}
+	if transportUpdateRequested(update) {
+		encoded, err := encodeHTTPConfig(cfg.Transport)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, secretFileChange{path: s.httpConfigPath(), next: encoded})
+	}
+	for i := range changes {
+		if err := s.validateSecretPath(changes[i].path); err != nil {
+			return err
+		}
+		previous, err := os.ReadFile(changes[i].path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		changes[i].previous = previous
+	}
+	for i, change := range changes {
+		if err := writeSecretFile(change.path, change.next); err != nil {
+			return restoreSecretFiles(changes[:i], err)
+		}
+	}
+	if err := s.store.SetKVs(ctx, map[string]string{kvBaseURL: cfg.BaseURL, kvModel: cfg.Model}); err != nil {
+		return restoreSecretFiles(changes, err)
+	}
+	return nil
+}
+
+type secretFileChange struct {
+	path           string
+	previous, next []byte // A nil value represents a missing file.
+}
+
+func restoreSecretFiles(changes []secretFileChange, cause error) error {
+	for i := len(changes) - 1; i >= 0; i-- {
+		if err := writeSecretFile(changes[i].path, changes[i].previous); err != nil {
+			cause = errors.Join(cause, fmt.Errorf("restore AI provider secret file: %w", err))
+		}
+	}
+	return cause
+}
+
+func writeSecretFile(path string, data []byte) error {
+	if data == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(path, data, 0o600)
 }
 
 func (s *Service) Test(ctx context.Context, update ConfigUpdate) (TestResult, error) {
@@ -438,6 +482,10 @@ func (s *Service) Cached(ctx context.Context, workshopID, source string) (*Trans
 }
 
 func (s *Service) readRuntimeConfig(ctx context.Context) (runtimeConfig, error) {
+	return translationSetting.Load(s.cfg.RuntimeConfig(), func() (runtimeConfig, error) { return s.loadRuntimeConfig(ctx) })
+}
+
+func (s *Service) loadRuntimeConfig(ctx context.Context) (runtimeConfig, error) {
 	baseURL, _, err := s.store.GetKV(ctx, kvBaseURL)
 	if err != nil {
 		return runtimeConfig{}, err
@@ -597,7 +645,7 @@ func (s *Service) httpConfigPath() string {
 }
 
 func (s *Service) validateSecretPath(path string) error {
-	if err := s.cfg.ValidateManagedPath(path, false); err != nil {
+	if err := s.cfg.ValidateRuntimePath(path); err != nil {
 		return validationError("AI provider secret storage path is outside the managed runtime")
 	}
 	return nil
@@ -644,10 +692,7 @@ func (s *Service) readHTTPConfig() (providerTransportConfig, error) {
 	return config, nil
 }
 
-func (s *Service) writeHTTPConfig(config providerTransportConfig) error {
-	if err := validateProviderTransport(config); err != nil {
-		return err
-	}
+func encodeHTTPConfig(config providerTransportConfig) ([]byte, error) {
 	persisted := persistedHTTPConfig{
 		TimeoutSeconds: durationSeconds(config.Timeout),
 		ProxyURL:       strings.TrimSpace(config.ProxyURL),
@@ -655,13 +700,9 @@ func (s *Service) writeHTTPConfig(config providerTransportConfig) error {
 	}
 	encoded, err := json.Marshal(persisted)
 	if err != nil {
-		return fmt.Errorf("encode AI provider transport configuration")
+		return nil, fmt.Errorf("encode AI provider transport configuration")
 	}
-	encoded = append(encoded, '\n')
-	if err := s.validateSecretPath(s.httpConfigPath()); err != nil {
-		return err
-	}
-	return writePrivateFileAtomic(s.httpConfigPath(), encoded)
+	return append(encoded, '\n'), nil
 }
 
 func validateRuntimeConfig(cfg runtimeConfig, requireComplete bool) error {
@@ -865,46 +906,4 @@ func validationError(message string) *ServiceError {
 
 func upstreamError(code, message string) *ServiceError {
 	return &ServiceError{Status: http.StatusBadGateway, Code: code, Message: message}
-}
-
-func writeSecretAtomic(path, value string) error {
-	return writePrivateFileAtomic(path, []byte(strings.TrimSpace(value)+"\n"))
-}
-
-func writePrivateFileAtomic(path string, value []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".ai-translation-*")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	complete := false
-	defer func() {
-		_ = temp.Close()
-		if !complete {
-			_ = os.Remove(tempPath)
-		}
-	}()
-	if err := temp.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := temp.Write(value); err != nil {
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := replaceFileAtomic(tempPath, path); err != nil {
-		return err
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return err
-	}
-	complete = true
-	return nil
 }

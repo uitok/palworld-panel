@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, CloudUpload, Download, FolderDown, Link2, RefreshCw, RotateCcw, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../api/client';
@@ -7,13 +7,17 @@ import { tasksApi } from '../api/tasks';
 import type { BackupInfo, BackupVerifyResult, Job, WebDAVConfig } from '../types';
 import { DataTable } from '../components/ui/DataTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
-import { formatBytes } from '../utils/monitor';
+import { useDialogs } from '../components/ui/useDialogs';
+import { formatBytes } from '../utils/format';
+import { useI18n } from '../i18n';
 
 export const Backups: React.FC = () => {
+  const { t } = useI18n();
+  const { confirm } = useDialogs();
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeJob, setActiveJob] = useState<Job | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | { webDAVError: unknown } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [verifyResults, setVerifyResults] = useState<Record<string, BackupVerifyResult>>({});
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -28,7 +32,7 @@ export const Backups: React.FC = () => {
   const [webDAVPassword, setWebDAVPassword] = useState('');
   const [clearWebDAVPassword, setClearWebDAVPassword] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const list = await backupsApi.list();
@@ -37,7 +41,7 @@ export const Backups: React.FC = () => {
         const config = await backupsApi.getWebDAVConfig();
         setWebDAVConfig(config);
       } catch (configError) {
-        setMessage(`WebDAV 配置读取失败：${getErrorMessage(configError)}`);
+        setMessage({ webDAVError: configError });
       }
       setError(null);
     } catch (loadError) {
@@ -46,11 +50,11 @@ export const Backups: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   const totalSize = useMemo(() => backups.reduce((sum, item) => sum + item.size_bytes, 0), [backups]);
 
@@ -60,7 +64,7 @@ export const Backups: React.FC = () => {
       const job = await backupsApi.create();
       setActiveJob(job);
       const done = await tasksApi.waitForJob(job.id, setActiveJob);
-      setMessage(done.status === 'success' ? '备份任务已完成' : done.error || '备份任务失败');
+      setMessage(done.status === 'success' ? t('ops.backups.backupSuccess') : done.error || t('ops.backups.backupFailed'));
       await load();
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
@@ -70,14 +74,17 @@ export const Backups: React.FC = () => {
   };
 
   const restoreBackup = async (backup: BackupInfo) => {
-    if (!window.confirm(`恢复备份 "${backup.name}"？当前服务器会先停止，并自动创建 pre-restore 备份。`)) return;
-    if (!window.confirm('这是高风险操作。请再次确认已经通知在线玩家，并理解恢复会覆盖当前存档。')) return;
+    if (!await confirm({
+      title: t('ops.backups.restoreTitle'),
+      message: t('ops.backups.restoreConfirm', { name: backup.name }),
+      confirmationPhrase: 'RESTORE BACKUP',
+    })) return;
     setPendingAction(`restore:${backup.name}`);
     try {
       const job = await backupsApi.restore(backup.name);
       setActiveJob(job);
       const done = await tasksApi.waitForJob(job.id, setActiveJob);
-      setMessage(done.status === 'success' ? '备份恢复任务已完成，请核验文件后再启动服务器' : done.error || '备份恢复失败');
+      setMessage(done.status === 'success' ? t('ops.backups.restoreSuccess') : done.error || t('ops.backups.restoreFailed'));
       await load();
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
@@ -91,7 +98,7 @@ export const Backups: React.FC = () => {
     try {
       const result = await backupsApi.verify(backup.name);
       setVerifyResults((prev) => ({ ...prev, [backup.name]: result }));
-      setMessage(result.valid ? `校验通过：${backup.name}` : `校验失败：${result.errors.join(' / ') || backup.name}`);
+      setMessage(result.valid ? t('ops.backups.verifyPassed', { name: backup.name }) : t('ops.backups.verifyFailed', { errors: result.errors.join(' / ') || backup.name }));
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
     } finally {
@@ -100,8 +107,11 @@ export const Backups: React.FC = () => {
   };
 
   const deleteBackup = async (backup: BackupInfo) => {
-    if (!window.confirm(`删除备份 "${backup.name}"？`)) return;
-    if (!window.confirm('删除后无法从面板恢复，请再次确认。')) return;
+    if (!await confirm({
+      title: t('ops.backups.deleteTitle'),
+      message: t('ops.backups.deleteConfirm', { name: backup.name }),
+      confirmationPhrase: 'DELETE BACKUP',
+    })) return;
     setPendingAction(`delete:${backup.name}`);
     try {
       await backupsApi.delete(backup.name);
@@ -110,7 +120,7 @@ export const Backups: React.FC = () => {
         delete next[backup.name];
         return next;
       });
-      setMessage(`已删除备份：${backup.name}`);
+      setMessage(t('ops.backups.deleteSuccess', { name: backup.name }));
       await load();
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
@@ -136,7 +146,7 @@ export const Backups: React.FC = () => {
       setWebDAVConfig(saved);
       setWebDAVPassword('');
       setClearWebDAVPassword(false);
-      setMessage('WebDAV 备份策略已保存');
+      setMessage(t('ops.backups.webdavSaved'));
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
     } finally {
@@ -148,7 +158,7 @@ export const Backups: React.FC = () => {
     setPendingAction('webdav-test');
     try {
       await backupsApi.testWebDAVConfig(webDAVUpdate());
-      setMessage('WebDAV 连接测试成功');
+      setMessage(t('ops.backups.webdavTestSuccess'));
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
     } finally {
@@ -162,7 +172,7 @@ export const Backups: React.FC = () => {
       const job = await backupsApi.uploadWebDAV(backup.name);
       setActiveJob(job);
       const done = await tasksApi.waitForJob(job.id, setActiveJob);
-      setMessage(done.status === 'success' ? `已上传到 WebDAV：${backup.name}` : done.error || 'WebDAV 上传失败');
+      setMessage(done.status === 'success' ? t('ops.backups.webdavUploaded', { name: backup.name }) : done.error || t('ops.backups.webdavUploadFailed'));
     } catch (actionError) {
       setMessage(getErrorMessage(actionError));
     } finally {
@@ -171,25 +181,29 @@ export const Backups: React.FC = () => {
   };
 
   const headers = [
-    { key: 'name', label: '备份名称' },
-    { key: 'size', label: '大小' },
-    { key: 'created', label: '创建时间' },
-    { key: 'reason', label: '原因' },
-    { key: 'status', label: '校验' },
-    { key: 'path', label: '路径' },
-    { key: 'actions', label: '操作', align: 'center' as const },
+    { key: 'name', label: t('ops.backups.name') },
+    { key: 'size', label: t('ops.backups.size') },
+    { key: 'created', label: t('ops.backups.created') },
+    { key: 'reason', label: t('ops.backups.reason') },
+    { key: 'status', label: t('ops.backups.verify') },
+    { key: 'path', label: t('ops.backups.path') },
+    { key: 'actions', label: t('ops.backups.actions'), align: 'center' as const },
   ];
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {error && <div className="rounded-2xl border border-rose-100 bg-rose-50 px-5 py-3 text-xs font-semibold text-rose-700">{error}</div>}
-      {message && <div className="rounded-2xl border border-sky-100 bg-sky-50 px-5 py-3 text-xs font-semibold text-sky-700">{message}</div>}
+      {message && (
+        <div className="rounded-2xl border border-sky-100 bg-sky-50 px-5 py-3 text-xs font-semibold text-sky-700">
+          {typeof message === 'string' ? message : t('ops.backups.webdavLoadError', { error: getErrorMessage(message.webDAVError) })}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard label="备份数量" value={`${backups.length} 个`} />
-        <SummaryCard label="总容量" value={formatBytes(totalSize)} />
-        <SummaryCard label="存储位置" value="data/backups" />
-        <SummaryCard label="WebDAV" value={webDAVConfig.enabled ? '已启用' : '未启用'} />
+        <SummaryCard label={t('ops.backups.count')} value={t('ops.backups.countValue', { count: backups.length })} />
+        <SummaryCard label={t('ops.backups.totalSize')} value={formatBytes(totalSize)} />
+        <SummaryCard label={t('ops.backups.location')} value="data/backups" />
+        <SummaryCard label="WebDAV" value={webDAVConfig.enabled ? t('common.enabled') : t('ops.backups.disabled')} />
       </div>
 
       <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-[0_2px_12px_-3px_rgba(15,23,42,0.02)]">
@@ -197,21 +211,21 @@ export const Backups: React.FC = () => {
           <div>
             <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-800">
               <CloudUpload size={18} className="text-sky-600" />
-              WebDAV 自动归档
+              {t('ops.backups.webdavArchive')}
             </h3>
             <p className="mt-1 max-w-2xl text-xs font-medium leading-5 text-slate-500">
-              备份完成后可自动上传到 NAS 或云盘。公网地址必须使用 HTTPS，密码只保存在面板数据目录且不会由 API 回传。
+              {t('ops.backups.webdavHelp')}
             </p>
           </div>
           <Link to="/tasks?tab=schedules" className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100">
             <Link2 size={14} />
-            设置定时备份与重启
+            {t('ops.backups.scheduling')}
           </Link>
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500 xl:col-span-2">
-            WebDAV 地址
+            {t('ops.backups.webdavAddress')}
             <input
               type="url"
               value={webDAVConfig.base_url}
@@ -221,7 +235,7 @@ export const Backups: React.FC = () => {
             />
           </label>
           <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-            用户名
+            {t('ops.backups.username')}
             <input
               value={webDAVConfig.username}
               onChange={(event) => setWebDAVConfig((current) => ({ ...current, username: event.target.value }))}
@@ -229,7 +243,7 @@ export const Backups: React.FC = () => {
             />
           </label>
           <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500">
-            远程目录
+            {t('ops.backups.remoteDirectory')}
             <input
               value={webDAVConfig.remote_path}
               onChange={(event) => setWebDAVConfig((current) => ({ ...current, remote_path: event.target.value }))}
@@ -238,27 +252,27 @@ export const Backups: React.FC = () => {
             />
           </label>
           <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-500 xl:col-span-2">
-            密码或应用专用密码
+            {t('ops.backups.password')}
             <input
               type="password"
               value={webDAVPassword}
               onChange={(event) => setWebDAVPassword(event.target.value)}
-              placeholder={webDAVConfig.password_configured ? '已保存；留空表示保持不变' : '输入 WebDAV 密码'}
+              placeholder={webDAVConfig.password_configured ? t('ops.backups.passwordSaved') : t('ops.backups.passwordInput')}
               className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-sky-500"
             />
           </label>
           <div className="grid gap-2 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 md:col-span-2 xl:col-span-2">
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
               <input type="checkbox" checked={webDAVConfig.enabled} onChange={(event) => setWebDAVConfig((current) => ({ ...current, enabled: event.target.checked }))} />
-              启用 WebDAV 上传
+              {t('ops.backups.enableUploads')}
             </label>
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
               <input type="checkbox" checked={webDAVConfig.upload_after_backup} onChange={(event) => setWebDAVConfig((current) => ({ ...current, upload_after_backup: event.target.checked }))} />
-              每次备份成功后自动上传
+              {t('ops.backups.autoUpload')}
             </label>
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
               <input type="checkbox" checked={clearWebDAVPassword} onChange={(event) => setClearWebDAVPassword(event.target.checked)} />
-              删除已保存的密码
+              {t('ops.backups.removePassword')}
             </label>
           </div>
         </div>
@@ -266,11 +280,11 @@ export const Backups: React.FC = () => {
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={testWebDAVConfig} disabled={Boolean(pendingAction)} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-bold text-sky-700 hover:bg-sky-100 disabled:opacity-50">
             <Link2 size={14} />
-            {pendingAction === 'webdav-test' ? '测试中' : '连接测试'}
+            {pendingAction === 'webdav-test' ? t('ops.backups.testing') : t('ops.backups.testConnection')}
           </button>
           <button type="button" onClick={saveWebDAVConfig} disabled={Boolean(pendingAction)} className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50">
             <Save size={14} />
-            {pendingAction === 'webdav-save' ? '保存中' : '保存策略'}
+            {pendingAction === 'webdav-save' ? t('ops.backups.saving') : t('ops.backups.savePolicy')}
           </button>
         </div>
       </section>
@@ -280,10 +294,10 @@ export const Backups: React.FC = () => {
           <div>
             <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-800">
               <Archive size={18} className="text-sky-500" />
-              备份管理
+              {t('ops.backups.manage')}
             </h3>
             <p className="mt-1 text-xs font-medium text-slate-400">
-              新备份会写入 manifest 和 sha256；旧备份仍可做 zip 结构与路径安全校验。
+              {t('ops.backups.verifyHelp')}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -293,7 +307,7 @@ export const Backups: React.FC = () => {
               className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
             >
               <RefreshCw size={14} />
-              刷新
+              {t('common.refresh')}
             </button>
             <button
               type="button"
@@ -302,7 +316,7 @@ export const Backups: React.FC = () => {
               className="flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600 disabled:opacity-50"
             >
               <FolderDown size={14} />
-              {pendingAction === 'create' ? '提交中' : '立即备份'}
+              {pendingAction === 'create' ? t('ops.backups.submitting') : t('ops.backups.create')}
             </button>
           </div>
         </div>
@@ -322,13 +336,13 @@ export const Backups: React.FC = () => {
 
       <section className="rounded-3xl border border-slate-100 bg-white p-4 shadow-[0_2px_12px_-3px_rgba(15,23,42,0.02)] sm:p-6">
         {loading ? (
-          <div className="py-12 text-center text-xs font-semibold text-slate-400">正在读取备份列表...</div>
+          <div className="py-12 text-center text-xs font-semibold text-slate-400">{t('ops.backups.loading')}</div>
         ) : (
           <DataTable
-            title="备份文件"
+            title={t('ops.backups.files')}
             headers={headers}
             data={backups}
-            emptyText={error ? '后端不可用或接口未实现' : '暂无备份'}
+            emptyText={error ? t('ops.backups.backendUnavailable') : t('ops.backups.empty')}
             renderCard={(backup) => (
               <BackupCard
                 key={backup.name}
@@ -350,7 +364,7 @@ export const Backups: React.FC = () => {
                 <td className="px-6 py-4 text-xs font-medium text-slate-400">{backup.created_at}</td>
                 <td className="px-6 py-4 text-xs font-semibold text-slate-500">{backup.reason || 'manual'}</td>
                 <td className="px-6 py-4">
-                  <VerifyBadge result={verifyResults[backup.name]} fallback={backup.status || '未校验'} />
+                  <VerifyBadge result={verifyResults[backup.name]} fallback={backup.status || t('ops.backups.notVerified')} />
                 </td>
                 <td className="max-w-[320px] truncate px-6 py-4 font-mono text-[10px] text-slate-400">{backup.path}</td>
                 <td className="px-6 py-4 text-center">
@@ -375,11 +389,12 @@ export const Backups: React.FC = () => {
 };
 
 const VerifyBadge: React.FC<{ result?: BackupVerifyResult; fallback: string }> = ({ result, fallback }) => {
+  const { t } = useI18n();
   if (!result) return <StatusBadge status="waiting" customText={fallback} />;
   if (result.valid) {
-    return <StatusBadge status="success" customText={result.format === 'manifest_v1' ? '有效' : '旧格式有效'} />;
+    return <StatusBadge status="success" customText={result.format === 'manifest_v1' ? t('ops.backups.verified') : t('ops.backups.legacyVerified')} />;
   }
-  return <StatusBadge status="failed" customText="损坏" />;
+  return <StatusBadge status="failed" customText={t('ops.backups.corrupt')} />;
 };
 
 const BackupActions: React.FC<{
@@ -392,23 +407,24 @@ const BackupActions: React.FC<{
   onDelete: () => void;
   webDAVEnabled: boolean;
 }> = ({ name, pendingAction, onVerify, downloadUrl, onUpload, onRestore, onDelete, webDAVEnabled }) => {
+  const { t } = useI18n();
   const busy = Boolean(pendingAction);
   const current = (prefix: string) => pendingAction === `${prefix}:${name}`;
   return (
     <div className="flex flex-wrap justify-center gap-2">
-      <button type="button" title="校验" onClick={onVerify} disabled={busy} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 disabled:opacity-40">
+      <button type="button" title={t('ops.backups.verify')} onClick={onVerify} disabled={busy} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 disabled:opacity-40">
         <ShieldCheck size={14} />
       </button>
-      <a href={downloadUrl} download={name} title="下载" aria-disabled={busy} onClick={(event) => { if (busy) event.preventDefault(); }} className={`rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 ${busy ? 'pointer-events-none opacity-40' : ''}`}>
+      <a href={downloadUrl} download={name} title={t('ops.backups.download')} aria-disabled={busy} onClick={(event) => { if (busy) event.preventDefault(); }} className={`rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 ${busy ? 'pointer-events-none opacity-40' : ''}`}>
         <Download size={14} />
       </a>
-      <button type="button" title="上传到 WebDAV" onClick={onUpload} disabled={busy || !webDAVEnabled} className="rounded-lg border border-sky-200 p-2 text-sky-600 hover:bg-sky-50 disabled:opacity-40">
+      <button type="button" title={t('ops.backups.webdavUpload')} onClick={onUpload} disabled={busy || !webDAVEnabled} className="rounded-lg border border-sky-200 p-2 text-sky-600 hover:bg-sky-50 disabled:opacity-40">
         {current('webdav') ? <RefreshCw size={14} className="animate-spin" /> : <CloudUpload size={14} />}
       </button>
-      <button type="button" title="恢复" onClick={onRestore} disabled={busy} className="rounded-lg border border-amber-200 p-2 text-amber-600 hover:bg-amber-50 disabled:opacity-40">
+      <button type="button" title={t('ops.backups.restore')} onClick={onRestore} disabled={busy} className="rounded-lg border border-amber-200 p-2 text-amber-600 hover:bg-amber-50 disabled:opacity-40">
         <RotateCcw size={14} />
       </button>
-      <button type="button" title="删除" onClick={onDelete} disabled={busy} className="rounded-lg border border-rose-200 p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-40">
+      <button type="button" title={t('ops.backups.delete')} onClick={onDelete} disabled={busy} className="rounded-lg border border-rose-200 p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-40">
         {current('delete') ? <RefreshCw size={14} className="animate-spin" /> : <Trash2 size={14} />}
       </button>
     </div>
@@ -425,35 +441,38 @@ const BackupCard: React.FC<{
   onRestore: () => void;
   onDelete: () => void;
   webDAVEnabled: boolean;
-}> = ({ backup, verifyResult, pendingAction, onVerify, downloadUrl, onUpload, onRestore, onDelete, webDAVEnabled }) => (
-  <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-    <div className="flex items-start justify-between gap-3">
-      <p className="min-w-0 break-all text-sm font-bold text-slate-800">{backup.name}</p>
-      <VerifyBadge result={verifyResult} fallback={backup.status || '未校验'} />
+}> = ({ backup, verifyResult, pendingAction, onVerify, downloadUrl, onUpload, onRestore, onDelete, webDAVEnabled }) => {
+  const { t } = useI18n();
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 break-all text-sm font-bold text-slate-800">{backup.name}</p>
+        <VerifyBadge result={verifyResult} fallback={backup.status || t('ops.backups.notVerified')} />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-semibold text-slate-500">
+        <span>{t('ops.backups.sizeValue', { size: formatBytes(backup.size_bytes) })}</span>
+        <span>{t('ops.backups.reasonValue', { reason: backup.reason || 'manual' })}</span>
+        <span className="col-span-2">{t('ops.backups.timeValue', { time: backup.created_at })}</span>
+      </div>
+      {verifyResult && verifyResult.errors.length > 0 && (
+        <p className="mt-3 rounded-xl bg-rose-50 p-2 text-[10px] font-semibold text-rose-700">{verifyResult.errors.join(' / ')}</p>
+      )}
+      <p className="mt-3 break-all rounded-xl bg-slate-50 p-2 font-mono text-[10px] text-slate-400">{backup.path}</p>
+      <div className="mt-3">
+        <BackupActions
+          name={backup.name}
+          pendingAction={pendingAction}
+          onVerify={onVerify}
+          downloadUrl={downloadUrl}
+          onUpload={onUpload}
+          onRestore={onRestore}
+          onDelete={onDelete}
+          webDAVEnabled={webDAVEnabled}
+        />
+      </div>
     </div>
-    <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-semibold text-slate-500">
-      <span>大小: {formatBytes(backup.size_bytes)}</span>
-      <span>原因: {backup.reason || 'manual'}</span>
-      <span className="col-span-2">时间: {backup.created_at}</span>
-    </div>
-    {verifyResult && verifyResult.errors.length > 0 && (
-      <p className="mt-3 rounded-xl bg-rose-50 p-2 text-[10px] font-semibold text-rose-700">{verifyResult.errors.join(' / ')}</p>
-    )}
-    <p className="mt-3 break-all rounded-xl bg-slate-50 p-2 font-mono text-[10px] text-slate-400">{backup.path}</p>
-    <div className="mt-3">
-      <BackupActions
-        name={backup.name}
-        pendingAction={pendingAction}
-        onVerify={onVerify}
-        downloadUrl={downloadUrl}
-        onUpload={onUpload}
-        onRestore={onRestore}
-        onDelete={onDelete}
-        webDAVEnabled={webDAVEnabled}
-      />
-    </div>
-  </div>
-);
+  );
+};
 
 const SummaryCard: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-[0_2px_12px_-3px_rgba(15,23,42,0.02)]">

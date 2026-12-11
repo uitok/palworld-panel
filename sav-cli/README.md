@@ -26,6 +26,7 @@ Known status:
 - `PlM1` is decoded with the open-source `gooz` Oodle/Kraken decompressor when cgo is enabled.
 - Static `CGO_ENABLED=0` builds report `parser_incompatible` for `PlM1` instead of failing to compile.
 - Normalization covers players, guilds, bases, worker Pals, item containers and slots, and map objects. Per-player saves under `Players/` associate `InventoryInfo` containers with their player; a missing or damaged individual player save is reported as a warning without failing the world index. Unknown properties are skipped with warnings where an optional relationship cannot be resolved.
+- The indexer decodes only the world sections that contribute to the index. It skips unused sections such as foliage before building the property tree. Unsupported values in retained sections are reported with their property path and offset when the legacy tag provides a valid payload boundary.
 - The parser is read-only and never writes back to `.sav`.
 
 ## Palworld 1.0 verification
@@ -37,5 +38,7 @@ Known status:
 - Set `PAL_LIVE_FIXTURE=/path/to/Level.sav` to run the gated local regression test.
 - An older non-1.0 save from [cheahjs/palworld-save-tools](https://github.com/cheahjs/palworld-save-tools) was used only for local exploratory validation. Its license is MIT and its SHA-256 is `7dec28a2bdf7abcf04ca7f5bcd1c925e9992a4bb3002ef16b688e26828438faf`; the full save is not committed.
 - No clearly licensed, non-empty public 1.0 save has been found, so there is still no redistributable public fixture. Non-empty compatibility is based on the gated local sample above.
+
+The [synthetic goldens](testdata/golden/README.md) cover empty, multi-guild and multi-base worlds, and an isolated corrupt player save. The `internal/sav` and `internal/gvas` fuzz seeds run in the normal Go suite. Use `go test -run '^$' -fuzz '^FuzzRead$' -fuzztime 10s ./internal/gvas` from `sav-cli` to run a mutation smoke test for the GVAS reader.
 
 When a core structure cannot be decoded, the indexer returns `parser_incompatible`. PalPanel retains the last successful index cache so offline views remain available while parser support is updated.

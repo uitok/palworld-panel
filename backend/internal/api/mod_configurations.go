@@ -17,8 +17,9 @@ type configRestoreRequest struct {
 // registerModConfigurationRoutes keeps this feature's route and permission
 // matrix together. routes.go only needs to call it before the generic Mod
 // enable/disable routes.
-func (s Server) registerModConfigurationRoutes(api *gin.RouterGroup) {
+func (s *Server) registerModConfigurationRoutes(api *gin.RouterGroup) {
 	api.GET("/mods/configurations", s.listModConfigurations)
+	api.POST("/mods/configurations/preview", s.previewModConfiguration)
 	api.GET("/mods/configurations/:adapter", s.getModConfiguration)
 	api.PUT("/mods/configurations/:adapter", Require(PermModsWrite), s.updateModConfiguration)
 	api.POST("/mods/configurations/:adapter/actions", Require(PermModsWrite), s.runModConfigurationAction)
@@ -31,7 +32,7 @@ func (s Server) registerModConfigurationRoutes(api *gin.RouterGroup) {
 	api.POST("/mods/:id/files/:file/backups/:backup/restore", Require(PermModsWrite), s.restoreModConfigFileBackup)
 }
 
-func (s Server) runModConfigurationAction(c *gin.Context) {
+func (s *Server) runModConfigurationAction(c *gin.Context) {
 	var request mods.ConfigurationActionRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_configuration_request", err.Error())
@@ -45,7 +46,30 @@ func (s Server) runModConfigurationAction(c *gin.Context) {
 	ok(c, result)
 }
 
-func (s Server) listModConfigurations(c *gin.Context) {
+func (s *Server) previewModConfiguration(c *gin.Context) {
+	// Allow for escaping inside the JSON envelope while bounding reads.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 6*mods.MaxConfigFileBytes+1024)
+	var request struct {
+		Format  string  `json:"format"`
+		Content *string `json:"content"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_configuration_request", err.Error())
+		return
+	}
+	if request.Content == nil {
+		fail(c, http.StatusBadRequest, "invalid_configuration_request", "content is required")
+		return
+	}
+	fields, err := mods.PreviewConfigurationFields(request.Format, *request.Content)
+	if err != nil {
+		failModConfiguration(c, err)
+		return
+	}
+	ok(c, fields)
+}
+
+func (s *Server) listModConfigurations(c *gin.Context) {
 	items, err := s.mods.ListConfigurations(c.Request.Context())
 	if err != nil {
 		failModConfiguration(c, err)
@@ -54,7 +78,7 @@ func (s Server) listModConfigurations(c *gin.Context) {
 	ok(c, items)
 }
 
-func (s Server) getModConfiguration(c *gin.Context) {
+func (s *Server) getModConfiguration(c *gin.Context) {
 	document, err := s.mods.GetConfiguration(c.Request.Context(), c.Param("adapter"), c.Query("file"))
 	if err != nil {
 		failModConfiguration(c, err)
@@ -63,7 +87,7 @@ func (s Server) getModConfiguration(c *gin.Context) {
 	ok(c, document)
 }
 
-func (s Server) updateModConfiguration(c *gin.Context) {
+func (s *Server) updateModConfiguration(c *gin.Context) {
 	var request mods.ConfigWriteRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_configuration_request", err.Error())
@@ -77,7 +101,7 @@ func (s Server) updateModConfiguration(c *gin.Context) {
 	ok(c, document)
 }
 
-func (s Server) listModConfigurationBackups(c *gin.Context) {
+func (s *Server) listModConfigurationBackups(c *gin.Context) {
 	items, err := s.mods.ListConfigurationBackups(c.Request.Context(), c.Param("adapter"), c.Query("file"))
 	if err != nil {
 		failModConfiguration(c, err)
@@ -86,7 +110,7 @@ func (s Server) listModConfigurationBackups(c *gin.Context) {
 	ok(c, items)
 }
 
-func (s Server) restoreModConfigurationBackup(c *gin.Context) {
+func (s *Server) restoreModConfigurationBackup(c *gin.Context) {
 	var request configRestoreRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_configuration_request", err.Error())
@@ -100,7 +124,7 @@ func (s Server) restoreModConfigurationBackup(c *gin.Context) {
 	ok(c, document)
 }
 
-func (s Server) listModConfigFiles(c *gin.Context) {
+func (s *Server) listModConfigFiles(c *gin.Context) {
 	items, err := s.mods.ListModConfigFiles(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		failModConfiguration(c, err)
@@ -109,7 +133,7 @@ func (s Server) listModConfigFiles(c *gin.Context) {
 	ok(c, items)
 }
 
-func (s Server) getModConfigFile(c *gin.Context) {
+func (s *Server) getModConfigFile(c *gin.Context) {
 	document, err := s.mods.GetModConfigFile(c.Request.Context(), c.Param("id"), c.Param("file"))
 	if err != nil {
 		failModConfiguration(c, err)
@@ -118,7 +142,7 @@ func (s Server) getModConfigFile(c *gin.Context) {
 	ok(c, document)
 }
 
-func (s Server) updateModConfigFile(c *gin.Context) {
+func (s *Server) updateModConfigFile(c *gin.Context) {
 	var request mods.ConfigWriteRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_configuration_request", err.Error())
@@ -132,7 +156,7 @@ func (s Server) updateModConfigFile(c *gin.Context) {
 	ok(c, document)
 }
 
-func (s Server) listModConfigFileBackups(c *gin.Context) {
+func (s *Server) listModConfigFileBackups(c *gin.Context) {
 	items, err := s.mods.ListModConfigBackups(c.Request.Context(), c.Param("id"), c.Param("file"))
 	if err != nil {
 		failModConfiguration(c, err)
@@ -141,7 +165,7 @@ func (s Server) listModConfigFileBackups(c *gin.Context) {
 	ok(c, items)
 }
 
-func (s Server) restoreModConfigFileBackup(c *gin.Context) {
+func (s *Server) restoreModConfigFileBackup(c *gin.Context) {
 	var request configRestoreRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_configuration_request", err.Error())

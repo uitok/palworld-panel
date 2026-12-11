@@ -1,17 +1,17 @@
 import { apiClient, handleRequest } from './client';
-import type { AuthStatus, DevelopmentKey, Permission, Role, SessionInfo } from '../types';
+import type { AuthStatus, DevelopmentKey, SessionInfo } from '../types';
 
 const mapSession = (raw: unknown): SessionInfo => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<SessionInfo>;
   return {
     name: String(data.name || ''),
-    role: (['admin', 'operator', 'viewer'].includes(String(data.role)) ? String(data.role) : 'viewer') as Role,
-    permissions: Array.isArray(data.permissions) ? (data.permissions.map(String) as Permission[]) : [],
+    role: data.role === 'admin' || data.role === 'operator' ? data.role : 'viewer',
+    permissions: Array.isArray(data.permissions) ? data.permissions.map(String) : [],
   };
 };
 
 const mapStatus = (raw: unknown): AuthStatus => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<AuthStatus>;
   return {
     initialized: Boolean(data.initialized),
     authenticated: Boolean(data.authenticated),
@@ -20,7 +20,7 @@ const mapStatus = (raw: unknown): AuthStatus => {
 };
 
 const mapDevelopmentKey = (raw: unknown): DevelopmentKey => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<DevelopmentKey>;
   return {
     id: String(data.id || ''),
     name: String(data.name || ''),

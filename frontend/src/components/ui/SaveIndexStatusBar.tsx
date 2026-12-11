@@ -1,48 +1,57 @@
 import React from 'react';
 import { AlertCircle, ChevronDown, Database, RefreshCw, RotateCcw } from 'lucide-react';
 import type { SaveIndexStatus } from '../../types';
+import { useI18n, type Locale, type TranslationKey, type Translator } from '../../i18n';
+import { useEventStream } from '../../hooks/useEventStream';
 
 interface SaveIndexStatusBarProps {
-  status: SaveIndexStatus | null;
+  status: (SaveIndexStatus & { rebuilding?: boolean }) | null;
   loading?: boolean;
   rebuilding?: boolean;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<unknown>;
   onRebuild: () => void;
 }
 
-const stateText: Record<string, string> = {
-  disabled: '存档索引未启用',
-  missing: '未找到存档',
-  not_indexed: '尚未索引',
-  ready: '存档索引可用',
-  stale: '存档索引已过期',
-  error: '存档解析失败',
+const stateText: Partial<Record<string, TranslationKey>> = {
+  disabled: 'saveIndex.state.disabled',
+  missing: 'saveIndex.state.missing',
+  not_indexed: 'saveIndex.state.not_indexed',
+  ready: 'saveIndex.state.ready',
+  stale: 'saveIndex.state.stale',
+  error: 'saveIndex.state.error',
 };
 
-const errorCodeHint: Record<string, string> = {
-  save_indexer_unavailable: 'sav-cli 存档解析服务不可用，请确认 launcher 已启动 sidecar 并检查 sav-cli.log',
-  save_index_timeout: 'sav-cli 存档解析超时，请稍后重试并检查存档大小与 sav-cli.log',
-  parser_incompatible: '存档解析器与当前存档格式不兼容，请查看安全详情并确认 sav-cli 版本',
-  level_sav_not_found: '未找到 Level.sav（请确认存档目录路径正确）',
-  save_path_not_found: '存档路径不存在（请检查存档源路径）',
-  index_failed: '索引失败（请查看 sav-cli 文本日志定位原因）',
+const errorCodeHint: Partial<Record<string, TranslationKey>> = {
+  save_indexer_unavailable: 'saveIndex.error.save_indexer_unavailable',
+  save_index_timeout: 'saveIndex.error.save_index_timeout',
+  parser_incompatible: 'saveIndex.error.parser_incompatible',
+  level_sav_not_found: 'saveIndex.error.level_sav_not_found',
+  save_path_not_found: 'saveIndex.error.save_path_not_found',
+  index_failed: 'saveIndex.error.index_failed',
 };
-const oodleUnavailableHint = '当前 sav-cli 缺少 Oodle 解压能力，无法解析 PlM 压缩存档；请使用 CGO + MinGW 构建';
 
-const formatTimestamp = (value?: string) => {
+const formatTimestamp = (locale: Locale, value?: string) => {
   if (!value) return '';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(locale, { hour12: false });
 };
 
-const warningLabel = (warnings: string[]) => {
+const warningLabel = (warnings: string[], t: Translator) => {
   const playerWarnings = warnings.filter((warning) => warning.startsWith('player save warning:')).length;
   const otherWarnings = warnings.length - playerWarnings;
   const parts = [
-    playerWarnings > 0 ? `${playerWarnings} 个玩家存档解析失败` : '',
-    otherWarnings > 0 ? `${otherWarnings} 条其他警告` : '',
+    playerWarnings > 0 ? t('saveIndex.playerWarnings', { count: playerWarnings }) : '',
+    otherWarnings > 0 ? t('saveIndex.otherWarnings', { count: otherWarnings }) : '',
   ].filter(Boolean);
-  return parts.join('，') || `${warnings.length} 条解析警告`;
+  return parts.join(t('saveIndex.warningSeparator')) || t('saveIndex.warningCount', { count: warnings.length });
+};
+
+const SaveIndexAutoRefresh: React.FC<{ onRefresh: () => void | Promise<unknown> }> = ({ onRefresh }) => {
+  useEventStream({
+    topics: ['save.index'],
+    onRefresh,
+  });
+  return null;
 };
 
 export const SaveIndexStatusBar: React.FC<SaveIndexStatusBarProps> = ({
@@ -52,60 +61,71 @@ export const SaveIndexStatusBar: React.FC<SaveIndexStatusBarProps> = ({
   onRefresh,
   onRebuild,
 }) => {
+  const { t, locale } = useI18n();
   const rawState = status?.state || 'disabled';
   const state = rawState === 'error' && status?.stale ? 'stale' : rawState;
-  const isFatalError = rawState === 'error' && !status?.stale;
+  const isRebuilding = rebuilding || Boolean(status?.rebuilding);
+  const hasError = Boolean(status?.error || status?.error_code);
+  const syncing = isRebuilding || Boolean(status?.stale && !hasError);
+  const showError = hasError && !syncing;
   const oodleUnavailable = status?.oodle_available === false;
-  const showError = isFatalError || Boolean(status?.error_code) || oodleUnavailable;
-  const isProblem = !status?.enabled || status.stale || state === 'error' || state === 'missing' || state === 'not_indexed' || oodleUnavailable;
-  const tone = isProblem
+  const shouldListenSaveIndex = Boolean(status?.enabled && status.stale);
+  const tone = showError
     ? 'border-amber-200/80 bg-amber-50 text-amber-900'
-    : 'border-emerald-200/80 bg-emerald-50 text-emerald-800';
+    : syncing
+      ? 'border-sky-200/80 bg-sky-50 text-sky-800'
+      : state === 'ready'
+        ? 'border-emerald-200/80 bg-emerald-50 text-emerald-800'
+        : 'border-slate-200/80 bg-slate-50 text-slate-700';
   const counts = status?.counts;
   const warnings = status?.warnings ?? [];
-  const errorCodeText = status?.error_code ? errorCodeHint[status.error_code] : '';
-  const errorText = oodleUnavailable ? oodleUnavailableHint : errorCodeText || status?.error || status?.error_code || '';
+  const errorKey = status?.error_code ? errorCodeHint[status.error_code] : undefined;
+  const stateKey = stateText[state];
+  const errorCodeText = errorKey ? t(errorKey) : '';
+  const errorText = errorCodeText || status?.error || status?.error_code || '';
   const details = [
-    status?.updated_at ? `更新于 ${formatTimestamp(status.updated_at)}` : '',
-    status?.parser ? `解析器 ${status.parser}` : '',
-    counts ? `玩家 ${counts.players} · 公会 ${counts.guilds} · 基地 ${counts.bases} · 帕鲁 ${counts.pals}` : '',
+    status?.updated_at ? t('saveIndex.updated', { date: formatTimestamp(locale, status.updated_at) }) : '',
+    status?.parser ? t('saveIndex.parser', { parser: status.parser }) : '',
+    counts ? t('saveIndex.counts', { ...counts }) : '',
   ].filter(Boolean).join(' · ');
 
   return (
     <div className={`rounded-xl border px-3 py-2.5 text-sm font-semibold ${tone}`}>
+      {shouldListenSaveIndex && <SaveIndexAutoRefresh onRefresh={onRefresh} />}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/60">
-            {isProblem ? <AlertCircle size={15} /> : <Database size={15} />}
+            {syncing ? <RefreshCw size={15} className="motion-safe:animate-spin" /> : showError ? <AlertCircle size={15} /> : <Database size={15} />}
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span>{stateText[state] || state}</span>
-              {warnings.length > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">{warningLabel(warnings)}</span>}
+              <span role="status">{syncing ? t('saveIndex.syncingInBackground') : stateKey ? t(stateKey) : state}</span>
+              {warnings.length > 0 && <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${showError ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>{warningLabel(warnings, t)}</span>}
             </div>
             {details && <p className="mt-0.5 truncate text-[11px] font-medium opacity-75" title={details}>{details}</p>}
             {showError && errorText && (
               <p className="mt-1 max-h-16 overflow-hidden text-[11px] font-semibold leading-5 text-rose-700" title={errorText}>
-                错误：{errorText}
+                {t('saveIndex.errorMessage', { message: errorText })}
                 {status?.error_code && <span className="ml-1 rounded bg-rose-100 px-1 py-0.5 font-mono text-[10px] font-bold text-rose-700">{status.error_code}</span>}
               </p>
             )}
-            {status?.error_detail && <p className="mt-1 max-h-16 overflow-hidden text-[10px] font-medium leading-4 text-rose-600" title={status.error_detail}>详情：{status.error_detail}</p>}
+            {showError && status?.error_detail && <p className="mt-1 max-h-16 overflow-hidden text-[10px] font-medium leading-4 text-rose-600" title={status.error_detail}>{t('saveIndex.detail', { message: status.error_detail })}</p>}
+            {oodleUnavailable && <p className="mt-1 text-[11px] font-medium opacity-75">{t('saveIndex.oodleUnavailable')}</p>}
           </div>
         </div>
         <div className="flex shrink-0 gap-2 pl-9 sm:pl-0">
-          <button type="button" onClick={onRefresh} disabled={loading || rebuilding} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-current/20 bg-white/35 px-2.5 text-[11px] font-bold hover:bg-white/60 disabled:opacity-40">
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />刷新
+          <button type="button" onClick={onRefresh} disabled={loading || isRebuilding} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-current/20 bg-white/35 px-2.5 text-[11px] font-bold hover:bg-white/60 disabled:opacity-40">
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />{t('common.refresh')}
           </button>
-          <button type="button" onClick={onRebuild} disabled={!status?.enabled || loading || rebuilding} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-current/20 bg-white/35 px-2.5 text-[11px] font-bold hover:bg-white/60 disabled:opacity-40">
-            <RotateCcw size={12} className={rebuilding ? 'animate-spin' : ''} />重建
+          <button type="button" onClick={onRebuild} disabled={!status?.enabled || loading || isRebuilding} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-current/20 bg-white/35 px-2.5 text-[11px] font-bold hover:bg-white/60 disabled:opacity-40">
+            <RotateCcw size={12} className={isRebuilding ? 'motion-safe:animate-spin' : ''} />{t('saveIndex.rebuild')}
           </button>
         </div>
       </div>
       {warnings.length > 0 && (
         <details className="mt-2 border-t border-current/10 pt-2 text-[11px] font-medium">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 font-bold opacity-80">
-            <ChevronDown size={12} />查看解析警告详情（{warnings.length}）
+            <ChevronDown size={12} />{t('saveIndex.warningDetails', { count: warnings.length })}
           </summary>
           <div className="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-lg bg-white/50 p-2 font-mono text-[10px] font-medium leading-4 opacity-80">
             {warnings.map((warning, index) => <p key={`${index}-${warning}`} className="break-all">{warning}</p>)}

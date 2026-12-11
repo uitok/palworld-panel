@@ -153,6 +153,104 @@ func TestWebDAVConfigValidationAndPasswordLifecycle(t *testing.T) {
 	}
 }
 
+func TestWebDAVRejectsMetadataURLs(t *testing.T) {
+	manager, cleanup := newWebDAVTestManager(t)
+	defer cleanup()
+	for _, rawURL := range []string{
+		"https://169.254.169.254/dav", "https://169.254.170.2/dav",
+		"https://[fd00:ec2::254]/dav", "https://[fe80::1%25eth0]/dav",
+		"https://[::ffff:169.254.170.2]/dav", "https://169.254.1.10/dav",
+	} {
+		t.Run(rawURL, func(t *testing.T) {
+			_, err := manager.UpdateWebDAVConfig(t.Context(), WebDAVConfigUpdate{BaseURL: &rawURL})
+			if err == nil || !strings.Contains(err.Error(), "metadata or link-local") {
+				t.Fatalf("expected metadata defense, got %v", err)
+			}
+		})
+	}
+}
+
+func TestWebDAVUpdateUsesUniqueTempFile(t *testing.T) {
+	manager, cleanup := newWebDAVTestManager(t)
+	defer cleanup()
+	configPath := manager.webDAVConfigPath()
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacyTemp := configPath + ".tmp"
+	if err := os.WriteFile(legacyTemp, []byte("existing temp file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	baseURL := "http://127.0.0.1/dav"
+	if _, err := manager.UpdateWebDAVConfig(t.Context(), WebDAVConfigUpdate{BaseURL: &baseURL}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(legacyTemp)
+	if err != nil || string(data) != "existing temp file" {
+		t.Fatalf("existing temp file changed: %q, %v", data, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(configPath))
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("unexpected leftover temp files: %v, %v", entries, err)
+	}
+}
+
+func TestWebDAVDialGuardChecksResolvedAddresses(t *testing.T) {
+	for _, addr := range []string{"169.254.169.254:443", "[fd00:ec2::254]:443", "[fe80::1%eth0]:443"} {
+		if err := webDAVDialControl(t.Context(), "tcp", addr, nil); err != errBlockedWebDAVAddress {
+			t.Errorf("dial guard for %s = %v", addr, err)
+		}
+	}
+	for _, addr := range []string{"127.0.0.1:80", "192.168.0.10:80", "[fd00::10]:443", "192.0.2.1:443"} {
+		if err := webDAVDialControl(t.Context(), "tcp", addr, nil); err != nil {
+			t.Errorf("dial guard for %s = %v", addr, err)
+		}
+	}
+}
+
+func TestWebDAVReusesConnection(t *testing.T) {
+	manager, cleanup := newWebDAVTestManager(t)
+	defer cleanup()
+	addrs := make(chan string, 2)
+	dav := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addrs <- r.RemoteAddr
+		w.WriteHeader(http.StatusMultiStatus)
+		_, _ = io.WriteString(w, "<multistatus/>")
+	}))
+	defer dav.Close()
+	for range 2 {
+		if err := manager.TestWebDAV(t.Context(), WebDAVConfigUpdate{BaseURL: &dav.URL}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := <-addrs, <-addrs
+	if first != second {
+		t.Fatalf("WebDAV used two connections: %s, %s", first, second)
+	}
+}
+
+func TestWebDAVConcurrentUpdatesToDifferentFields(t *testing.T) {
+	manager, cleanup := newWebDAVTestManager(t)
+	defer cleanup()
+	username, remotePath := "backup-user", "archives"
+	var writers sync.WaitGroup
+	for _, update := range []WebDAVConfigUpdate{{Username: &username}, {RemotePath: &remotePath}} {
+		writers.Go(func() {
+			if _, err := manager.UpdateWebDAVConfig(t.Context(), update); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	writers.Wait()
+	stored, err := manager.loadWebDAVConfig()
+	if err != nil || stored.Username != username || stored.RemotePath != remotePath {
+		t.Errorf("persisted WebDAV settings = %+v, %v", stored, err)
+	}
+	if version := manager.cfg.RuntimeConfig().Version(); version != 2 {
+		t.Errorf("runtime version = %d, want 2", version)
+	}
+}
+
 func newWebDAVTestManager(t *testing.T) (Manager, func()) {
 	t.Helper()
 	root := t.TempDir()
@@ -167,11 +265,11 @@ func newWebDAVTestManager(t *testing.T) (Manager, func()) {
 	}
 	executor := jobs.New(store, 2)
 	manager := Manager{
-		cfg: appconfig.Config{
+		cfg: (appconfig.Config{
 			RuntimeRoot: root,
 			DataDir:     dataDir,
 			BackupsDir:  backupsDir,
-		},
+		}).WithRuntimeConfig(),
 		store:       store,
 		jobs:        executor,
 		operationMu: &sync.Mutex{},

@@ -3,7 +3,9 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -177,7 +179,15 @@ func run(args []string) error {
 	if err := rotateLog(palcalcLog, 10*1024*1024, 5); err != nil {
 		return err
 	}
-	savChild, err := startChild(job, savPath, []string{"serve", "--host", "127.0.0.1", "--port", "8090"}, nil, savLog)
+	internalToken := strings.TrimSpace(os.Getenv("PALPANEL_INTERNAL_TOKEN"))
+	if internalToken == "" {
+		tokenBytes := make([]byte, 32)
+		if _, err := rand.Read(tokenBytes); err != nil {
+			return fmt.Errorf("generate internal sidecar token: %w", err)
+		}
+		internalToken = hex.EncodeToString(tokenBytes)
+	}
+	savChild, err := startChild(job, savPath, []string{"serve", "--host", "127.0.0.1", "--port", "8090"}, map[string]string{"PALPANEL_INTERNAL_TOKEN": internalToken}, savLog)
 	if err != nil {
 		return fmt.Errorf("start sav-cli: %w", err)
 	}
@@ -185,7 +195,11 @@ func run(args []string) error {
 	if err := waitForHealth("http://127.0.0.1:8090/health", savChild, 30*time.Second); err != nil {
 		return fmt.Errorf("sav-cli health check: %w", err)
 	}
-	palcalcChild, err := startChild(job, palcalcPath, nil, map[string]string{"PALCALC_BRIDGE_URLS": "http://127.0.0.1:8091", "PALCALC_BRIDGE_CONCURRENCY": "1"}, palcalcLog)
+	palcalcChild, err := startChild(job, palcalcPath, nil, map[string]string{
+		"PALCALC_BRIDGE_URLS":     "http://127.0.0.1:8091",
+		"PALCALC_BRIDGE_CONCURRENCY": "1",
+		"PALPANEL_INTERNAL_TOKEN": internalToken,
+	}, palcalcLog)
 	if err != nil {
 		return fmt.Errorf("start palcalc bridge: %w", err)
 	}
@@ -201,6 +215,7 @@ func run(args []string) error {
 		"PALPANEL_SAVE_INDEXER_ENABLED": "true",
 		"PALPANEL_SAVE_INDEXER_URL":     "http://127.0.0.1:8090",
 		"PALPANEL_PALCALC_URL":          "http://127.0.0.1:8091",
+		"PALPANEL_INTERNAL_TOKEN":       internalToken,
 	}
 	serverArgs := []string{"--config", configPath}
 	if layout.Structured {

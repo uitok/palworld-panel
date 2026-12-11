@@ -4,7 +4,8 @@ const envelope = (data: unknown) => ({ ok: true, data });
 
 const installBreedSession = async (page: Page) => {
   await page.addInitScript(() => {
-    sessionStorage.setItem('palpanel_breed_principal', JSON.stringify({
+    localStorage.setItem('palpanel.locale', 'zh-CN');
+    sessionStorage.setItem('palpanel:portal:breeding:principal', JSON.stringify({
       subject: 'qq:10001', qq_id: '10001', player_uid: 'uid-1', nickname: '测试玩家', balance: 19,
     }));
   });
@@ -15,6 +16,7 @@ const installBreedSession = async (page: Page) => {
     const path = new URL(route.request().url()).pathname;
     let data: unknown = {};
     switch (path) {
+      case '/api/breed/session/exchange':
       case '/api/breed/me':
         data = { subject: 'qq:10001', qq_id: '10001', player_uid: 'uid-1', nickname: '测试玩家', balance: 19 };
         break;
@@ -37,9 +39,10 @@ const installBreedSession = async (page: Page) => {
   });
 };
 
-test('QQ breeding session hides administrator-only sources and shows points', async ({ page }) => {
+test('a legacy QQ ticket opens the restricted portal with points and without administrator-only sources', async ({ page }) => {
   await installBreedSession(page);
-  await page.goto('/breeding');
+  await page.goto('/breeding?ticket=fixture-ticket');
+  await expect(page).toHaveURL(/\/portal\/breeding$/);
   await expect(page.getByRole('heading', { name: '配种实验室' })).toBeVisible();
   await expect(page.getByText('测试玩家').first()).toBeVisible();
   await expect(page.getByText('19 积分').first()).toBeVisible();
@@ -50,7 +53,7 @@ test('QQ breeding session hides administrator-only sources and shows points', as
 test('breeding workspace remains within a mobile viewport', async ({ page }) => {
   await installBreedSession(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/breeding');
+  await page.goto('/portal/breeding');
   await expect(page.getByRole('heading', { name: '配种实验室' })).toBeVisible();
   const dimensions = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth }));
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);

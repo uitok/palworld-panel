@@ -326,12 +326,12 @@ func newPalworldConfigSafetyRouter(t *testing.T) (http.Handler, appconfig.Config
 	provisionTestPrincipal(t, store, RoleAdmin)
 	runner := docker.NewRunner(cfg)
 	manager := server.NewManager(cfg, store, runner)
-	s := Server{cfg: cfg, store: store, server: manager, auth: nil, cache: newTTLCache()}
+	s := &Server{cfg: cfg, store: store, server: manager, auth: nil, cache: newTTLCache()}
 	engine := newConfigTestEngine(s, store)
 	return engine, cfg, store
 }
 
-func newConfigTestEngine(s Server, store *db.Store) http.Handler {
+func newConfigTestEngine(s *Server, store *db.Store) http.Handler {
 	engine := gin.New()
 	s.auth = panelauth.New(store)
 	api := engine.Group("/api")

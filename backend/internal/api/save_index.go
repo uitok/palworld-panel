@@ -17,12 +17,12 @@ import (
 	"palpanel/internal/saveindex"
 )
 
-func (s Server) saveIndexStatus(c *gin.Context) {
+func (s *Server) saveIndexStatus(c *gin.Context) {
 	s.saveIndex.EnsureFresh(c.Request.Context())
 	ok(c, s.saveIndex.Status(c.Request.Context()))
 }
 
-func (s Server) saveIndexRebuild(c *gin.Context) {
+func (s *Server) saveIndexRebuild(c *gin.Context) {
 	index, status, err := s.saveIndex.Rebuild(c.Request.Context())
 	s.invalidateSaveCaches()
 	if errors.Is(err, saveindex.ErrDisabled) {
@@ -40,7 +40,7 @@ func (s Server) saveIndexRebuild(c *gin.Context) {
 	ok(c, gin.H{"status": status, "index": index})
 }
 
-func (s Server) listSavePlayers(c *gin.Context) {
+func (s *Server) listSavePlayers(c *gin.Context) {
 	index, status, view, overlay, valid, err := s.currentPlayerIndex(c)
 	if !valid {
 		return
@@ -60,7 +60,7 @@ func (s Server) listSavePlayers(c *gin.Context) {
 	ok(c, gin.H{"players": flattenPlayers(paged, online), "status": status, "summary": summary, "view": view})
 }
 
-func (s Server) getSavePlayer(c *gin.Context) {
+func (s *Server) getSavePlayer(c *gin.Context) {
 	index, status, view, overlay, valid, err := s.currentPlayerIndex(c)
 	if !valid {
 		return
@@ -85,7 +85,7 @@ func (s Server) getSavePlayer(c *gin.Context) {
 	fail(c, http.StatusNotFound, "player_not_found", "player not found")
 }
 
-func (s Server) getSavePlayerInventory(c *gin.Context) {
+func (s *Server) getSavePlayerInventory(c *gin.Context) {
 	index, status, view, _, valid, err := s.currentPlayerIndex(c)
 	if !valid {
 		return
@@ -112,7 +112,7 @@ type playerDataView struct {
 	OnlineOverlay bool   `json:"online_overlay"`
 }
 
-func (s Server) currentPlayerIndex(c *gin.Context) (saveindex.Index, saveindex.Status, playerDataView, bool, bool, error) {
+func (s *Server) currentPlayerIndex(c *gin.Context) (saveindex.Index, saveindex.Status, playerDataView, bool, bool, error) {
 	sourceQuery := strings.TrimSpace(c.Query("source"))
 	if sourceQuery != "" && sourceQuery != "server" {
 		fail(c, http.StatusBadRequest, "player_source_invalid", "source must be server when specified")
@@ -143,7 +143,7 @@ func (s Server) currentPlayerIndex(c *gin.Context) (saveindex.Index, saveindex.S
 	return index, status, view, overlay, true, err
 }
 
-func (s Server) playerIndexCurrent(c *gin.Context, manager *saveindex.Manager, rebuildIfMissing bool) (saveindex.Index, saveindex.Status, error) {
+func (s *Server) playerIndexCurrent(c *gin.Context, manager *saveindex.Manager, rebuildIfMissing bool) (saveindex.Index, saveindex.Status, error) {
 	manager.EnsureFresh(c.Request.Context())
 	index, status, err := manager.Current(c.Request.Context())
 	if rebuildIfMissing && err == nil && status.State == "not_indexed" {
@@ -165,7 +165,7 @@ func playersForView(players []saveindex.Player, online onlinePlayersResult, over
 	return offline
 }
 
-func (s Server) listSaveGuilds(c *gin.Context) {
+func (s *Server) listSaveGuilds(c *gin.Context) {
 	index, status, err := s.currentSaveIndex(c)
 	if err != nil && !status.Stale {
 		index = saveindex.EmptyIndex()
@@ -181,7 +181,7 @@ func (s Server) listSaveGuilds(c *gin.Context) {
 	ok(c, gin.H{"guilds": paged, "status": status, "summary": summary})
 }
 
-func (s Server) getSaveGuild(c *gin.Context) {
+func (s *Server) getSaveGuild(c *gin.Context) {
 	index, status, err := s.currentSaveIndex(c)
 	if err != nil && !status.Stale && status.State != "disabled" {
 		fail(c, http.StatusServiceUnavailable, "save_index_unavailable", err.Error())
@@ -200,7 +200,7 @@ func (s Server) getSaveGuild(c *gin.Context) {
 	fail(c, http.StatusNotFound, "guild_not_found", "guild not found")
 }
 
-func (s Server) listSaveBases(c *gin.Context) {
+func (s *Server) listSaveBases(c *gin.Context) {
 	index, status, err := s.currentSaveIndex(c)
 	if err != nil && !status.Stale {
 		index = saveindex.EmptyIndex()
@@ -211,7 +211,7 @@ func (s Server) listSaveBases(c *gin.Context) {
 	ok(c, gin.H{"bases": flattenBases(paged), "status": status, "summary": summary})
 }
 
-func (s Server) getSaveBase(c *gin.Context) {
+func (s *Server) getSaveBase(c *gin.Context) {
 	index, status, err := s.currentSaveIndex(c)
 	if err != nil && !status.Stale && status.State != "disabled" {
 		fail(c, http.StatusServiceUnavailable, "save_index_unavailable", err.Error())
@@ -227,7 +227,7 @@ func (s Server) getSaveBase(c *gin.Context) {
 	fail(c, http.StatusNotFound, "base_not_found", "base not found")
 }
 
-func (s Server) getSaveBaseStorage(c *gin.Context) {
+func (s *Server) getSaveBaseStorage(c *gin.Context) {
 	index, status, err := s.currentSaveIndex(c)
 	if err != nil && !status.Stale && status.State != "disabled" {
 		fail(c, http.StatusServiceUnavailable, "save_index_unavailable", err.Error())
@@ -243,7 +243,7 @@ func (s Server) getSaveBaseStorage(c *gin.Context) {
 	ok(c, gin.H{"containers": flattenContainers(items), "status": status})
 }
 
-func (s Server) listSavePals(c *gin.Context) {
+func (s *Server) listSavePals(c *gin.Context) {
 	index, status, err := s.currentSaveIndex(c)
 	if err != nil && !status.Stale {
 		index = saveindex.EmptyIndex()
@@ -254,7 +254,7 @@ func (s Server) listSavePals(c *gin.Context) {
 	ok(c, gin.H{"pals": flattenPals(paged, index.Players), "status": status, "summary": summary})
 }
 
-func (s Server) getSavePal(c *gin.Context) {
+func (s *Server) getSavePal(c *gin.Context) {
 	index, status, err := s.currentSaveIndex(c)
 	if err != nil && !status.Stale && status.State != "disabled" {
 		fail(c, http.StatusServiceUnavailable, "save_index_unavailable", err.Error())
@@ -270,7 +270,7 @@ func (s Server) getSavePal(c *gin.Context) {
 	fail(c, http.StatusNotFound, "pal_not_found", "pal not found")
 }
 
-func (s Server) listMapEntities(c *gin.Context) {
+func (s *Server) listMapEntities(c *gin.Context) {
 	source := strings.TrimSpace(c.Query("source"))
 	if source != "" && source != "server" {
 		fail(c, http.StatusBadRequest, "map_source_invalid", "source must be server when specified")
@@ -314,7 +314,7 @@ func (s Server) listMapEntities(c *gin.Context) {
 	})
 }
 
-func (s Server) currentSaveIndex(c *gin.Context) (saveindex.Index, saveindex.Status, error) {
+func (s *Server) currentSaveIndex(c *gin.Context) (saveindex.Index, saveindex.Status, error) {
 	// Access-driven lazy refresh: if the cache is stale relative to the save
 	// files, kick off a single debounced background rebuild. This call returns
 	// the current cache immediately; the next request sees the refreshed index.
@@ -720,7 +720,7 @@ func (p onlinePlayer) onlineSource() string {
 	}
 }
 
-func (s Server) onlinePlayers(c *gin.Context) onlinePlayersResult {
+func (s *Server) onlinePlayers(c *gin.Context) onlinePlayersResult {
 	restPlayers, restStatus, restErr := cachedAs(s, c, cacheKey(cacheKeySavePrefix, "online-players"), 2*time.Second, func(ctx context.Context) (map[string]onlinePlayer, error) {
 		resp, err := s.palworldRESTRead().Do(ctx, http.MethodGet, "players", nil)
 		if err != nil {
@@ -756,7 +756,7 @@ func (s Server) onlinePlayers(c *gin.Context) onlinePlayersResult {
 	return result
 }
 
-func (s Server) palDefenderMapPlayers(c *gin.Context) (map[string]onlinePlayer, bool, bool) {
+func (s *Server) palDefenderMapPlayers(c *gin.Context) (map[string]onlinePlayer, bool, bool) {
 	const cacheTTL = 2 * time.Second
 	key := cacheKey(cacheKeySavePrefix, "paldefender-map-players")
 	entry, status, err := cachedAs(s, c, key, cacheTTL, func(ctx context.Context) (palDefenderPlayersCacheEntry, error) {

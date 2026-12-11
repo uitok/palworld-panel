@@ -308,6 +308,7 @@ func TestBreedingAndAstrBotPublicRoutesRejectInvalidSessions(t *testing.T) {
 	} {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
+		request.Header.Set("X-Requested-With", "XMLHttpRequest")
 		if test.body != "" {
 			request.Header.Set("Content-Type", "application/json")
 		}

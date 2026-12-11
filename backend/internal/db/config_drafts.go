@@ -110,7 +110,7 @@ func (s *Store) ExpireConfigDrafts(ctx context.Context, createdBefore string) ([
 	}
 	defer tx.Rollback()
 	expired, err := queryConfigDrafts(ctx, tx, `SELECT id,base_sha256,draft_path,status,applied_job_id,created_at,updated_at,modified_fields_json
-		FROM config_drafts WHERE status IN ('draft','failed') AND created_at<? ORDER BY created_at,id`, createdBefore)
+		FROM config_drafts WHERE status IN ('draft','failed') AND created_at<=? ORDER BY created_at,id`, createdBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (s *Store) ExpireConfigDrafts(ctx context.Context, createdBefore string) ([
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE config_drafts SET status='expired',updated_at=?
-		WHERE status IN ('draft','failed') AND created_at<?`, now(), createdBefore); err != nil {
+		WHERE status IN ('draft','failed') AND created_at<=?`, now(), createdBefore); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -157,7 +157,7 @@ func queryConfigDrafts(ctx context.Context, q configDraftQuerier, query string, 
 func (s *Store) GetConfigDraft(ctx context.Context, id string) (ConfigDraft, error) {
 	var draft ConfigDraft
 	var modified string
-	err := s.db.QueryRowContext(ctx, `SELECT id,base_sha256,draft_path,status,applied_job_id,created_at,updated_at,modified_fields_json
+	err := s.reader().QueryRowContext(ctx, `SELECT id,base_sha256,draft_path,status,applied_job_id,created_at,updated_at,modified_fields_json
 		FROM config_drafts WHERE id=?`, id).Scan(&draft.ID, &draft.BaseSHA256, &draft.DraftPath, &draft.Status, &draft.AppliedJobID, &draft.CreatedAt, &draft.UpdatedAt, &modified)
 	if err == nil {
 		err = json.Unmarshal([]byte(modified), &draft.ModifiedFields)
@@ -168,7 +168,7 @@ func (s *Store) GetConfigDraft(ctx context.Context, id string) (ConfigDraft, err
 func (s *Store) LatestConfigDraft(ctx context.Context) (ConfigDraft, error) {
 	var draft ConfigDraft
 	var modified string
-	err := s.db.QueryRowContext(ctx, `SELECT id,base_sha256,draft_path,status,applied_job_id,created_at,updated_at,modified_fields_json
+	err := s.reader().QueryRowContext(ctx, `SELECT id,base_sha256,draft_path,status,applied_job_id,created_at,updated_at,modified_fields_json
 		FROM config_drafts ORDER BY created_at DESC, id DESC LIMIT 1`).Scan(&draft.ID, &draft.BaseSHA256, &draft.DraftPath, &draft.Status, &draft.AppliedJobID, &draft.CreatedAt, &draft.UpdatedAt, &modified)
 	if err == nil {
 		err = json.Unmarshal([]byte(modified), &draft.ModifiedFields)
@@ -217,7 +217,7 @@ func (s *Store) ListConfigPrivateCleanup(ctx context.Context, limit int) ([]Conf
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT path,kind,attempts,last_error,created_at,updated_at FROM config_private_cleanup ORDER BY created_at,path LIMIT ?`, limit)
+	rows, err := s.reader().QueryContext(ctx, `SELECT path,kind,attempts,last_error,created_at,updated_at FROM config_private_cleanup ORDER BY created_at,path LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

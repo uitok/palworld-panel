@@ -22,12 +22,13 @@ func TestDebugLoggingStatusAndRuntimeToggle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	logger, err := debuglog.New(filepath.Join(root, "logs", "palpanel-debug.log"), false)
+	cfg := (appconfig.Config{LogsDir: filepath.Join(root, "logs")}).WithRuntimeConfig()
+	logger, err := cfg.InitDebugLogger(t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer logger.Close()
-	server := Server{cfg: appconfig.Config{LogsDir: filepath.Join(root, "logs"), DebugLogger: logger}, store: store}
+	server := Server{cfg: cfg, store: store}
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.GET("/api/system/debug", server.debugLoggingStatus)
@@ -49,8 +50,11 @@ func TestDebugLoggingStatusAndRuntimeToggle(t *testing.T) {
 	if !payload.Data.Enabled || payload.Data.Path != logger.Path() {
 		t.Fatalf("unexpected debug status: %#v", payload.Data)
 	}
-	if value, found, err := store.GetKV(t.Context(), debugLoggingKV); err != nil || !found || value != "true" {
+	if value, found, err := store.GetKV(t.Context(), "debug_logging_enabled"); err != nil || !found || value != "true" {
 		t.Fatalf("persisted state = %q, %v, %v", value, found, err)
+	}
+	if version := cfg.RuntimeConfig().Version(); version != 1 {
+		t.Errorf("runtime version = %d, want 1", version)
 	}
 
 	status := httptest.NewRecorder()

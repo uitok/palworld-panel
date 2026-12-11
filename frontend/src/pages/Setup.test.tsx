@@ -218,6 +218,10 @@ describe('Setup', () => {
   });
 
   it('offers the safe game update as the primary action when a newer Build is available', async () => {
+    const routineWarnings = [
+      '已安装 PalDefender；Build 变化后请确认其版本兼容',
+      '存档解析器兼容范围为 1.x；更新后请重建索引确认存档结构',
+    ];
     const updateJob: Job = {
       id: 'job_smart_update',
       type: 'smart_update',
@@ -241,6 +245,7 @@ describe('Setup', () => {
       latest_build_id: '24466863',
       update_available: true,
       compatibility_target: '1.x',
+      compatibility_warnings: routineWarnings,
     });
     setupApiMock.getPrerequisites.mockResolvedValue([{ id: 'docker', label: 'Docker CLI', ok: true, required: true }]);
     setupApiMock.getHost.mockResolvedValue(linuxHost({ dockerReady: true }));
@@ -252,9 +257,51 @@ describe('Setup', () => {
 
     const updateButton = await screen.findByRole('button', { name: '更新游戏服务端' });
     expect(updateButton).not.toBeDisabled();
+    expect(screen.queryByText('兼容范围 1.x')).not.toBeInTheDocument();
+    for (const warning of routineWarnings) {
+      expect(screen.queryByText(warning, { exact: false })).not.toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: /高级设置/ }));
+    expect(screen.queryByText('兼容范围 1.x')).not.toBeInTheDocument();
+    for (const warning of routineWarnings) {
+      expect(screen.queryByText(warning, { exact: false })).not.toBeInTheDocument();
+    }
     fireEvent.click(updateButton);
     await waitFor(() => expect(serverApiMock.updateIfNeeded).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(tasksApiMock.waitForJob).toHaveBeenCalledWith('job_smart_update', expect.any(Function), expect.any(Function)));
+  });
+
+  it('saves the room name, join password and launch flags in one request', async () => {
+    setupApiMock.setStartup.mockResolvedValue({
+      ...baseStartup(),
+      server_name: 'Co-op Room',
+      server_password_configured: true,
+    });
+    render(<Setup />);
+
+    const name = await screen.findByRole('textbox', { name: '房间名称' });
+    const password = screen.getByLabelText('进服密码');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveAttribute('placeholder', '未设置密码（公开进服）');
+    fireEvent.change(name, { target: { value: 'Co-op Room' } });
+    fireEvent.change(password, { target: { value: 'join-secret' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: '监听端口' }), { target: { value: '8230' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存启动参数' }));
+
+    expect(setupApiMock.setStartup).toHaveBeenCalledTimes(1);
+    expect(setupApiMock.setStartup).toHaveBeenCalledWith(expect.objectContaining({
+      port: 8230, server_name: 'Co-op Room', server_password: 'join-secret',
+    }));
+    await waitFor(() => expect(password).toHaveValue(''));
+    expect(password).toHaveAttribute('placeholder', '已设置进服密码，留空保持不变');
+
+    setupApiMock.setStartup.mockResolvedValue({ ...baseStartup(), server_name: 'Co-op Room' });
+    fireEvent.click(screen.getByRole('checkbox', { name: '清除进服密码' }));
+    expect(password).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '保存启动参数' }));
+    expect(setupApiMock.setStartup).toHaveBeenLastCalledWith(expect.objectContaining({ clear_server_password: true }));
+    expect(setupApiMock.setStartup.mock.lastCall?.[0]).not.toHaveProperty('server_password');
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: '清除进服密码' })).not.toBeInTheDocument());
   });
 
   it('shows the SteamCMD primary action and hides the Docker install flow on Windows', async () => {
@@ -365,6 +412,9 @@ const baseVersion = (): ServerVersionInfo => ({
 });
 
 const baseStartup = (): StartupResponse => ({
+  server_name: 'Default Palworld Server',
+  server_password_configured: false,
+  pending_restart: false,
   startup: {
     port: 8211,
     players: 32,

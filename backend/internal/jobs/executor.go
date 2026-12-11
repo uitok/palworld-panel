@@ -98,6 +98,8 @@ func (e *Executor) Shutdown(ctx context.Context) error {
 	e.mu.Lock()
 	e.accepting = false
 	e.mu.Unlock()
+	// Signal in-flight jobs to stop immediately so they can clean up within ctx's grace window.
+	e.cancel()
 
 	done := make(chan struct{})
 	go func() {
@@ -106,10 +108,8 @@ func (e *Executor) Shutdown(ctx context.Context) error {
 	}()
 	select {
 	case <-done:
-		e.cancel()
 		return nil
 	case <-ctx.Done():
-		e.cancel()
 		return ctx.Err()
 	}
 }

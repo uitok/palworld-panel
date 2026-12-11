@@ -19,7 +19,7 @@ func breedingRequestSubject(c *gin.Context) string {
 	return breedingSubject(CurrentPrincipal(c))
 }
 
-func (s Server) listBreedingPresets(c *gin.Context) {
+func (s *Server) listBreedingPresets(c *gin.Context) {
 	items, err := s.store.ListBreedingPresets(c.Request.Context(), breedingRequestSubject(c))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "breeding_presets_failed", err.Error())
@@ -34,7 +34,7 @@ func (s Server) listBreedingPresets(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) putBreedingPreset(c *gin.Context) {
+func (s *Server) putBreedingPreset(c *gin.Context) {
 	var input struct {
 		ID     string          `json:"id"`
 		Name   string          `json:"name"`
@@ -55,7 +55,7 @@ func (s Server) putBreedingPreset(c *gin.Context) {
 	ok(c, gin.H{"id": item.ID, "name": item.Name, "config": json.RawMessage(item.ConfigJSON)})
 }
 
-func (s Server) deleteBreedingPreset(c *gin.Context) {
+func (s *Server) deleteBreedingPreset(c *gin.Context) {
 	if err := s.store.DeleteBreedingPreset(c.Request.Context(), breedingRequestSubject(c), c.Param("id")); err != nil {
 		fail(c, http.StatusNotFound, "breeding_preset_not_found", "preset was not found")
 		return
@@ -63,7 +63,7 @@ func (s Server) deleteBreedingPreset(c *gin.Context) {
 	ok(c, gin.H{"deleted": true})
 }
 
-func (s Server) listCustomPalContainers(c *gin.Context) {
+func (s *Server) listCustomPalContainers(c *gin.Context) {
 	items, err := s.store.ListCustomPalContainers(c.Request.Context(), breedingRequestSubject(c))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "custom_containers_failed", err.Error())
@@ -78,7 +78,7 @@ func (s Server) listCustomPalContainers(c *gin.Context) {
 	ok(c, response)
 }
 
-func (s Server) putCustomPalContainer(c *gin.Context) {
+func (s *Server) putCustomPalContainer(c *gin.Context) {
 	var input struct {
 		ID   string          `json:"id"`
 		Name string          `json:"name"`
@@ -110,7 +110,7 @@ func (s Server) putCustomPalContainer(c *gin.Context) {
 	ok(c, gin.H{"id": item.ID, "name": item.Name, "pals": pals})
 }
 
-func (s Server) deleteCustomPalContainer(c *gin.Context) {
+func (s *Server) deleteCustomPalContainer(c *gin.Context) {
 	if err := s.store.DeleteCustomPalContainer(c.Request.Context(), breedingRequestSubject(c), c.Param("id")); err != nil {
 		fail(c, http.StatusNotFound, "custom_container_not_found", "custom container was not found")
 		return

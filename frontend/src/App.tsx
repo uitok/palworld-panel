@@ -1,29 +1,70 @@
 import React, { Suspense } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { LoaderCircle, LockKeyhole, RefreshCw, ShieldCheck, User } from 'lucide-react';
 import { ServerStoreProvider } from './store/ServerStoreProvider';
 import { useServerStore } from './store/useServerStore';
 import { AppLayout } from './components/layout/AppLayout';
 import { ErrorBoundary } from './components/layout/ErrorBoundary';
-import { QueryProvider } from './queryClient';
+import { createQueryClient } from './queryClient';
+import { DialogProvider } from './components/ui/DialogProvider';
 import { appRoutes } from './routes';
 import { appConfig } from './config/defaults';
 import { authApi } from './api/auth';
 import { getErrorMessage } from './api/client';
-import { BreedPortal, breedSessionStorageKey } from './pages/BreedPortal';
 import { useI18n } from './i18n';
 import { LanguageSwitcher } from './components/ui/LanguageSwitcher';
 
+const BreedPortal = React.lazy(() => import('./pages/BreedPortal'));
+
 export const AppContent: React.FC = () => {
+  const { pathname, search, hash } = useLocation();
+  const path = pathname.replace(/\/+$/, '').toLowerCase();
+
+  if (path === '/breeding' && new URLSearchParams(search).has('ticket')) {
+    return <Navigate to={{ pathname: '/portal/breeding', search, hash }} replace />;
+  }
+
+  if (path === '/portal/breeding') {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<PageLoading />}>
+          <BreedPortal />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
+  return <PanelApp />;
+};
+
+function PanelApp() {
+  // Authentication is rechecked after a portal visit. A new panel mount must
+  // never reuse data from an account that was active before that visit.
+  const [client] = React.useState(createQueryClient);
+  return (
+    <QueryClientProvider client={client}>
+      <ServerStoreProvider>
+        <PanelContent />
+      </ServerStoreProvider>
+    </QueryClientProvider>
+  );
+}
+
+const PageLoading = () => {
+  const { t } = useI18n();
+  return (
+    <div className="flex h-full items-center justify-center p-12 text-sm font-semibold text-slate-500">
+      <LoaderCircle className="mr-2 animate-spin text-sky-500" size={17} />
+      {t('auth.loadingPage')}
+    </div>
+  );
+};
+
+const PanelContent: React.FC = () => {
   const { t } = useI18n();
   const location = useLocation();
   const { authState, completeAuthentication, refreshAuthentication } = useServerStore();
-  const breedTicket = new URLSearchParams(location.search).has('ticket');
-  const hasBreedSession = typeof window !== 'undefined' && Boolean(sessionStorage.getItem(breedSessionStorageKey));
-
-  if (location.pathname === '/breeding' && (breedTicket || hasBreedSession)) {
-    return <QueryProvider><BreedPortal /></QueryProvider>;
-  }
 
   if (authState === 'loading') {
     return (
@@ -48,17 +89,10 @@ export const AppContent: React.FC = () => {
   }
 
   return (
-    <QueryProvider>
-      <AppLayout>
-        <ErrorBoundary key={location.pathname}>
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center p-12 text-sm font-semibold text-slate-500">
-                <LoaderCircle className="mr-2 animate-spin text-sky-500" size={17} />
-                {t('auth.loadingPage')}
-              </div>
-            }
-          >
+    <AppLayout>
+      <ErrorBoundary key={location.pathname}>
+        <DialogProvider>
+          <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               {appRoutes.map((route) => (
@@ -67,9 +101,9 @@ export const AppContent: React.FC = () => {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </Suspense>
-        </ErrorBoundary>
-      </AppLayout>
-    </QueryProvider>
+        </DialogProvider>
+      </ErrorBoundary>
+    </AppLayout>
   );
 };
 
@@ -211,9 +245,7 @@ const UnavailableGate: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
 function App() {
   return (
     <BrowserRouter>
-      <ServerStoreProvider>
-        <AppContent />
-      </ServerStoreProvider>
+      <AppContent />
     </BrowserRouter>
   );
 }

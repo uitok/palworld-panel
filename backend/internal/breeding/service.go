@@ -174,11 +174,13 @@ func (s *Service) Submit(ctx context.Context, subject string, input SubmitInput,
 			"slot_index": pal.SlotIndex, "location_type": pal.LocationType,
 		})
 	}
+	customStamps := make([]string, 0, len(input.CustomContainerIDs))
 	for _, containerID := range input.CustomContainerIDs {
 		container, err := s.store.GetCustomPalContainer(ctx, subject, containerID)
 		if err != nil {
 			return db.Job{}, fmt.Errorf("custom pal container %s is unavailable: %w", containerID, err)
 		}
+		customStamps = append(customStamps, container.ID+"@"+container.UpdatedAt)
 		var customPals []saveindex.Pal
 		if err := json.Unmarshal([]byte(container.PalsJSON), &customPals); err != nil {
 			return db.Job{}, fmt.Errorf("custom pal container %s is invalid: %w", containerID, err)
@@ -201,15 +203,19 @@ func (s *Service) Submit(ctx context.Context, subject string, input SubmitInput,
 	if source, sourceErr := s.store.ActiveSaveSource(ctx); sourceErr == nil {
 		sourceID = source.ID
 	}
+	cacheFingerprint := index.Snapshot.Fingerprint
+	if len(customStamps) > 0 {
+		cacheFingerprint = cacheFingerprint + "|custom:" + strings.Join(customStamps, ",")
+	}
 	requestJSON, _ := json.Marshal(input)
-	if cached, cacheErr := s.store.FindCachedBreedingResult(ctx, sourceID, index.Snapshot.Fingerprint, string(requestJSON)); cacheErr == nil {
+	if cached, cacheErr := s.store.FindCachedBreedingResult(ctx, sourceID, cacheFingerprint, string(requestJSON)); cacheErr == nil {
 		job, err := s.store.CreateJob(ctx, id.New("breed"), "breeding", "已命中相同存档与设置的缓存结果")
 		if err != nil {
 			return db.Job{}, err
 		}
 		if err := s.store.CreateBreedingResult(ctx, db.BreedingResult{
 			ID: id.New("result"), JobID: job.ID, Subject: subject, SourceID: sourceID,
-			Fingerprint: index.Snapshot.Fingerprint, RequestJSON: string(requestJSON), ResultJSON: cached.ResultJSON, Status: "completed",
+			Fingerprint: cacheFingerprint, RequestJSON: string(requestJSON), ResultJSON: cached.ResultJSON, Status: "completed",
 		}); err != nil {
 			return db.Job{}, err
 		}
@@ -231,7 +237,7 @@ func (s *Service) Submit(ctx context.Context, subject string, input SubmitInput,
 	}
 	if err := s.store.CreateBreedingResult(ctx, db.BreedingResult{
 		ID: id.New("result"), JobID: job.ID, Subject: subject, SourceID: sourceID,
-		Fingerprint: index.Snapshot.Fingerprint, RequestJSON: string(requestJSON), Status: "queued",
+		Fingerprint: cacheFingerprint, RequestJSON: string(requestJSON), Status: "queued",
 	}); err != nil {
 		_ = s.store.UpdateJobWithCode(ctx, job.ID, "failed", 0, "保存配种任务失败", err.Error(), "breeding_store_failed")
 		return db.Job{}, err
@@ -257,6 +263,9 @@ func (s *Service) run(jobID string, payload map[string]any, billing *Billing) {
 	for {
 		select {
 		case <-ctx.Done():
+			cancelCtx, cancelBridge := context.WithTimeout(context.Background(), 5*time.Second)
+			_, _ = s.request(cancelCtx, http.MethodDelete, "/v1/jobs/"+url.PathEscape(jobID), nil)
+			cancelBridge()
 			s.fail(jobID, "palcalc_timeout", ctx.Err())
 			s.settleBilling(billing, false)
 			return
@@ -354,6 +363,9 @@ func (s *Service) request(ctx context.Context, method, path string, payload any)
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if token := strings.TrimSpace(s.cfg.InternalToken); token != "" {
+		req.Header.Set("X-PalPanel-Internal-Token", token)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {

@@ -102,6 +102,8 @@ if [[ "$(id -u)" -eq 0 ]]; then
     "$PALPANEL_SYSTEM_DATA_DIR/wineprefix"
   PATH="$fake_bin:$PATH" PALPANEL_FAKE_DOCKER_USER=1000:989 \
     "$candidate_dir/palpanelctl" install --docker >/dev/null
+  # A later upgrade should preserve those mounts without a fresh group grant.
+  "$candidate_dir/palpanelctl" install >/dev/null
 else
   "$candidate_dir/palpanelctl" install >/dev/null
 fi
@@ -118,6 +120,7 @@ fi
 [[ "$(stat -c '%a' "$PALPANEL_SYSTEM_DATA_DIR/docker-client")" == "700" ]]
 if [[ "$(id -u)" -eq 0 ]]; then
   [[ "$(stat -c '%U:%G' "$PALPANEL_SYSTEM_DATA_DIR/docker-client")" == "$service_user:$service_user" ]]
+  [[ "$(stat -c '%U:%G' "$PALPANEL_SYSTEM_DATA_DIR")" == "$service_user:$service_user" ]]
   [[ "$(stat -c '%u:%g' "$PALPANEL_SYSTEM_DATA_DIR/server")" == "1000:989" ]]
   [[ "$(stat -c '%u:%g' "$PALPANEL_SYSTEM_DATA_DIR/logs")" == "1000:989" ]]
   [[ "$(stat -c '%u:%g' "$PALPANEL_SYSTEM_DATA_DIR/wineprefix")" == "1000:989" ]]

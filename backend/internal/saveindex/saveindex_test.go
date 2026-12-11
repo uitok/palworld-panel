@@ -65,6 +65,62 @@ func TestRebuildWritesCacheAndCurrentReadsIt(t *testing.T) {
 	}
 }
 
+func TestSaveIndexKeepsCachesSeparateAcrossSourceChanges(t *testing.T) {
+	root, cfg := testConfig(t)
+	writeWorld(t, root, "server-save")
+	serverSidecar := successfulSidecar(t, "server player")
+	defer serverSidecar.Close()
+	cfg.SaveIndexerURL = serverSidecar.URL
+	server := NewManager(cfg)
+	_, serverStatus, err := server.Rebuild(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	importedWorld := t.TempDir()
+	if err := os.WriteFile(filepath.Join(importedWorld, "Level.sav"), []byte("imported-save"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	importSidecar := successfulSidecar(t, "imported player")
+	defer importSidecar.Close()
+	cfg.SaveIndexerURL = importSidecar.URL
+	active := NewManager(cfg)
+	active.SetSourcePath(importedWorld)
+	_, importStatus, err := active.Rebuild(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if serverStatus.CachePath == importStatus.CachePath {
+		t.Fatalf("both worlds use %q", serverStatus.CachePath)
+	}
+
+	// Equal mtimes must not let the last in-memory entry mask a world switch.
+	now := time.Now().Add(-time.Hour)
+	for _, path := range []string{serverStatus.CachePath, importStatus.CachePath} {
+		if err := os.Chtimes(path, now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, check := range []struct {
+		manager  *Manager
+		override string
+		nickname string
+		path     string
+	}{
+		{server, "", "server player", serverStatus.CachePath},
+		{active, importedWorld, "imported player", importStatus.CachePath},
+		{active, "", "server player", serverStatus.CachePath},
+		{active, importedWorld, "imported player", importStatus.CachePath},
+	} {
+		check.manager.SetSourcePath(check.override)
+		index, status, err := check.manager.Current(t.Context())
+		if err != nil || status.Stale || status.State != "ready" || status.CachePath != check.path ||
+			len(index.Players) != 1 || index.Players[0].Nickname != check.nickname {
+			t.Fatalf("Current(%q) = %v, %+v, %v; want ready cache for %s", check.override, index.Players, status, err, check.nickname)
+		}
+	}
+}
+
 func TestRebuildRetriesWhenSaveChangesDuringIndexing(t *testing.T) {
 	root, cfg := testConfig(t)
 	writeWorld(t, root, "level-one")
@@ -225,7 +281,7 @@ func TestRebuildFailureKeepsStaleCache(t *testing.T) {
 	if !status.Stale || status.State != "stale" || len(index.Players) != 1 {
 		t.Fatalf("expected stale cached index after failure, got status=%#v index=%#v", status, index)
 	}
-	cached, readErr := m.loadCache()
+	cached, readErr := readCacheFile(status.CachePath)
 	if readErr != nil {
 		t.Fatalf("loadCache after failure: %v", readErr)
 	}
@@ -253,7 +309,7 @@ func TestRebuildFailureWithoutCacheReturnsErrorState(t *testing.T) {
 	}
 }
 
-func TestStatusNormalizesLegacyErrorStaleCache(t *testing.T) {
+func TestSaveIndexMigratesMatchingLegacyCache(t *testing.T) {
 	root, cfg := testConfig(t)
 	writeWorld(t, root, "level-one")
 	m := NewManager(cfg)
@@ -277,7 +333,7 @@ func TestStatusNormalizesLegacyErrorStaleCache(t *testing.T) {
 			Containers:  []Container{},
 			MapEntities: []MapEntity{},
 		},
-		Status: Status{Enabled: true, State: "error", Stale: true, SourcePath: worldDir, Warnings: []string{"legacy warning"}, CachePath: m.cachePath()},
+		Status: Status{Enabled: true, State: "error", Stale: true, SourcePath: worldDir, Warnings: []string{"legacy warning"}, CachePath: m.cachePath("")},
 	}
 	b, err := json.MarshalIndent(cached, "", "  ")
 	if err != nil {
@@ -286,10 +342,31 @@ func TestStatusNormalizesLegacyErrorStaleCache(t *testing.T) {
 	if err := os.MkdirAll(cfg.SaveIndexCacheDir, 0o755); err != nil {
 		t.Fatalf("mkdir cache dir: %v", err)
 	}
-	if err := os.WriteFile(m.cachePath(), b, 0o644); err != nil {
+	if err := os.WriteFile(m.cachePath(""), b, 0o644); err != nil {
 		t.Fatalf("write cache: %v", err)
 	}
 
+	// A metadata match alone is not sufficient for a different source.
+	otherWorld := t.TempDir()
+	if err := os.WriteFile(filepath.Join(otherWorld, "Level.sav"), []byte("level-one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level, err := os.Stat(filepath.Join(worldDir, "Level.sav"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(otherWorld, "Level.sav"), level.ModTime(), level.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	m.SetSourcePath(otherWorld)
+	if _, otherFP, err := m.fingerprint(); err != nil || otherFP != fp {
+		t.Fatalf("expected matching fingerprint, got %q, %v", otherFP, err)
+	}
+	if _, status, err := m.Current(t.Context()); err != nil || status.State != "not_indexed" {
+		t.Fatalf("wrong world loaded legacy cache: status=%+v err=%v", status, err)
+	}
+
+	m.SetSourcePath("")
 	index, status, err := m.Current(t.Context())
 	if err != nil {
 		t.Fatalf("Current returned error: %v", err)
@@ -299,6 +376,15 @@ func TestStatusNormalizesLegacyErrorStaleCache(t *testing.T) {
 	}
 	if len(status.Warnings) == 0 || status.Warnings[0] != "legacy warning" {
 		t.Fatalf("legacy warnings were not preserved: %#v", status.Warnings)
+	}
+	if status.CachePath != m.cachePath(worldDir) {
+		t.Fatalf("legacy cache not migrated: %s", status.CachePath)
+	}
+	if _, err := os.Stat(status.CachePath); err != nil {
+		t.Fatalf("stat migrated cache: %v", err)
+	}
+	if _, err := os.Stat(m.cachePath("")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy cache still present: %v", err)
 	}
 }
 
@@ -578,15 +664,15 @@ func TestRebuildFailureKeepsStructuredErrorOnStaleCache(t *testing.T) {
 func TestSaveCacheAtomicallyReplacesCacheFile(t *testing.T) {
 	_, cfg := testConfig(t)
 	m := NewManager(cfg)
-	if err := m.saveCache("initial", EmptyIndex(), Status{State: "ready", Warnings: []string{}}); err != nil {
+	if err := m.saveCache("", "initial", EmptyIndex(), Status{State: "ready", Warnings: []string{}}); err != nil {
 		t.Fatal(err)
 	}
-	path := m.cachePath()
+	path := m.cachePath("")
 	snapshotPath := filepath.Join(cfg.SaveIndexCacheDir, "initial-cache-link.json")
 	if err := os.Link(path, snapshotPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.saveCache("replacement", EmptyIndex(), Status{State: "ready", Warnings: []string{}}); err != nil {
+	if err := m.saveCache("", "replacement", EmptyIndex(), Status{State: "ready", Warnings: []string{}}); err != nil {
 		t.Fatal(err)
 	}
 	for file, want := range map[string]string{snapshotPath: "initial", path: "replacement"} {
@@ -744,10 +830,11 @@ func TestLoadCacheUsesMemoryUntilFileMTimeChanges(t *testing.T) {
 	defer sidecar.Close()
 	cfg.SaveIndexerURL = sidecar.URL
 	m := NewManager(cfg)
-	if _, _, err := m.Rebuild(t.Context()); err != nil {
+	_, status, err := m.Rebuild(t.Context())
+	if err != nil {
 		t.Fatalf("Rebuild returned error: %v", err)
 	}
-	cachePath := filepath.Join(cfg.SaveIndexCacheDir, "index-cache.json")
+	cachePath := status.CachePath
 	st, err := os.Stat(cachePath)
 	if err != nil {
 		t.Fatalf("stat cache: %v", err)

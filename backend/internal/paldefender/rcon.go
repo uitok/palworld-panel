@@ -167,13 +167,13 @@ func (m Manager) executeRCON(ctx context.Context, command string) (string, error
 	dialer := net.Dialer{Timeout: rconTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", target)
 	if err != nil {
-		if m.cfg.DebugLogger != nil {
-			m.cfg.DebugLogger.Printf("paldefender rcon endpoint=%s command=%q state=failed error=%q", target, command, err.Error())
+		if logger := m.cfg.DebugLogger(); logger != nil {
+			logger.Printf("paldefender rcon endpoint=%s command=%q state=failed error=%q", target, command, err.Error())
 		}
 		return "", fmt.Errorf("%w: %v", ErrRCONUnavailable, err)
 	}
-	if m.cfg.DebugLogger != nil {
-		m.cfg.DebugLogger.Printf("paldefender rcon endpoint=%s command=%q state=connected", target, command)
+	if logger := m.cfg.DebugLogger(); logger != nil {
+		logger.Printf("paldefender rcon endpoint=%s command=%q state=connected", target, command)
 	}
 	defer conn.Close()
 	deadline := time.Now().Add(rconTimeout)

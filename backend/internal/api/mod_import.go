@@ -11,7 +11,7 @@ import (
 	"palpanel/internal/mods"
 )
 
-func (s Server) inspectModImport(c *gin.Context) {
+func (s *Server) inspectModImport(c *gin.Context) {
 	contentType := strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type")))
 	var inspection mods.ImportInspection
 	var err error
@@ -52,7 +52,7 @@ func (s Server) inspectModImport(c *gin.Context) {
 	ok(c, inspection)
 }
 
-func (s Server) selectModImportCandidate(c *gin.Context) {
+func (s *Server) selectModImportCandidate(c *gin.Context) {
 	var request struct {
 		CandidateID string `json:"candidate_id" binding:"required"`
 	}
@@ -68,7 +68,7 @@ func (s Server) selectModImportCandidate(c *gin.Context) {
 	ok(c, inspection)
 }
 
-func (s Server) startModImport(c *gin.Context) {
+func (s *Server) startModImport(c *gin.Context) {
 	var request struct {
 		InspectionID string `json:"inspection_id" binding:"required"`
 		CandidateID  string `json:"candidate_id"`

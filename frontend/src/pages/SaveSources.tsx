@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArchiveRestore, CheckCircle2, Database, FileArchive, Pencil, RefreshCw, Server, Trash2, Upload } from 'lucide-react';
+import { ArchiveRestore, ArrowRightLeft, CheckCircle2, Database, FileArchive, Pencil, RefreshCw, Server, Trash2, Upload } from 'lucide-react';
 import { getErrorMessage } from '../api/client';
 import { saveSourcesApi, type SaveImportInspection } from '../api/saveSources';
 import { MigrationWizardButton, SaveMigrationWizard } from '../components/save/SaveMigrationWizard';
+import { useDialogs } from '../components/ui/useDialogs';
+import { useI18n } from '../i18n';
+import type { SaveSource } from '../types';
+import { formatBytes } from '../utils/format';
 
 export const SaveSources: React.FC = () => {
+  const { confirm } = useDialogs();
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
@@ -14,7 +20,8 @@ export const SaveSources: React.FC = () => {
   const [candidateID, setCandidateID] = useState('');
   const [renamingID, setRenamingID] = useState('');
   const [renameValue, setRenameValue] = useState('');
-  const [showMigration, setShowMigration] = useState(false);
+  const [migrationSourceID, setMigrationSourceID] = useState<string | null>(null);
+  const [recentImport, setRecentImport] = useState<SaveSource | null>(null);
   const sources = useQuery({ queryKey: ['save-sources'], queryFn: saveSourcesApi.list });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['save-sources'] });
   const importMutation = useMutation({
@@ -25,12 +32,14 @@ export const SaveSources: React.FC = () => {
       }
       return saveSourcesApi.importInspected(current.id, name);
     },
-    onSuccess: () => {
+    onSuccess: (source) => {
       setFile(null);
       setName('');
       setInspection(null);
       setCandidateID('');
-      setNotice('存档已导入。激活后仅用于面板查看与分析（玩家、帕鲁、基地、配种计算），不会写回运行中的服务器。');
+      setNotice('');
+      setRecentImport(source);
+      setMigrationSourceID(source.id);
       void refresh();
     },
     onError: (error) => {
@@ -73,30 +82,46 @@ export const SaveSources: React.FC = () => {
   };
 
   const active = sources.data?.items.find((item) => item.active);
+  const sourceItems = sources.data?.items || [];
+  const migrationSources = recentImport && !sourceItems.some((item) => item.id === recentImport.id)
+    ? [...sourceItems, recentImport] : sourceItems;
+  const archived = Boolean(active && active.kind !== 'server');
   const status = sources.data?.active_status;
   return (
     <div className="page-shell">
       <div className="page-titlebar">
         <div><p className="eyebrow">Save workspace</p><h1>存档中心</h1><p>管理服务器存档和导入的本地存档，当前激活源会用于世界数据与配种计算。</p></div>
-        <div className="flex flex-wrap gap-2"><MigrationWizardButton onClick={() => setShowMigration(true)} /><button type="button" className="pp-button" onClick={() => void sources.refetch()}><RefreshCw size={15} />刷新</button></div>
+        <div className="flex flex-wrap gap-2"><MigrationWizardButton onClick={() => setMigrationSourceID(active?.id || sourceItems[0]?.id || '')} /><button type="button" className="pp-button" onClick={() => void sources.refetch()}><RefreshCw size={15} />刷新</button></div>
       </div>
 
       <section className="status-strip compact-status">
-        <div className="server-hero"><div><span className="eyebrow">当前数据源</span><h2>{active?.name || '尚未选择'}</h2><p>{status?.updated_at ? `索引更新于 ${new Date(status.updated_at).toLocaleString('zh-CN')}` : '等待首次索引'}</p></div><span className={`state-pill ${status?.state === 'ready' ? 'ok' : 'warn'}`}>{status?.state || 'unknown'}</span></div>
+        <div className="server-hero"><div><span className="eyebrow">当前数据源</span><h2>{active?.name || '尚未选择'}</h2>{active && <p>{archived ? '只读归档快照' : '实时服务器世界'}</p>}<p>{status?.updated_at ? `索引更新于 ${new Date(status.updated_at).toLocaleString('zh-CN')}` : '等待首次索引'}</p></div><span className={`state-pill ${status?.state === 'ready' ? 'ok' : 'warn'}`}>{status?.state || 'unknown'}</span></div>
         <Metric label="玩家" value={status?.counts.players || 0} />
         <Metric label="帕鲁" value={status?.counts.pals || 0} />
         <Metric label="基地" value={status?.counts.bases || 0} />
       </section>
 
+      {archived && <p role="status" className="pp-notice">此快照仅用于离线分析。玩家迁移向导的目标始终是服务器世界，迁移可能暂停服务器。</p>}
       {notice && <div className="pp-notice">{notice}</div>}
+      {recentImport && <div className="pp-notice flex items-center justify-between gap-2">
+        <span role="status">{t('saveMigration.importReady', { name: recentImport.name })}</span>
+        <button type="button" className="pp-button accent" onClick={() => setMigrationSourceID(recentImport.id)}>
+          <ArrowRightLeft size={14} />{t('saveMigration.deployOrMigrate')}
+        </button>
+      </div>}
 
-      {showMigration && <SaveMigrationWizard sources={sources.data?.items || []} activeSourceID={active?.id} onClose={() => setShowMigration(false)} />}
+      {migrationSourceID !== null && <SaveMigrationWizard
+        key={migrationSourceID}
+        sources={migrationSources}
+        activeSourceID={migrationSourceID || undefined}
+        onClose={() => setMigrationSourceID(null)}
+      />}
 
       <div className="content-grid two-column">
         <section className="pp-card">
           <div className="pp-card-head"><div><h2>可用存档</h2><p>服务器源始终跟踪 PalPanel 当前接管的世界。激活导入存档只切换面板查看/分析的数据源，不会部署到运行中的服务器。</p></div><Database size={18} /></div>
           <div className="source-list">
-            {(sources.data?.items || []).map((source) => (
+            {sourceItems.map((source) => (
               <article key={source.id} className={`source-row ${source.active ? 'active' : ''}`}>
                 <span className="source-icon">{source.kind === 'server' ? <Server size={18} /> : <FileArchive size={18} />}</span>
                 {renamingID === source.id ? (
@@ -111,7 +136,7 @@ export const SaveSources: React.FC = () => {
                     />
                   </div>
                 ) : (
-                  <div className="source-copy"><strong>{source.name}</strong><span>{source.kind === 'server' ? '当前服务器' : '本地归档导入'} · {source.active ? '正在使用' : '未激活'}</span></div>
+                  <div className="source-copy"><strong>{source.name}</strong><span>{source.kind === 'server' ? '实时服务器世界' : '只读归档快照'} · {source.active ? '正在使用' : '未激活'}</span></div>
                 )}
                 <div className="source-actions">
                   {renamingID === source.id ? <>
@@ -119,9 +144,19 @@ export const SaveSources: React.FC = () => {
                     <button type="button" className="pp-button" onClick={() => setRenamingID('')}>取消</button>
                   </> : <>
                     <button type="button" className="pp-button" onClick={() => { setRenamingID(source.id); setRenameValue(source.name); }}><Pencil size={14} />重命名</button>
+                    {source.kind === 'import' && <button type="button" className="pp-button accent" onClick={() => setMigrationSourceID(source.id)}>
+                      <ArrowRightLeft size={14} />{t('saveMigration.deployOrMigrate')}
+                    </button>}
                     {!source.active && <button type="button" className="pp-button accent" onClick={() => action.mutate({ type: 'activate', id: source.id })}><CheckCircle2 size={14} />激活</button>}
                     {source.active && <button type="button" className="pp-button" onClick={() => action.mutate({ type: 'rebuild', id: source.id })}><RefreshCw size={14} />重建</button>}
-                    {source.kind !== 'server' && !source.active && <button type="button" className="icon-danger" aria-label="删除存档" onClick={() => window.confirm('删除这个导入存档？') && action.mutate({ type: 'remove', id: source.id })}><Trash2 size={15} /></button>}
+                    {source.kind !== 'server' && !source.active && <button type="button" className="icon-danger" aria-label="删除存档" onClick={async () => {
+                      if (await confirm({ message: '删除这个导入存档？' })) action.mutate({ type: 'remove', id: source.id }, {
+                        onSuccess: () => {
+                          if (recentImport?.id === source.id) setRecentImport(null);
+                          if (migrationSourceID === source.id) setMigrationSourceID(null);
+                        },
+                      });
+                    }}><Trash2 size={15} /></button>}
                   </>}
                 </div>
               </article>
@@ -145,7 +180,7 @@ export const SaveSources: React.FC = () => {
                   <input type="radio" name="save-world-candidate" aria-label={`世界 ${label}`} value={candidate.id} disabled={!candidate.valid || importMutation.isPending} checked={candidateID === candidate.id} onChange={() => setCandidateID(candidate.id)} />
                   <div className="source-copy">
                     <strong>{label}</strong>
-                    <span>{candidate.relative_path} · {candidate.player_count} 名玩家 · {formatBytes(candidate.level_size)}</span>
+                    <span>{candidate.relative_path} · {candidate.player_count} 名玩家 · {formatBytes(candidate.level_size, { binary: true, maxUnit: 'MiB' })}</span>
                     {candidate.warnings.map((warning) => <span key={`warning-${warning}`} className="candidate-warning">警告：{readableCandidateError(warning)}</span>)}
                     {candidate.errors.map((error) => <span key={`error-${error}`} className="candidate-error">{readableCandidateError(error)}</span>)}
                   </div>
@@ -177,10 +212,4 @@ const readableCandidateError = (error: string): string => {
     if (error.includes(code)) return `${error} — ${hint}`;
   }
   return error;
-};
-
-const formatBytes = (value: number) => {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
-  return `${(value / 1024 / 1024).toFixed(1)} MiB`;
 };

@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 
@@ -19,17 +20,19 @@ import (
 )
 
 type Manager struct {
-	store   *db.Store
-	server  Server
-	palrest PalREST
-	jobs    *jobs.Executor
-	now     func() time.Time
+	store    *db.Store
+	server   Server
+	palrest  PalREST
+	jobs     *jobs.Executor
+	now      func() time.Time
+	updateMu *sync.Mutex
 }
 
 type Server interface {
 	Backup(context.Context) (db.Job, error)
 	SafeRestart(context.Context, int, string, server.RestartNotifier) (db.Job, error)
 	UpdateWithPreUpdate(context.Context, func(context.Context) error) (db.Job, error)
+	UpdateIfNeeded(context.Context, func(context.Context) error) (db.Job, error)
 	CheckVersion(context.Context) (db.Job, error)
 }
 
@@ -42,7 +45,7 @@ func New(store *db.Store, serverManager Server, restClient PalREST, executors ..
 	if len(executors) > 0 && executors[0] != nil {
 		executor = executors[0]
 	}
-	return Manager{store: store, server: serverManager, palrest: restClient, jobs: executor, now: time.Now}
+	return Manager{store: store, server: serverManager, palrest: restClient, jobs: executor, now: time.Now, updateMu: &sync.Mutex{}}
 }
 
 func (m Manager) Start(ctx context.Context) <-chan struct{} {
@@ -156,6 +159,11 @@ func (m Manager) save(ctx context.Context, item db.Schedule) (db.Schedule, error
 }
 
 func (m Manager) run(ctx context.Context, item db.Schedule) (db.Job, error) {
+	if isUpdateType(item.Type) {
+		// Keep the overlap check and submission together for scheduled updates.
+		m.updateMu.Lock()
+		defer m.updateMu.Unlock()
+	}
 	if running, err := m.hasRunningJob(ctx, item.Type); err == nil && running {
 		_ = m.alert(ctx, "info", "计划任务已跳过", "已有同类型任务正在执行: "+item.Type, item.ID)
 		next, _ := nextRun(item, m.currentTime().UTC())
@@ -180,6 +188,8 @@ func (m Manager) run(ctx context.Context, item db.Schedule) (db.Job, error) {
 		})
 	case "update":
 		job, err = m.server.UpdateWithPreUpdate(ctx, m.preUpdateHook())
+	case "smart_update":
+		job, err = m.server.UpdateIfNeeded(ctx, m.preUpdateHook())
 	case "version_check":
 		job, err = m.server.CheckVersion(ctx)
 	default:
@@ -247,11 +257,16 @@ func (m Manager) hasRunningJob(ctx context.Context, typ string) (bool, error) {
 		return false, err
 	}
 	for _, job := range jobs {
-		if job.Type == typ && (job.Status == "queued" || job.Status == "waiting" || job.Status == "running") {
+		sameType := job.Type == typ || (isUpdateType(typ) && isUpdateType(job.Type))
+		if sameType && (job.Status == "queued" || job.Status == "waiting" || job.Status == "running") {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func isUpdateType(typ string) bool {
+	return typ == "update" || typ == "smart_update"
 }
 
 func (m Manager) alert(ctx context.Context, severity, title, message, source string) error {
@@ -267,7 +282,7 @@ func (m Manager) alert(ctx context.Context, severity, title, message, source str
 
 func supportedType(typ string) bool {
 	switch typ {
-	case "save", "backup", "safe_restart", "update", "version_check":
+	case "save", "backup", "safe_restart", "update", "smart_update", "version_check":
 		return true
 	default:
 		return false

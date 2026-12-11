@@ -55,6 +55,15 @@ func ResolveRuntimeLayout(override string) (RuntimeLayout, error) {
 }
 
 func (c Config) ValidateManagedPath(path string, allowRoot bool) error {
+	return c.validateManagedPath(path, allowRoot, true)
+}
+
+// ValidateRuntimePath restricts panel storage to the startup runtime root.
+func (c Config) ValidateRuntimePath(path string) error {
+	return c.validateManagedPath(path, false, false)
+}
+
+func (c Config) validateManagedPath(path string, allowRoot, allowImportedServer bool) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("managed path is empty")
 	}
@@ -77,8 +86,9 @@ func (c Config) ValidateManagedPath(path string, allowRoot bool) error {
 		return fmt.Errorf("managed target must not equal runtime root: %s", targetAbs)
 	}
 	if !pathWithin(rootAbs, targetAbs) {
-		if c.ServerDirectoryImported() {
-			if err := validateImportedServerPath(c.ServerDirectory(), targetAbs); err == nil {
+		if allowImportedServer {
+			serverDir, imported := c.serverDirectory()
+			if imported && validateImportedServerPath(serverDir, targetAbs) == nil {
 				return nil
 			}
 		}

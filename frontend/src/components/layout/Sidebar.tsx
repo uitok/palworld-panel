@@ -104,7 +104,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobile = false, onNavigate }) 
         </NavLink>
         <NavLink to="/dashboard" onClick={onNavigate} className="pp-brandmark__copy" aria-hidden={collapsed}>
           <span className="pp-brandmark__name">{appConfig.brand}</span>
-          <span className="pp-brandmark__tag">dev · server control</span>
         </NavLink>
         {!mobile && (
           <button
@@ -113,6 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobile = false, onNavigate }) 
             className="pp-rail-toggle"
             title={collapsed ? t('nav.expand') : t('nav.collapse')}
             aria-label={collapsed ? t('nav.expand') : t('nav.collapse')}
+            aria-expanded={!collapsed}
           >
             {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
           </button>

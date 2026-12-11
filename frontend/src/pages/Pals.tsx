@@ -11,26 +11,32 @@ import { StatusBadge } from '../components/ui/StatusBadge';
 import { SaveIndexStatusBar } from '../components/ui/SaveIndexStatusBar';
 import { SaveDataTabs } from '../components/ui/SaveDataTabs';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useI18n, type TranslationKey } from '../i18n';
 
-const suitabilityText: Record<string, string> = {
-  Handiwork: '手工',
-  Transport: '搬运',
-  Watering: '浇水',
-  Planting: '播种',
-  Generating: '发电',
-  Gathering: '采集',
-  Lumbering: '伐木',
-  Mining: '采矿',
-  Cooling: '冷却',
-  Farming: '牧场',
-  Medicine: '制药',
+const suitabilityKeys: Partial<Record<string, TranslationKey>> = {
+  Handiwork: 'pals.handiwork',
+  Transport: 'pals.transporting',
+  Watering: 'pals.watering',
+  Planting: 'pals.planting',
+  Generating: 'pals.generatingElectricity',
+  Gathering: 'pals.gathering',
+  Lumbering: 'pals.lumbering',
+  Mining: 'pals.mining',
+  Cooling: 'pals.cooling',
+  Farming: 'pals.farming',
+  Medicine: 'pals.medicineProduction',
+};
+
+const workSuitabilityLabel = (type: string, t: (key: TranslationKey) => string) => {
+  const key = suitabilityKeys[type];
+  return key ? t(key) : type;
 };
 
 const pageSize = 50;
-const rarityText: Record<Pal['rarity'], string> = {
-  Common: '普通',
-  Rare: '稀有',
-  Boss: '首领',
+const rarityKeys: Record<Pal['rarity'], TranslationKey> = {
+  Common: 'pals.common',
+  Rare: 'pals.rare',
+  Boss: 'pals.boss',
 };
 const statusFilterByTab: Record<string, string | undefined> = {
   all: undefined,
@@ -41,6 +47,7 @@ const statusFilterByTab: Record<string, string | undefined> = {
 };
 
 export const Pals: React.FC = () => {
+  const { t } = useI18n();
   const { refreshKey } = useServerStore();
   const queryClient = useQueryClient();
   const [searchText, setSearchText] = useState('');
@@ -70,7 +77,7 @@ export const Pals: React.FC = () => {
   const rebuildMutation = useMutation({
     mutationFn: saveIndexApi.rebuild,
     onSuccess: () => {
-      setNotice('已触发存档索引重建');
+      setNotice(t('pals.saveIndexRebuildStarted'));
       setActionError(null);
       void queryClient.invalidateQueries({ queryKey: ['pals'] });
     },
@@ -94,13 +101,13 @@ export const Pals: React.FC = () => {
   };
 
   const headers = [
-    { key: 'name', label: '帕鲁 / 稀有度' },
-    { key: 'level', label: '等级' },
-    { key: 'health', label: '生命值' },
-    { key: 'suitability', label: '工作适应性' },
-    { key: 'owner', label: '所属玩家' },
-    { key: 'status', label: '状态' },
-    { key: 'actions', label: '操作', align: 'center' as const },
+    { key: 'name', label: t('pals.palRarity') },
+    { key: 'level', label: t('pals.level') },
+    { key: 'health', label: t('pals.health') },
+    { key: 'suitability', label: t('pals.workSuitability') },
+    { key: 'owner', label: t('pals.owner') },
+    { key: 'status', label: t('pals.status') },
+    { key: 'actions', label: t('pals.actions'), align: 'center' as const },
   ];
 
   return (
@@ -120,10 +127,10 @@ export const Pals: React.FC = () => {
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Summary label="全部帕鲁" value={pals.length} tone="emerald" />
-        <Summary label="工作中" value={pals.filter((pal) => pal.status === 'Working').length} tone="sky" />
-        <Summary label="受伤" value={pals.filter((pal) => pal.status === 'Injured').length} tone="amber" />
-        <Summary label="死亡" value={pals.filter((pal) => pal.status === 'Dead').length} tone="rose" />
+        <Summary label={t('pals.allPals')} value={pals.length} tone="emerald" />
+        <Summary label={t('pals.working')} value={pals.filter((pal) => pal.status === 'Working').length} tone="sky" />
+        <Summary label={t('pals.injured')} value={pals.filter((pal) => pal.status === 'Injured').length} tone="amber" />
+        <Summary label={t('pals.dead')} value={pals.filter((pal) => pal.status === 'Dead').length} tone="rose" />
       </div>
 
       <SaveIndexStatusBar
@@ -138,7 +145,7 @@ export const Pals: React.FC = () => {
         {loading && pals.length === 0 ? (
           <div className="py-12 text-center text-xs font-semibold text-slate-400">
             <RefreshCw className="mr-2 inline animate-spin text-sky-500" size={14} />
-            正在获取帕鲁数据...
+            {t('pals.loadingPalData')}
           </div>
         ) : (
           <DataTable
@@ -146,13 +153,13 @@ export const Pals: React.FC = () => {
             data={pals}
             searchText={searchText}
             onSearchChange={setSearchText}
-            searchPlaceholder="搜索帕鲁名称或所属玩家"
+            searchPlaceholder={t('pals.searchByPalNameOr')}
             tabs={[
-              { id: 'all', label: '全部' },
-              { id: 'working', label: '工作中' },
-              { id: 'battling', label: '战斗中' },
-              { id: 'injured', label: '受伤' },
-              { id: 'dead', label: '死亡' },
+              { id: 'all', label: t('pals.all') },
+              { id: 'working', label: t('pals.working') },
+              { id: 'battling', label: t('pals.battling') },
+              { id: 'injured', label: t('pals.injured') },
+              { id: 'dead', label: t('pals.dead') },
             ]}
             activeTab={activeFilterTab}
             onTabChange={setActiveFilterTab}
@@ -164,7 +171,7 @@ export const Pals: React.FC = () => {
               onPageChange: setPage,
             }}
             virtualized
-            emptyText={error ? '后端不可用或接口未实现' : '暂无帕鲁'}
+            emptyText={error ? t('pals.theBackendOrEndpointIs') : t('pals.noPals')}
             renderCard={(pal) => (
               <PalCard
                 key={pal.id}
@@ -202,7 +209,7 @@ export const Pals: React.FC = () => {
                         type="button"
                         onClick={() => unsupported(palsApi.heal(pal.id))}
                         className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
-                        aria-label="治疗帕鲁"
+                        aria-label={t('pals.healPal')}
                       >
                         <HeartPulse size={14} />
                       </button>
@@ -210,7 +217,7 @@ export const Pals: React.FC = () => {
                         type="button"
                         onClick={() => unsupported(palsApi.delete(pal.id))}
                         className="rounded-lg border border-rose-200 p-2 text-rose-500 hover:bg-rose-50"
-                        aria-label="释放帕鲁"
+                        aria-label={t('pals.releasePal')}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -247,7 +254,11 @@ const Summary: React.FC<{ label: string; value: number; tone: 'emerald' | 'sky' 
   );
 };
 
-const PalIdentity: React.FC<{ pal: Pal }> = ({ pal }) => (
+const PalIdentity: React.FC<{ pal: Pal }> = ({ pal }) => {
+  const { t, locale } = useI18n();
+  const rarityKey = rarityKeys[pal.rarity];
+  const rarity = locale === 'zh-CN' && pal.rarity_name ? pal.rarity_name : rarityKey ? t(rarityKey) : pal.rarity;
+  return (
   <div className="flex min-w-0 items-center gap-3" title={pal.character_id}>
     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200/50 bg-slate-100 text-xs font-semibold text-slate-600">
       {pal.name.charAt(0)}
@@ -256,11 +267,12 @@ const PalIdentity: React.FC<{ pal: Pal }> = ({ pal }) => (
       <p className="truncate text-xs font-bold text-slate-700">{pal.name}</p>
       <span className="mt-1 inline-flex rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-slate-500">
         {pal.nickname && pal.species_name ? `${pal.species_name} · ` : ''}
-        {pal.rarity_name || rarityText[pal.rarity]}
+        {rarity}
       </span>
     </div>
   </div>
-);
+  );
+};
 
 const HealthBar: React.FC<{ pal: Pal; hpPercent: number }> = ({ pal, hpPercent }) => (
   <div className="flex w-32 max-w-full flex-col gap-1.5">
@@ -279,7 +291,9 @@ const HealthBar: React.FC<{ pal: Pal; hpPercent: number }> = ({ pal, hpPercent }
   </div>
 );
 
-const Suitability: React.FC<{ pal: Pal }> = ({ pal }) => (
+const Suitability: React.FC<{ pal: Pal }> = ({ pal }) => {
+  const { t } = useI18n();
+  return (
   <div className="flex max-w-[220px] flex-wrap gap-1">
     {pal.work_suitability.map((work) => (
       <span
@@ -287,13 +301,15 @@ const Suitability: React.FC<{ pal: Pal }> = ({ pal }) => (
         className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200/50 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500"
       >
         <Hammer size={8} />
-        {suitabilityText[work.type] || work.type} Lv.{work.level}
+        {workSuitabilityLabel(work.type, t)} Lv.{work.level}
       </span>
     ))}
   </div>
-);
+  );
+};
 
 const PalCard: React.FC<{ pal: Pal; onHeal: () => void; onDelete: () => void }> = ({ pal, onHeal, onDelete }) => {
+  const { t } = useI18n();
   const hpPercent = Math.min(100, Math.max(0, (pal.health / Math.max(1, pal.max_health)) * 100));
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
@@ -307,13 +323,13 @@ const PalCard: React.FC<{ pal: Pal; onHeal: () => void; onDelete: () => void }> 
       <div className="mt-4">
         <Suitability pal={pal} />
       </div>
-      <p className="mt-3 truncate text-[11px] font-semibold text-slate-500">所属玩家: {pal.owner_nickname}</p>
+      <p className="mt-3 truncate text-[11px] font-semibold text-slate-500">{t('pals.owner2')}{pal.owner_nickname}</p>
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button type="button" onClick={onHeal} className="rounded-xl border border-slate-200 py-2 text-xs font-bold text-slate-600">
-          治疗
+          {t('pals.heal')}
         </button>
         <button type="button" onClick={onDelete} className="rounded-xl border border-rose-200 py-2 text-xs font-bold text-rose-600">
-          释放
+          {t('pals.release')}
         </button>
       </div>
     </div>

@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (s Server) registerRoutes(router *gin.Engine) {
+func (s *Server) registerRoutes(router *gin.Engine) {
 	router.GET("/api/health", s.health)
 	router.GET("/api/ready", s.ready)
 	authPublic := router.Group("/api/auth")
@@ -20,9 +20,10 @@ func (s Server) registerRoutes(router *gin.Engine) {
 	authPublic.POST("/login", s.login)
 	breed := router.Group("/api/breed")
 	breed.Use(SameOriginWrite())
-	breed.POST("/session/exchange", s.exchangeBreedSession)
-	breed.Use(s.breedSessionAuth())
+	breed.POST("/session/exchange", AuditMiddleware(s.store), s.exchangeBreedSession)
+	breed.Use(s.breedSessionAuth(), AuditMiddleware(s.store))
 	breed.GET("/me", s.breedSessionMe)
+	breed.GET("/events", s.breedEventStream)
 	breed.GET("/catalog", s.breedCatalog)
 	breed.GET("/history", s.breedHistory)
 	breed.GET("/presets", s.listBreedingPresets)
@@ -38,7 +39,7 @@ func (s Server) registerRoutes(router *gin.Engine) {
 	breed.POST("/jobs/:id/resume", s.breedControlJob("resume"))
 	breed.POST("/jobs/:id/cancel", s.breedControlJob("cancel"))
 	integration := router.Group("/api/integrations/astrbot")
-	integration.Use(s.astrBotSignatureAuth())
+	integration.Use(s.astrBotSignatureAuth(), AuditMiddleware(s.store))
 	integration.POST("/binding-challenges", s.astrBotBindingChallenge)
 	integration.POST("/quick-solves", s.astrBotQuickSolve)
 	integration.POST("/server-status", s.astrBotServerStatus)
@@ -55,18 +56,20 @@ func (s Server) registerRoutes(router *gin.Engine) {
 	s.registerFrontendRoutes(router)
 }
 
-func (s Server) registerSystemRoutes(api *gin.RouterGroup) {
+func (s *Server) registerSystemRoutes(api *gin.RouterGroup) {
 	api.GET("/auth/me", s.authMe)
 	api.POST("/auth/logout", s.logout)
 	api.PUT("/auth/password", s.changePassword)
 	api.GET("/auth/api-keys", s.listAPIKeys)
 	api.POST("/auth/api-keys", Require(PermSecurityWrite), s.createAPIKey)
 	api.DELETE("/auth/api-keys/:id", Require(PermSecurityWrite), s.revokeAPIKey)
+	api.GET("/events", requireEventStreamAdmin, s.adminEventStream)
 	api.GET("/jobs", s.listJobs)
 	api.GET("/jobs/:id", s.getJob)
 	api.GET("/audit-logs", Require(PermAuditRead), s.listAuditLogs)
 	api.GET("/system/debug", s.debugLoggingStatus)
 	api.PUT("/system/debug", Require(PermConfigWrite), s.putDebugLogging)
+	s.registerSelfUpdateRoutes(api)
 	api.GET("/settings/network-proxy", s.getNetworkProxyConfig)
 	api.PUT("/settings/network-proxy", Require(PermConfigWrite), s.putNetworkProxyConfig)
 	api.POST("/settings/network-proxy/test", Require(PermConfigWrite), s.testNetworkProxy)
@@ -79,10 +82,10 @@ func (s Server) registerSystemRoutes(api *gin.RouterGroup) {
 	api.POST("/schedules/:id/run", Require(PermServerControl), s.runSchedule)
 }
 
-func (s Server) registerServerRoutes(api *gin.RouterGroup) {
+func (s *Server) registerServerRoutes(api *gin.RouterGroup) {
 	api.GET("/community-servers", s.listCommunityServers)
 	api.GET("/community-servers/source-status", s.communityServersSourceStatus)
-	api.POST("/community-servers/refresh", Require(PermRead), s.refreshCommunityServers)
+	api.POST("/community-servers/refresh", Require(PermOpsTrigger), s.refreshCommunityServers)
 	api.GET("/server/status", s.serverStatus)
 	api.GET("/server/prerequisites", s.serverPrerequisites)
 	api.GET("/server/host", s.serverHost)
@@ -133,20 +136,23 @@ func (s Server) registerServerRoutes(api *gin.RouterGroup) {
 	api.POST("/server/shutdown", Require(PermServerControl), s.palPost("shutdown"))
 }
 
-func (s Server) registerContentRoutes(api *gin.RouterGroup) {
+func (s *Server) registerContentRoutes(api *gin.RouterGroup) {
 	api.GET("/config/palworld", Require(PermConfigWrite), s.getPalworldConfig)
 	api.PUT("/config/palworld", Require(PermConfigWrite), s.updatePalworldConfig)
 	api.POST("/config/palworld/apply", Require(PermConfigWrite), Require(PermServerControl), s.applyPalworldConfig)
 	api.GET("/config/palworld/schema", Require(PermConfigWrite), s.getPalworldConfigSchema)
 	api.POST("/config/palworld/validate", Require(PermConfigWrite), s.validatePalworldConfig)
 	api.GET("/mods", s.listMods)
-	api.POST("/mods/local/scan", Require(PermRead), s.scanLocalMods)
+	api.POST("/mods/local/scan", Require(PermOpsTrigger), s.scanLocalMods)
 	api.POST("/mods/local/findings/:id/actions", Require(PermModsWrite), s.actOnLocalModFinding)
 	api.GET("/mods/workshop/status", s.workshopStatus)
 	api.GET("/mods/workshop/auth/status", s.workshopAuthStatus)
-	api.POST("/mods/workshop/auth/start", Require(PermSecurityWrite), s.startWorkshopAuth)
-	api.POST("/mods/workshop/auth/verify", Require(PermSecurityWrite), s.verifyWorkshopAuth)
-	api.DELETE("/mods/workshop/auth/credentials", Require(PermSecurityWrite), s.clearWorkshopAuth)
+	api.POST("/mods/workshop/auth/start", Require(PermSecurityWrite), SameOriginWrite(), s.startWorkshopAuth)
+	api.POST("/mods/workshop/auth/verify", Require(PermSecurityWrite), SameOriginWrite(), s.verifyWorkshopAuth)
+	api.DELETE("/mods/workshop/auth/credentials", Require(PermSecurityWrite), SameOriginWrite(), s.clearWorkshopAuth)
+	api.POST("/mods/workshop/auth/qr/start", Require(PermSecurityWrite), SameOriginWrite(), s.startWorkshopQR)
+	api.GET("/mods/workshop/auth/qr/status", Require(PermSecurityWrite), s.workshopQRStatus)
+	api.DELETE("/mods/workshop/auth/qr", Require(PermSecurityWrite), SameOriginWrite(), s.cancelWorkshopQR)
 	api.GET("/mods/workshop/search", s.searchWorkshopMods)
 	api.GET("/mods/workshop/:id", s.getWorkshopMod)
 	api.POST("/mods/workshop/:id/translate", Require(PermModsWrite), s.translateWorkshopMod)
@@ -164,19 +170,42 @@ func (s Server) registerContentRoutes(api *gin.RouterGroup) {
 	api.POST("/ai/translation/test", Require(PermAIConfig), s.testAITranslationConfig)
 }
 
-func (s Server) registerSecurityRoutes(api *gin.RouterGroup) {
+func (s *Server) registerSecurityRoutes(api *gin.RouterGroup) {
 	api.GET("/security/paldefender/releases", s.palDefenderReleases)
 	api.GET("/security/paldefender/status", s.palDefenderStatus)
+	api.GET("/security/paldefender/capabilities", s.palDefenderCapabilities)
 	api.POST("/security/paldefender/install", Require(PermSecurityWrite), s.palDefenderInstall)
+	api.POST("/security/paldefender/install-archive", Require(PermSecurityWrite), s.palDefenderInstallArchive)
 	api.POST("/security/paldefender/update", Require(PermSecurityWrite), s.palDefenderUpdate)
 	api.POST("/security/paldefender/rollback", Require(PermSecurityWrite), s.palDefenderRollback)
 	api.GET("/security/paldefender/config", s.palDefenderGetConfig)
 	api.PUT("/security/paldefender/config", Require(PermSecurityWrite), s.palDefenderPutConfig)
 	api.POST("/security/paldefender/apply-preset", Require(PermSecurityWrite), s.palDefenderApplyPreset)
 	api.POST("/security/paldefender/rest-token", Require(PermSecurityWrite), s.palDefenderRESTToken)
+	api.DELETE("/security/paldefender/rest-token", Require(PermSecurityWrite), s.palDefenderRevokeRESTToken)
 	api.POST("/security/paldefender/reload-config", Require(PermSecurityWrite), s.palDefenderReloadConfig)
 	api.GET("/security/paldefender/gm/status", s.palDefenderGMStatus)
 	api.GET("/security/paldefender/gm/players", s.palDefenderGMPlayers)
+	api.POST("/security/paldefender/gm/batch/items", Require(PermPlayersWrite), s.palDefenderGMBatchItems)
+	api.POST("/security/paldefender/gm/batch/pals", Require(PermPlayersWrite), s.palDefenderGMBatchPals)
+	api.POST("/security/paldefender/gm/batch/progression", Require(PermPlayersWrite), s.palDefenderGMBatchProgression)
+	api.GET("/security/paldefender/gm/item-bundles", s.palDefenderGMListItemBundles)
+	api.POST("/security/paldefender/gm/item-bundles", Require(PermPlayersWrite), s.palDefenderGMCreateItemBundle)
+	api.PUT("/security/paldefender/gm/item-bundles/:id", Require(PermPlayersWrite), s.palDefenderGMUpdateItemBundle)
+	api.DELETE("/security/paldefender/gm/item-bundles/:id", Require(PermPlayersWrite), s.palDefenderGMDeleteItemBundle)
+	api.POST("/security/paldefender/gm/item-bundles/:id/send", Require(PermPlayersWrite), s.palDefenderGMSendItemBundle)
+	api.GET("/security/paldefender/gm/grant-history", Require(PermPlayersWrite), s.palDefenderGMGrantHistory)
+	api.POST("/security/paldefender/gm/grant-history/:id/resend", Require(PermPlayersWrite), s.palDefenderGMResendGrant)
+	api.POST("/security/paldefender/gm/summon/pal", Require(PermPlayersWrite), s.palDefenderGMSummonPal)
+	api.POST("/security/paldefender/gm/summon/npc", Require(PermPlayersWrite), s.palDefenderGMSummonNPC)
+	api.GET("/security/paldefender/gm/bases/unused", Require(PermPlayersWrite), s.palDefenderGMFindUnusedBases)
+	api.DELETE("/security/paldefender/gm/bases/:id", Require(PermPlayersWrite), s.palDefenderGMKillBaseID)
+	api.POST("/security/paldefender/gm/setting", Require(PermSecurityWrite), s.palDefenderGMRuntimeSetting)
+	api.POST("/security/paldefender/gm/banip", Require(PermSecurityWrite), s.palDefenderGMIPBan)
+	api.POST("/security/paldefender/gm/unbanip", Require(PermSecurityWrite), s.palDefenderGMIPUnban)
+	api.GET("/security/paldefender/gm/guilds/:id", Require(PermPlayersWrite), s.palDefenderGMGuild)
+	api.POST("/security/paldefender/gm/guilds/leader/:id", Require(PermPlayersWrite), s.palDefenderGMSetGuildLeader)
+	api.POST("/security/paldefender/gm/messages", Require(PermPlayersWrite), s.palDefenderGMWorldMessage)
 	api.GET("/security/paldefender/gm/items", s.palDefenderGMItems)
 	api.GET("/security/paldefender/gm/players/:id", s.palDefenderGMPlayer)
 	api.GET("/security/paldefender/gm/players/:id/inventory", s.palDefenderGMInventory)
@@ -222,7 +251,7 @@ func (s Server) registerSecurityRoutes(api *gin.RouterGroup) {
 	api.POST("/security/paldefender/admins/:id/toggle", Require(PermSecurityWrite), s.palDefenderSetAdmin)
 }
 
-func (s Server) registerWorldRoutes(api *gin.RouterGroup) {
+func (s *Server) registerWorldRoutes(api *gin.RouterGroup) {
 	api.GET("/save-sources", s.listSaveSources)
 	api.POST("/save-sources/import/inspect", Require(PermServerControl), s.inspectSaveSourceImport)
 	api.POST("/save-sources/import/inspect/:id/select", Require(PermServerControl), s.selectSaveSourceImportCandidate)
@@ -250,16 +279,16 @@ func (s Server) registerWorldRoutes(api *gin.RouterGroup) {
 	api.GET("/breeding/status", s.breedingStatus)
 	api.GET("/breeding/history", s.breedingHistory)
 	api.GET("/breeding/presets", s.listBreedingPresets)
-	api.POST("/breeding/presets", Require(PermRead), s.putBreedingPreset)
-	api.DELETE("/breeding/presets/:id", Require(PermRead), s.deleteBreedingPreset)
+	api.POST("/breeding/presets", Require(PermBreedingWrite), s.putBreedingPreset)
+	api.DELETE("/breeding/presets/:id", Require(PermBreedingWrite), s.deleteBreedingPreset)
 	api.GET("/breeding/custom-containers", s.listCustomPalContainers)
-	api.POST("/breeding/custom-containers", Require(PermRead), s.putCustomPalContainer)
-	api.DELETE("/breeding/custom-containers/:id", Require(PermRead), s.deleteCustomPalContainer)
-	api.POST("/breeding/jobs", Require(PermRead), s.submitBreedingJob)
+	api.POST("/breeding/custom-containers", Require(PermBreedingWrite), s.putCustomPalContainer)
+	api.DELETE("/breeding/custom-containers/:id", Require(PermBreedingWrite), s.deleteCustomPalContainer)
+	api.POST("/breeding/jobs", Require(PermBreedingWrite), s.submitBreedingJob)
 	api.GET("/breeding/jobs/:id/result", s.breedingResult)
-	api.POST("/breeding/jobs/:id/pause", Require(PermRead), s.controlBreedingJob("pause"))
-	api.POST("/breeding/jobs/:id/resume", Require(PermRead), s.controlBreedingJob("resume"))
-	api.POST("/breeding/jobs/:id/cancel", Require(PermRead), s.controlBreedingJob("cancel"))
+	api.POST("/breeding/jobs/:id/pause", Require(PermBreedingWrite), s.controlBreedingJob("pause"))
+	api.POST("/breeding/jobs/:id/resume", Require(PermBreedingWrite), s.controlBreedingJob("resume"))
+	api.POST("/breeding/jobs/:id/cancel", Require(PermBreedingWrite), s.controlBreedingJob("cancel"))
 	api.GET("/players/bans", s.listPlayerBans)
 	api.POST("/players/bans", Require(PermPlayersWrite), s.addPlayerBan)
 	api.DELETE("/players/bans/:steam_id", Require(PermPlayersWrite), s.deletePlayerBan)
@@ -272,7 +301,7 @@ func (s Server) registerWorldRoutes(api *gin.RouterGroup) {
 	api.GET("/players/:id", s.getSavePlayer)
 }
 
-func (s Server) registerFrontendRoutes(router *gin.Engine) {
+func (s *Server) registerFrontendRoutes(router *gin.Engine) {
 	registerFrontendFilesystem(router, s.webUI)
 }
 

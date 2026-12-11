@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -18,11 +19,27 @@ import (
 
 const ParserName = "palpanel-sav-cli-go"
 
+// Build indexes a save without a deadline. It keeps the original signature
+// for the CLI and existing callers.
 func Build(savePath string) (Index, error) {
+	return BuildContext(context.Background(), savePath)
+}
+
+// BuildContext indexes a save and stops with a CodeIndexCanceled error once
+// ctx is canceled or its deadline passes. The check runs between stages and
+// inside the directory walk, which are the only places that scale with the
+// size of the save tree.
+func BuildContext(ctx context.Context, savePath string) (Index, error) {
 	started := time.Now()
-	worldDir, err := FindWorldDir(savePath)
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(savePath, ParserName), canceled(err)
+	}
+	worldDir, err := findWorldDir(ctx, savePath)
 	if err != nil {
 		return EmptyIndex(savePath, ParserName), err
+	}
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
 	}
 	snapshot, err := CopySnapshot(worldDir)
 	if err != nil {
@@ -30,9 +47,15 @@ func Build(savePath string) (Index, error) {
 	}
 	defer os.RemoveAll(snapshot)
 
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
+	}
 	manifest, err := SnapshotManifest(snapshot)
 	if err != nil {
 		return EmptyIndex(worldDir, ParserName), err
+	}
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
 	}
 	levelData, err := os.ReadFile(filepath.Join(snapshot, "Level.sav"))
 	if err != nil {
@@ -46,11 +69,14 @@ func Build(savePath string) (Index, error) {
 		}
 		return EmptyIndex(worldDir, ParserName), ParserIncompatible("decode Level.sav: %v", err)
 	}
-	parsed, err := gvas.Read(gvasData)
+	parsed, err := gvas.ReadWithOptions(gvasData, gvas.ReadOptions{SkipProperty: skipUnusedWorldProperty})
 	if err != nil {
 		return EmptyIndex(worldDir, ParserName), ParserIncompatible("parse GVAS: %v", err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return EmptyIndex(worldDir, ParserName), canceled(err)
+	}
 	index := Normalize(parsed, worldDir)
 	normalizePlayerSaves(&index, filepath.Join(snapshot, "Players"))
 	index.Snapshot = manifest
@@ -59,7 +85,27 @@ func Build(savePath string) (Index, error) {
 	return index, nil
 }
 
+// Only these direct worldSaveData children feed Normalize. Keep the complete
+// contents of each retained section, especially MapObjectSaveData.
+func skipUnusedWorldProperty(path string) bool {
+	section, ok := strings.CutPrefix(path, ".worldSaveData.")
+	if !ok || strings.Contains(section, ".") {
+		return false
+	}
+	switch section {
+	case "GroupSaveDataMap", "CharacterSaveParameterMap", "BaseCampSaveData",
+		"ItemContainerSaveData", "CharacterContainerSaveData", "MapObjectSaveData":
+		return false
+	default:
+		return true
+	}
+}
+
 func FindWorldDir(path string) (string, error) {
+	return findWorldDir(context.Background(), path)
+}
+
+func findWorldDir(ctx context.Context, path string) (string, error) {
 	src, err := filepath.Abs(filepath.Clean(path))
 	if err != nil {
 		return "", err
@@ -79,6 +125,12 @@ func FindWorldDir(path string) (string, error) {
 	err = filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
+		}
+		// Abort the walk when the caller stopped waiting. The candidate list
+		// is only used when no Level.sav sits at the root, so it is not
+		// consulted for cancellation before this point.
+		if walkErr := ctx.Err(); walkErr != nil {
+			return canceled(walkErr)
 		}
 		if d.IsDir() {
 			name := strings.ToLower(d.Name())
@@ -126,7 +178,7 @@ func CopySnapshot(worldDir string) (string, error) {
 		return "", err
 	}
 	for _, src := range savs {
-		if err := copyFile(src, filepath.Join(snapshot, filepath.Base(src))); err != nil {
+		if err := copyFileStable(src, filepath.Join(snapshot, filepath.Base(src))); err != nil {
 			return "", err
 		}
 	}
@@ -148,7 +200,7 @@ func CopySnapshot(worldDir string) (string, error) {
 			// A player can disconnect or save again while the snapshot is copied.
 			// The player-save normalization stage reports the missing copy without
 			// invalidating the otherwise consistent Level.sav index.
-			_ = copyFile(src, filepath.Join(dest, player.Name()))
+			_ = copyFileStable(src, filepath.Join(dest, player.Name()))
 		}
 	}
 	if _, err := os.Stat(filepath.Join(snapshot, "Level.sav")); err != nil {
@@ -180,6 +232,30 @@ func SnapshotManifest(snapshot string) (Snapshot, error) {
 	}
 	out.Fingerprint = hex.EncodeToString(h.Sum(nil))
 	return out, nil
+}
+
+func copyFileStable(src, dst string) error {
+	backoffs := []time.Duration{150 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond}
+	var lastErr error
+	for attempt := 0; attempt <= len(backoffs); attempt++ {
+		before, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		if err := copyFile(src, dst); err != nil {
+			lastErr = err
+		} else {
+			after, statErr := os.Stat(src)
+			if statErr == nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime()) {
+				return nil
+			}
+			lastErr = fmt.Errorf("source save %s changed while copying", filepath.Base(src))
+		}
+		if attempt < len(backoffs) {
+			time.Sleep(backoffs[attempt])
+		}
+	}
+	return lastErr
 }
 
 func snapshotSaveFiles(directory string) []string {

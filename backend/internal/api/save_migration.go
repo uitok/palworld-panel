@@ -28,24 +28,30 @@ type saveMigrationInput struct {
 	SourceID               string                      `json:"source_id"`
 	TargetMode             string                      `json:"target_mode"`
 	Mappings               []saveMigrationMappingInput `json:"mappings"`
+	ReplaceExistingTargets bool                        `json:"replace_existing_targets"`
 	ExpectedFingerprint    string                      `json:"expected_fingerprint"`
+	ExpectedTargetID       string                      `json:"expected_target_id"`
 	ManualModeConfirmation string                      `json:"manual_mode_confirmation"`
 	Confirmation           string                      `json:"confirmation"`
 }
 
 type saveMigrationMappingPreview struct {
-	SourceUID  string `json:"source_uid"`
-	Nickname   string `json:"nickname"`
-	Level      int    `json:"level"`
-	SteamID    string `json:"steam_id"`
-	SteamUID   string `json:"steam_uid"`
-	NoSteamUID string `json:"nosteam_uid"`
-	TargetUID  string `json:"target_uid,omitempty"`
+	SourceUID          string `json:"source_uid"`
+	Nickname           string `json:"nickname"`
+	Level              int    `json:"level"`
+	SteamID            string `json:"steam_id"`
+	SteamUID           string `json:"steam_uid"`
+	NoSteamUID         string `json:"nosteam_uid"`
+	TargetUID          string `json:"target_uid,omitempty"`
+	ConflictPlayerName string `json:"conflict_player_name,omitempty"`
+	ConflictLevel      *int   `json:"conflict_level,omitempty"`
+	Replaceable        bool   `json:"replaceable,omitempty"`
 }
 
 type saveMigrationPreview struct {
 	Source                     db.SaveSource                 `json:"source"`
 	SourceFingerprint          string                        `json:"source_fingerprint"`
+	TargetID                   string                        `json:"target_id"`
 	TargetMode                 playeruid.Mode                `json:"target_mode"`
 	ModeSource                 string                        `json:"mode_source"`
 	ModeMatched                int                           `json:"mode_matched"`
@@ -55,30 +61,147 @@ type saveMigrationPreview struct {
 	Conflicts                  []string                      `json:"conflicts"`
 	Ready                      bool                          `json:"ready"`
 	SourcePath                 string                        `json:"-"`
+	TargetPath                 string                        `json:"-"`
 }
 
 var migrationUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-func (s Server) saveMigrationPlayers(c *gin.Context) {
-	source, index, _, err := s.loadMigrationSource(c.Request.Context(), c.Param("id"))
+const migrationLocalHostUID = "00000000-0000-0000-0000-000000000001"
+
+type migrationCandidate struct {
+	PlayerUID     string `json:"player_uid"`
+	Nickname      string `json:"nickname"`
+	Level         int    `json:"level"`
+	GuildName     string `json:"guild_name"`
+	SteamID       string `json:"steam_id"`
+	SteamIDSource string `json:"steam_id_source,omitempty"`
+	SteamUID      string `json:"steam_uid,omitempty"`
+	NoSteamUID    string `json:"nosteam_uid,omitempty"`
+	IsLocalHost   bool   `json:"is_local_host"`
+}
+
+func (s *Server) saveMigrationPlayers(c *gin.Context) {
+	ctx := c.Request.Context()
+	source, index, _, err := s.loadMigrationSource(ctx, c.Param("id"))
 	if err != nil {
 		failSaveMigration(c, err)
 		return
 	}
-	players := make([]gin.H, 0, len(index.Players))
-	for _, player := range index.Players {
-		players = append(players, gin.H{
-			"player_uid": player.PlayerUID,
-			"steam_id":   player.SteamID,
-			"nickname":   player.Nickname,
-			"level":      player.Level,
-			"guild_name": player.GuildName,
-		})
+	liveIndex := index
+	if source.ID != "server" {
+		targetPath, _ := s.server.MigrationTargetWorld()
+		liveIndex = s.migrationServerIndex(ctx, targetPath)
 	}
-	ok(c, gin.H{"source": source, "source_fingerprint": index.Snapshot.Fingerprint, "players": players})
+	known := append([]saveindex.Player(nil), liveIndex.Players...)
+	for _, player := range index.Players {
+		if _, err := playeruid.Calculate(player.SteamID); err == nil {
+			continue
+		}
+		for _, online := range s.onlinePlayers(c).Players {
+			known = append(known, saveindex.Player{PlayerUID: online.PlayerUID, Nickname: online.Nickname, SteamID: online.SteamID})
+		}
+		break
+	}
+	detection := detectMigrationUIDMode(liveIndex)
+	ok(c, gin.H{
+		"source": source, "source_fingerprint": index.Snapshot.Fingerprint, "target_mode": detection.Mode,
+		"players": migrationCandidates(index.Players, known),
+	})
 }
 
-func (s Server) previewSaveMigration(c *gin.Context) {
+type migrationSteamEvidence struct {
+	id        string
+	ambiguous bool
+}
+
+func addMigrationSteamEvidence(records map[string]migrationSteamEvidence, key, steamID string) {
+	if key == "" {
+		return
+	}
+	evidence, exists := records[key]
+	if exists && evidence.id != steamID {
+		evidence.ambiguous = true
+	} else {
+		evidence.id = steamID
+	}
+	records[key] = evidence
+}
+
+func migrationCandidates(players, known []saveindex.Player) []migrationCandidate {
+	names := make(map[string]int, len(players))
+	for _, player := range players {
+		names[migrationNicknameKey(player.Nickname)]++
+	}
+	byUID := make(map[string]migrationSteamEvidence)
+	for _, player := range known {
+		uid := migrationPlayerUID(player.PlayerUID)
+		if steamID := migrationSteamID(player.SteamID); steamID != "" && uid != migrationLocalHostUID {
+			addMigrationSteamEvidence(byUID, uid, steamID)
+		}
+	}
+	byName := make(map[string]migrationSteamEvidence)
+	for _, player := range known {
+		steamID := migrationSteamID(player.SteamID)
+		if steamID == "" {
+			evidence := byUID[migrationPlayerUID(player.PlayerUID)]
+			if !evidence.ambiguous {
+				steamID = evidence.id
+			}
+		}
+		addMigrationSteamEvidence(byName, migrationNicknameKey(player.Nickname), steamID)
+	}
+	candidates := make([]migrationCandidate, 0, len(players))
+	for _, player := range players {
+		uid := migrationPlayerUID(player.PlayerUID)
+		candidate := migrationCandidate{
+			PlayerUID: firstNonEmpty(uid, player.PlayerUID), Nickname: player.Nickname,
+			Level: player.Level, GuildName: player.GuildName, IsLocalHost: uid == migrationLocalHostUID,
+		}
+		if steamID := migrationSteamID(player.SteamID); steamID != "" {
+			candidate.SteamID, candidate.SteamIDSource = steamID, "direct"
+		} else if evidence := byUID[uid]; evidence.id != "" && !evidence.ambiguous {
+			candidate.SteamID, candidate.SteamIDSource = evidence.id, "uid_match"
+		} else if name := migrationNicknameKey(player.Nickname); name != "" && names[name] == 1 && !byUID[uid].ambiguous {
+			if evidence := byName[name]; evidence.id != "" && !evidence.ambiguous {
+				candidate.SteamID, candidate.SteamIDSource = evidence.id, "nickname_match"
+			}
+		}
+		if pair, err := playeruid.Calculate(candidate.SteamID); err == nil {
+			candidate.SteamUID, candidate.NoSteamUID = pair.Steam, pair.NoSteam
+		}
+		candidates = append(candidates, candidate)
+	}
+	return candidates
+}
+
+func migrationNicknameKey(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
+func migrationPlayerUID(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if len(value) == 32 {
+		value = value[:8] + "-" + value[8:12] + "-" + value[12:16] + "-" + value[16:20] + "-" + value[20:]
+	}
+	if !migrationUIDPattern.MatchString(value) {
+		return ""
+	}
+	return value
+}
+
+func migrationSteamID(value string) string {
+	value = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(value)), "steam_")
+	if _, err := playeruid.Calculate(value); err != nil {
+		return ""
+	}
+	return value
+}
+
+func (s *Server) previewSaveMigration(c *gin.Context) {
+	if c.Query("calculate_uids") == "true" {
+		calculateSaveMigrationUIDs(c)
+		return
+	}
 	var input saveMigrationInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		fail(c, http.StatusBadRequest, "migration_request_invalid", err.Error())
@@ -92,7 +215,28 @@ func (s Server) previewSaveMigration(c *gin.Context) {
 	ok(c, preview)
 }
 
-func (s Server) startSaveMigration(c *gin.Context) {
+// Calculate UID pairs for edited SteamIDs without reopening either world.
+func calculateSaveMigrationUIDs(c *gin.Context) {
+	var input struct {
+		SteamIDs []string `json:"steam_ids"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		fail(c, http.StatusBadRequest, "migration_request_invalid", err.Error())
+		return
+	}
+	pairs := make(map[string]playeruid.Pair, len(input.SteamIDs))
+	for _, steamID := range input.SteamIDs {
+		pair, err := playeruid.Calculate(steamID)
+		if err != nil {
+			fail(c, http.StatusBadRequest, "migration_steam_id_invalid", err.Error())
+			return
+		}
+		pairs[strings.TrimSpace(steamID)] = pair
+	}
+	ok(c, pairs)
+}
+
+func (s *Server) startSaveMigration(c *gin.Context) {
 	var input saveMigrationInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		fail(c, http.StatusBadRequest, "migration_request_invalid", err.Error())
@@ -105,10 +249,6 @@ func (s Server) startSaveMigration(c *gin.Context) {
 	preview, err := s.buildSaveMigrationPreview(c.Request.Context(), input)
 	if err != nil {
 		failSaveMigration(c, err)
-		return
-	}
-	if input.ExpectedFingerprint != "" && input.ExpectedFingerprint != preview.SourceFingerprint {
-		fail(c, http.StatusConflict, "migration_source_changed", "source save changed after preview; run the preview again")
 		return
 	}
 	if preview.RequiresManualConfirmation {
@@ -130,7 +270,8 @@ func (s Server) startSaveMigration(c *gin.Context) {
 		mappings = append(mappings, server.UIDMapping{SourceUID: mapping.SourceUID, TargetUID: mapping.TargetUID})
 	}
 	job, err := s.server.MigrateWorld(c.Request.Context(), server.SaveMigrationRequest{
-		SourcePath: preview.SourcePath, Mappings: mappings, Confirmation: input.Confirmation,
+		SourceID: preview.Source.ID, SourcePath: preview.SourcePath, Mappings: mappings,
+		ExpectedTargetPath: preview.TargetPath, Confirmation: input.Confirmation, ReplaceExistingTargets: input.ReplaceExistingTargets,
 	}, server.WorldMigrationHooks{
 		Prepare: func(ctx context.Context) error {
 			client := s.palworldREST()
@@ -145,6 +286,14 @@ func (s Server) startSaveMigration(c *gin.Context) {
 			s.invalidateSaveCaches()
 			s.invalidateSaveIndexes()
 		},
+		ValidateStage: func(ctx context.Context, worldPath string) error {
+			cfg := s.cfg
+			cfg.SaveIndexCacheDir = filepath.Join(filepath.Dir(worldPath), "validation-index")
+			manager := saveindex.NewManager(cfg)
+			manager.SetSourcePath(worldPath)
+			_, _, err := manager.Rebuild(ctx)
+			return err
+		},
 	})
 	if err != nil {
 		fail(c, http.StatusBadRequest, "migration_start_rejected", err.Error())
@@ -155,20 +304,45 @@ func (s Server) startSaveMigration(c *gin.Context) {
 	accepted(c, job)
 }
 
-func (s Server) buildSaveMigrationPreview(ctx context.Context, input saveMigrationInput) (saveMigrationPreview, error) {
+func (s *Server) buildSaveMigrationPreview(ctx context.Context, input saveMigrationInput) (saveMigrationPreview, error) {
 	source, sourceIndex, sourcePath, err := s.loadMigrationSource(ctx, strings.TrimSpace(input.SourceID))
 	if err != nil {
 		return saveMigrationPreview{}, err
 	}
-	if len(input.Mappings) == 0 {
-		return saveMigrationPreview{}, migrationError{"migration_mapping_required", "select at least one old player"}
+	if input.ExpectedFingerprint != "" && input.ExpectedFingerprint != sourceIndex.Snapshot.Fingerprint {
+		return saveMigrationPreview{}, migrationError{"migration_source_changed", "source save changed; reload the players and preview again"}
 	}
-	sourcePlayers := map[string]saveindex.Player{}
-	for _, player := range sourceIndex.Players {
-		sourcePlayers[strings.ToLower(player.PlayerUID)] = player
+	preview := saveMigrationPreview{
+		Source: source, SourceFingerprint: sourceIndex.Snapshot.Fingerprint, SourcePath: sourcePath,
+		TargetPath: sourcePath,
+		TargetMode: playeruid.ModeUnknown, ModeSource: "unproven",
+		Mappings: []saveMigrationMappingPreview{}, Conflicts: []string{},
+	}
+	if source.ID != "server" {
+		preview.TargetPath, err = s.server.MigrationTargetWorld()
+		if err != nil {
+			return saveMigrationPreview{}, migrationError{"migration_target_invalid", err.Error()}
+		}
+	}
+	// Bind approval to the destination without exposing its absolute path.
+	targetID := sha256.Sum256([]byte(preview.TargetPath))
+	preview.TargetID = hex.EncodeToString(targetID[:])
+	if input.ExpectedTargetID != "" && input.ExpectedTargetID != preview.TargetID {
+		return saveMigrationPreview{}, migrationError{"migration_target_changed", "the active server world changed; preview the deployment again"}
+	}
+	if len(input.Mappings) == 0 {
+		if source.ID == "server" {
+			return saveMigrationPreview{}, migrationError{"migration_mapping_required", "select at least one old player"}
+		}
+		preview.Ready = true
+		return preview, nil
 	}
 
-	detection, modeSource, serverPlayers := s.detectServerUIDMode(ctx)
+	liveIndex := sourceIndex
+	if source.ID != "server" {
+		liveIndex = s.migrationServerIndex(ctx, preview.TargetPath)
+	}
+	detection := detectMigrationUIDMode(liveIndex)
 	selectedMode := detection.Mode
 	requestedMode := strings.ToLower(strings.TrimSpace(input.TargetMode))
 	if requestedMode == "" || requestedMode == "auto" {
@@ -183,55 +357,79 @@ func (s Server) buildSaveMigrationPreview(ctx context.Context, input saveMigrati
 		return saveMigrationPreview{}, migrationError{"migration_mode_conflict", "selected target mode conflicts with the mode proven by the current server save"}
 	}
 
-	preview := saveMigrationPreview{
-		Source: source, SourceFingerprint: sourceIndex.Snapshot.Fingerprint, SourcePath: sourcePath,
-		TargetMode: selectedMode, ModeSource: modeSource, ModeMatched: detection.Matched, ModeTotal: detection.Total,
-		RequiresManualConfirmation: detection.Mode == playeruid.ModeUnknown,
-		Mappings:                   []saveMigrationMappingPreview{}, Conflicts: []string{},
+	preview.TargetMode, preview.ModeMatched, preview.ModeTotal = selectedMode, detection.Matched, detection.Total
+	preview.RequiresManualConfirmation = detection.Mode == playeruid.ModeUnknown
+	if !preview.RequiresManualConfirmation {
+		preview.ModeSource = "server_index"
+	}
+	onDisk, err := server.MigrationPlayerUIDs(sourcePath)
+	if err != nil {
+		return saveMigrationPreview{}, migrationError{"migration_source_players_unavailable", err.Error()}
+	}
+	if err := buildSaveMigrationPlan(&preview, sourceIndex.Players, onDisk, input.Mappings, input.ReplaceExistingTargets); err != nil {
+		return saveMigrationPreview{}, err
+	}
+	return preview, nil
+}
+
+func buildSaveMigrationPlan(preview *saveMigrationPreview, players []saveindex.Player, onDisk map[string]bool, mappings []saveMigrationMappingInput, replaceExistingTargets bool) error {
+	sourceByUID := make(map[string]saveindex.Player, len(players))
+	for _, player := range players {
+		if uid := migrationPlayerUID(player.PlayerUID); uid != "" {
+			sourceByUID[uid] = player
+		}
 	}
 	seenSources := map[string]bool{}
 	seenTargets := map[string]bool{}
-	for _, mapping := range input.Mappings {
+	for _, mapping := range mappings {
 		sourceUID := strings.ToLower(strings.TrimSpace(mapping.SourceUID))
 		if !migrationUIDPattern.MatchString(sourceUID) {
-			return saveMigrationPreview{}, migrationError{"migration_source_uid_invalid", "source_uid must be a canonical PlayerUID"}
+			return migrationError{"migration_source_uid_invalid", "source_uid must be a canonical PlayerUID"}
 		}
-		player, exists := sourcePlayers[sourceUID]
+		player, exists := sourceByUID[sourceUID]
 		if !exists {
-			return saveMigrationPreview{}, migrationError{"migration_player_not_found", "selected old player was not found in the source save: " + sourceUID}
+			return migrationError{"migration_player_not_found", "selected old player was not found in the source save: " + sourceUID}
 		}
 		if seenSources[sourceUID] {
-			return saveMigrationPreview{}, migrationError{"migration_duplicate_source", "the same old player was selected more than once"}
+			return migrationError{"migration_duplicate_source", "the same old player was selected more than once"}
 		}
 		seenSources[sourceUID] = true
 		pair, err := playeruid.Calculate(mapping.SteamID)
 		if err != nil {
-			return saveMigrationPreview{}, migrationError{"migration_steam_id_invalid", err.Error()}
+			return migrationError{"migration_steam_id_invalid", err.Error()}
 		}
-		targetUID := ""
-		if selectedMode != playeruid.ModeUnknown {
-			targetUID, _ = playeruid.UIDForMode(pair, selectedMode)
+		row := saveMigrationMappingPreview{
+			SourceUID: sourceUID, Nickname: player.Nickname, Level: player.Level, SteamID: strings.TrimSpace(mapping.SteamID),
+			SteamUID: pair.Steam, NoSteamUID: pair.NoSteam,
+		}
+		if preview.TargetMode != playeruid.ModeUnknown {
+			targetUID, _ := playeruid.UIDForMode(pair, preview.TargetMode)
+			row.TargetUID = targetUID
 			if sourceUID == targetUID {
 				preview.Conflicts = append(preview.Conflicts, player.Nickname+": target UID is identical to the old UID")
 			}
 			if seenTargets[targetUID] {
 				preview.Conflicts = append(preview.Conflicts, player.Nickname+": target UID is duplicated by another mapping")
 			}
-			if existing, exists := serverPlayers[targetUID]; exists {
-				preview.Conflicts = append(preview.Conflicts, player.Nickname+": target UID already exists in the current server save ("+firstNonEmpty(existing.Nickname, existing.PlayerUID)+")")
+			if existing, indexed := sourceByUID[targetUID]; targetUID != sourceUID && (indexed || onDisk[targetUID]) {
+				row.ConflictPlayerName = firstNonEmpty(existing.Nickname, targetUID)
+				if indexed {
+					row.ConflictLevel = &existing.Level
+				}
+				row.Replaceable = true
+				if !replaceExistingTargets {
+					preview.Conflicts = append(preview.Conflicts, player.Nickname+": target UID already exists in the source save ("+row.ConflictPlayerName+")")
+				}
 			}
 			seenTargets[targetUID] = true
 		}
-		preview.Mappings = append(preview.Mappings, saveMigrationMappingPreview{
-			SourceUID: sourceUID, Nickname: player.Nickname, Level: player.Level, SteamID: strings.TrimSpace(mapping.SteamID),
-			SteamUID: pair.Steam, NoSteamUID: pair.NoSteam, TargetUID: targetUID,
-		})
+		preview.Mappings = append(preview.Mappings, row)
 	}
-	preview.Ready = selectedMode != playeruid.ModeUnknown && len(preview.Conflicts) == 0
-	return preview, nil
+	preview.Ready = preview.TargetMode != playeruid.ModeUnknown && len(preview.Conflicts) == 0
+	return nil
 }
 
-func (s Server) loadMigrationSource(ctx context.Context, sourceID string) (db.SaveSource, saveindex.Index, string, error) {
+func (s *Server) loadMigrationSource(ctx context.Context, sourceID string) (db.SaveSource, saveindex.Index, string, error) {
 	if sourceID == "" {
 		return db.SaveSource{}, saveindex.EmptyIndex(), "", migrationError{"migration_source_required", "source_id is required"}
 	}
@@ -239,52 +437,68 @@ func (s Server) loadMigrationSource(ctx context.Context, sourceID string) (db.Sa
 	if err != nil {
 		return db.SaveSource{}, saveindex.EmptyIndex(), "", migrationError{"migration_source_not_found", "save source was not found"}
 	}
-	cfg := s.cfg
-	digest := sha256.Sum256([]byte(source.ID))
-	cfg.SaveIndexCacheDir = filepath.Join(s.cfg.SaveIndexCacheDir, "migration-"+hex.EncodeToString(digest[:8]))
-	manager := saveindex.NewManager(cfg)
-	if source.Kind == "import" {
-		if !pathWithin(s.cfg.SaveSourcesDir, source.Path) {
+	sourcePath := source.Path
+	switch source.Kind {
+	case "import":
+		if !pathWithin(s.cfg.SaveSourcesDir, sourcePath) {
 			return db.SaveSource{}, saveindex.EmptyIndex(), "", migrationError{"migration_source_unsafe", "imported save source path is outside the managed save directory"}
 		}
-		manager.SetSourcePath(source.Path)
+	case "server":
+		sourcePath, err = s.server.MigrationTargetWorld()
+		if err != nil || sourcePath == "" {
+			return db.SaveSource{}, saveindex.EmptyIndex(), "", migrationError{"migration_source_index_failed", "the active server world could not be found"}
+		}
+	default:
+		return db.SaveSource{}, saveindex.EmptyIndex(), "", migrationError{"migration_source_invalid", "select a server world or an imported save"}
 	}
+	manager := s.migrationIndexer(source.ID, sourcePath)
 	index, _, err := manager.Rebuild(ctx)
 	if err != nil {
 		return db.SaveSource{}, saveindex.EmptyIndex(), "", migrationError{"migration_source_index_failed", err.Error()}
 	}
-	sourcePath := source.Path
-	if source.Kind == "server" {
-		sourcePath = index.SourcePath
-	}
-	return source, index, sourcePath, nil
+	return source, index, index.SourcePath, nil
 }
 
-func (s Server) detectServerUIDMode(ctx context.Context) (playeruid.Detection, string, map[string]saveindex.Player) {
-	index, _, err := s.serverSaveIndex.Current(ctx)
-	if err != nil || len(index.Players) == 0 {
-		index, _, err = s.serverSaveIndex.Rebuild(ctx)
+func (s *Server) migrationIndexer(cacheKey, worldPath string) *saveindex.Manager {
+	cfg := s.cfg
+	digest := sha256.Sum256([]byte(cacheKey))
+	cfg.SaveIndexCacheDir = filepath.Join(cfg.SaveIndexCacheDir, "migration-"+hex.EncodeToString(digest[:8]))
+	manager := saveindex.NewManager(cfg)
+	manager.SetSourcePath(worldPath)
+	return manager
+}
+
+func (s *Server) migrationServerIndex(ctx context.Context, path string) saveindex.Index {
+	if path == "" {
+		return saveindex.EmptyIndex()
+	}
+	manager := s.serverSaveIndex
+	if indexedPath, _ := manager.FindWorldDir(); filepath.Clean(indexedPath) != filepath.Clean(path) {
+		manager = s.migrationIndexer("server", path)
+	}
+	index, status, err := manager.Current(ctx)
+	if err != nil || status.State != "ready" {
+		index, _, err = manager.Rebuild(ctx)
 	}
 	if err != nil {
-		return playeruid.Detection{Mode: playeruid.ModeUnknown}, "unproven", map[string]saveindex.Player{}
+		return saveindex.EmptyIndex()
 	}
+	return index
+}
+
+func detectMigrationUIDMode(index saveindex.Index) playeruid.Detection {
 	identities := make([]playeruid.Identity, 0, len(index.Players))
-	players := make(map[string]saveindex.Player, len(index.Players))
 	for _, player := range index.Players {
-		playerUID := strings.ToLower(strings.TrimSpace(player.PlayerUID))
-		if migrationUIDPattern.MatchString(playerUID) {
-			players[playerUID] = player
+		uid, steamID := migrationPlayerUID(player.PlayerUID), migrationSteamID(player.SteamID)
+		if steamID != "" && uid != "" && uid != migrationLocalHostUID {
+			identities = append(identities, playeruid.Identity{SteamID: steamID, PlayerUID: uid})
 		}
-		if strings.TrimSpace(player.SteamID) == "" || !migrationUIDPattern.MatchString(strings.ToLower(player.PlayerUID)) {
-			continue
-		}
-		identities = append(identities, playeruid.Identity{SteamID: player.SteamID, PlayerUID: player.PlayerUID})
 	}
 	detection, err := playeruid.DetectMode(identities)
-	if err != nil || detection.Mode == playeruid.ModeUnknown {
-		return playeruid.Detection{Mode: playeruid.ModeUnknown, Matched: detection.Matched, Total: detection.Total}, "unproven", players
+	if err != nil {
+		return playeruid.Detection{Mode: playeruid.ModeUnknown}
 	}
-	return detection, "server_index", players
+	return detection
 }
 
 type migrationError struct {
@@ -298,8 +512,11 @@ func failSaveMigration(c *gin.Context, err error) {
 	var migrationErr migrationError
 	if errors.As(err, &migrationErr) {
 		status := http.StatusBadRequest
-		if migrationErr.code == "migration_source_not_found" {
+		switch migrationErr.code {
+		case "migration_source_not_found":
 			status = http.StatusNotFound
+		case "migration_source_changed", "migration_target_changed":
+			status = http.StatusConflict
 		}
 		fail(c, status, migrationErr.code, migrationErr.message)
 		return

@@ -244,3 +244,20 @@ func useNativeWorkshopAuth(t *testing.T, store *db.Store) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorkshopClearCredentialsAlsoClearsQR(t *testing.T) {
+	manager, store := newImportTestManager(t)
+	useNativeWorkshopAuth(t, store)
+	qr := &fakeWorkshopDepot{status: steamcmd.LoginStatus{QRSupported: true, LoggedIn: true, AuthMethod: "qr"}}
+	manager.depot = qr
+	if err := store.SetKV(t.Context(), workshopSteamAccountKey, "fixture_user"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := manager.ClearWorkshopLogin(t.Context())
+	if err != nil || !qr.cleared || status.LoggedIn || status.PasswordConfigured || !status.QRSupported {
+		t.Fatalf("clear = %+v, %v, QR cleared %t", status, err, qr.cleared)
+	}
+	if account, _, err := store.GetKV(t.Context(), workshopSteamAccountKey); err != nil || account != "" {
+		t.Fatalf("saved account = %q, %v", account, err)
+	}
+}

@@ -20,6 +20,11 @@ x-success: &success
   content:
     application/json:
       schema: {$ref: '#/components/schemas/SuccessEnvelope'}
+x-job: &job
+  description: Current state of a job.
+  content:
+    application/json:
+      schema: {$ref: '#/components/schemas/JobEnvelope'}
 x-accepted: &accepted
   description: Asynchronous job accepted.
   content:
@@ -205,6 +210,11 @@ x-idempotency-key: &idempotencyKey
   required: true
   description: Unique key for one GM write intent. Reusing it with the same payload replays the result; a different payload returns HTTP 409.
   schema: {type: string, minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$'}
+x-gm-transport-parameter: &gmTransportParameter
+  name: transport
+  in: query
+  description: Chooses a single upstream transport. An operation is never retried on another transport.
+  schema: {type: string, enum: [rest, rcon], default: rest}
 x-name-parameter: &nameParameter
   name: name
   in: path
@@ -238,13 +248,34 @@ paths:
     post:
       operationId: refreshCommunityServers
       tags: [server]
-      x-palpanel-permission: read
+      x-palpanel-permission: 'ops:trigger'
       parameters: *communityServerQueryParameters
       responses: {'200': *communityServerResult, '400': *error, '401': *error, '403': *error, '429': *error, '502': *error, '503': *error}
   /health:
-    get: {operationId: getHealth, tags: [system], security: [], x-palpanel-permission: public, responses: {'200': *success}}
+    get:
+      operationId: getHealth
+      tags: [system]
+      security: []
+      x-palpanel-permission: public
+      responses:
+        '200':
+          description: Process health and build metadata.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthEnvelope'}
   /ready:
-    get: {operationId: getReadiness, tags: [system], security: [], x-palpanel-permission: public, responses: {'200': *success, '503': *error}}
+    get:
+      operationId: getReadiness
+      tags: [system]
+      security: []
+      x-palpanel-permission: public
+      responses:
+        '200':
+          description: Required directories and database are ready.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadinessEnvelope'}
+        '503': *error
   /auth/status:
     get:
       operationId: getAuthenticationStatus
@@ -307,16 +338,84 @@ paths:
   /auth/api-keys/{id}:
     parameters: [*idParameter]
     delete: {operationId: revokeDevelopmentKey, tags: [auth], x-palpanel-permission: 'security:write', responses: *writeResponses}
+  /events:
+    get: {operationId: streamAdminEvents, tags: [system], x-palpanel-permission: read, responses: *readResponses}
   /jobs:
-    get: {operationId: listJobs, tags: [system], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: listJobs
+      tags: [system]
+      x-palpanel-permission: read
+      responses:
+        '200':
+          description: Recent jobs, or null when there are no jobs.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobListEnvelope'}
+        '401': *error
+        '500': *error
   /jobs/{id}:
     parameters: [*idParameter]
-    get: {operationId: getJob, tags: [system], x-palpanel-permission: read, responses: *readResponses}
+    get: {operationId: getJob, tags: [system], x-palpanel-permission: read, responses: {'200': *job, '401': *error, '404': *error, '500': *error}}
   /audit-logs:
     get: {operationId: listAuditLogs, tags: [system], x-palpanel-permission: 'audit:read', responses: *readResponses}
   /system/debug:
     get: {operationId: getDebugLogging, tags: [system], x-palpanel-permission: read, responses: *readResponses}
     put: {operationId: updateDebugLogging, tags: [system], x-palpanel-permission: 'config:write', requestBody: *jsonRequest, responses: *writeResponses}
+  /system/update/check:
+    get:
+      operationId: checkSystemUpdate
+      tags: [system]
+      x-palpanel-permission: 'server:control'
+      description: |
+        Requires the administrator role. Revalidates the latest stable GitHub release through the configured
+        download proxy. The optional mirror is used for asset downloads and must match the host's
+        PALPANEL_UPDATE_MIRROR HTTPS prefix. Linux system service installations require a host-provisioned
+        PALPANEL_SYSTEM_UPDATE_HELPER that delegates validated arguments to the fixed palpanelctl self-update
+        entry point in a separate privileged unit. On Windows the packaged launcher and the interactive user's
+        permission to register scheduled tasks are required.
+      parameters:
+        - name: mirror
+          in: query
+          schema: {type: string}
+        - name: local_only
+          in: query
+          description: Return installed version, updater status, and rollback pre-flight without contacting GitHub.
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Release and local pre-flight status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemUpdateCheckEnvelope'}
+        '400': *error
+        '401': *error
+        '403': *error
+        '502': *error
+  /system/update/apply:
+    post:
+      operationId: applySystemUpdate
+      tags: [system]
+      x-palpanel-permission: 'server:control'
+      description: |
+        Requires the administrator role. Queues the requested stable release or the previous known release.
+        The accepted response confirms scheduling. Poll /health during the restart and verify that the
+        reported version matches target_version before treating the operation as successful.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SystemUpdateApply'}
+      responses:
+        '202':
+          description: An update or rollback was queued.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemUpdateApplyEnvelope'}
+        '400': *error
+        '401': *error
+        '403': *error
+        '409': *error
+        '502': *error
   /settings/network-proxy:
     get: {operationId: getNetworkProxyConfig, tags: [system], x-palpanel-permission: read, responses: {'200': *networkProxyConfig, '401': *error, '500': *error}}
     put:
@@ -374,7 +473,18 @@ paths:
     parameters: [*idParameter]
     post: {operationId: runSchedule, tags: [system], x-palpanel-permission: 'server:control', responses: *writeResponses}
   /server/status:
-    get: {operationId: getServerStatus, tags: [server], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: getServerStatus
+      tags: [server]
+      x-palpanel-permission: read
+      responses:
+        '200':
+          description: Managed server installation, runtime, and process state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ServerStatusEnvelope'}
+        '401': *error
+        '500': *error
   /server/prerequisites:
     get: {operationId: getServerPrerequisites, tags: [server], x-palpanel-permission: read, responses: *readResponses}
   /server/host:
@@ -547,7 +657,7 @@ paths:
     post:
       operationId: scanLocalMods
       tags: [content]
-      x-palpanel-permission: read
+      x-palpanel-permission: 'ops:trigger'
       responses: {'200': *localModScan, '401': *error, '403': *error, '500': *error}
   /mods/local/findings/{id}/actions:
     parameters: [*idParameter]
@@ -570,7 +680,7 @@ paths:
       x-palpanel-permission: read
       responses:
         '200':
-          description: SteamCMD Workshop authentication status. Secret credential contents are never returned.
+          description: Workshop authentication status for SteamCMD or DepotDownloader. Secret credential contents are never returned.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SteamWorkshopAuthStatusEnvelope'}
@@ -597,6 +707,7 @@ paths:
         '401': *error
         '403': *error
         '409': *error
+        '429': *error
         '502': *error
         '504': *error
   /mods/workshop/auth/verify:
@@ -618,6 +729,7 @@ paths:
         '401': *error
         '403': *error
         '409': *error
+        '429': *error
         '502': *error
         '504': *error
   /mods/workshop/auth/credentials:
@@ -627,13 +739,56 @@ paths:
       x-palpanel-permission: 'security:write'
       responses:
         '200':
-          description: Saved Steam Workshop credentials were removed from the current host.
+          description: Saved SteamCMD credentials and the DepotDownloader QR authorization were removed from the current host.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SteamWorkshopAuthStatusEnvelope'}
         '401': *error
         '403': *error
         '502': *error
+  /mods/workshop/auth/qr/start:
+    post:
+      operationId: startWorkshopQRAuthentication
+      tags: [content]
+      x-palpanel-permission: 'security:write'
+      responses:
+        '200':
+          description: Current QR attempt. Poll status while DepotDownloader prepares or waits for a scan.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SteamWorkshopQRStatusEnvelope'}
+        '401': *error
+        '403': *error
+        '408': *error
+        '409': *error
+        '502': *error
+        '504': *error
+  /mods/workshop/auth/qr/status:
+    get:
+      operationId: getWorkshopQRAuthenticationStatus
+      tags: [content]
+      x-palpanel-permission: 'security:write'
+      responses:
+        '200':
+          description: Current QR attempt, including the latest challenge URL if a scan is pending.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SteamWorkshopQRStatusEnvelope'}
+        '401': *error
+        '403': *error
+  /mods/workshop/auth/qr:
+    delete:
+      operationId: cancelWorkshopQRAuthentication
+      tags: [content]
+      x-palpanel-permission: 'security:write'
+      responses:
+        '200':
+          description: QR attempt stopped. Previously saved Workshop credentials are retained.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SteamWorkshopQRStatusEnvelope'}
+        '401': *error
+        '403': *error
   /mods/workshop/search:
     get: {operationId: searchWorkshop, tags: [content], x-palpanel-permission: read, responses: *readResponses}
   /mods/workshop/{id}:
@@ -684,6 +839,13 @@ paths:
     post: {operationId: downloadWorkshopItem, tags: [content], x-palpanel-permission: 'mods:write', requestBody: *jsonRequest, responses: *writeResponses}
   /mods/configurations:
     get: {operationId: listModConfigurations, tags: [content], x-palpanel-permission: read, responses: {'200': *modConfigAdapters, '401': *error}}
+  /mods/configurations/preview:
+    post:
+      operationId: previewModConfiguration
+      tags: [content]
+      x-palpanel-permission: read
+      requestBody: *jsonRequest
+      responses: {'200': *success, '400': *error, '401': *error, '413': *error}
   /mods/configurations/{adapter}:
     parameters: [{name: adapter, in: path, required: true, schema: {type: string}}]
     get:
@@ -809,8 +971,39 @@ paths:
     get: {operationId: listPalDefenderReleases, tags: [security], x-palpanel-permission: read, responses: *readResponses}
   /security/paldefender/status:
     get: {operationId: getPalDefenderStatus, tags: [security], x-palpanel-permission: read, responses: *readResponses}
+  /security/paldefender/capabilities:
+    get:
+      operationId: getPalDefenderCapabilities
+      tags: [security]
+      x-palpanel-permission: 'read'
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderCapabilities'}}}}}}
+        '401': *error
+        '500': *error
   /security/paldefender/install:
     post: {operationId: installPalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
+  /security/paldefender/install-archive:
+    post:
+      operationId: installPalDefenderArchive
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: PalDefender ZIP archive (up to 64 MiB).}
+      responses:
+        '200': {description: 'Installed PalDefender status.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderInstallationStatus'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '409': *error
+        '413': *error
+        '500': *error
   /security/paldefender/update:
     post: {operationId: updatePalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/rollback:
@@ -822,10 +1015,355 @@ paths:
     post: {operationId: applyPalDefenderPreset, tags: [security], x-palpanel-permission: 'security:write', requestBody: *jsonRequest, responses: *writeResponses}
   /security/paldefender/rest-token:
     post: {operationId: createPalDefenderToken, tags: [security], x-palpanel-permission: 'security:write', requestBody: *jsonRequest, responses: *writeResponses}
+    delete:
+      operationId: revokePalDefenderToken
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderRESTTokenRevokeRequest'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderRESTTokenRevocation'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
   /security/paldefender/reload-config:
     post: {operationId: reloadPalDefenderConfig, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/gm/status:
     get: {operationId: getPalDefenderGMStatus, tags: [security], x-palpanel-permission: read, responses: {'200': *success, '401': *error}}
+  /security/paldefender/gm/batch/items:
+    post:
+      operationId: batchGrantPalDefenderItems
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Uses one durable receipt per selected player. All-online targets are resolved once for the request.
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMBatchItems'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/batch/pals:
+    post:
+      operationId: batchGrantPalDefenderPals
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMBatchPals'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/batch/progression:
+    post:
+      operationId: batchGrantPalDefenderProgression
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMBatchProgression'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/item-bundles:
+    get:
+      operationId: listPalDefenderItemBundles
+      tags: [security]
+      x-palpanel-permission: 'read'
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMItemBundleList'}}}}}}
+        '401': *error
+        '500': *error
+    post:
+      operationId: createPalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMItemBundleWrite'}}}}
+      responses:
+        '201': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMItemBundle'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '500': *error
+  /security/paldefender/gm/item-bundles/{id}:
+    parameters: [*idParameter]
+    put:
+      operationId: updatePalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMItemBundleWrite'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMItemBundle'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '500': *error
+    delete:
+      operationId: deletePalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMDeleteResult'}}}}}}
+        '401': *error
+        '403': *error
+        '404': *error
+        '500': *error
+  /security/paldefender/gm/item-bundles/{id}/send:
+    parameters: [*idParameter]
+    post:
+      operationId: sendPalDefenderItemBundle
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMSendBundle'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/grant-history:
+    get:
+      operationId: listPalDefenderGrantHistory
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Returns up to 50 grants, newest first.
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantHistory'}}}}}}
+        '401': *error
+        '403': *error
+        '500': *error
+  /security/paldefender/gm/grant-history/{id}/resend:
+    parameters: [*idParameter]
+    post:
+      operationId: resendPalDefenderGrant
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Creates a new grant from the original payload. Omit targets to reuse the original recipient snapshot.
+      parameters: [*idempotencyKey]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMResendGrant'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/summon/pal:
+    post:
+      operationId: summonPalDefenderPal
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Summons a Pal at explicit world coordinates using REST or RCON.
+      parameters: [*idempotencyKey, *gmTransportParameter]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMSummonPal'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/summon/npc:
+    post:
+      operationId: summonPalDefenderNPC
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Summons an NPC at explicit world coordinates using REST or RCON.
+      parameters: [*idempotencyKey, *gmTransportParameter]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMSummonNPC'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/bases/unused:
+    get:
+      operationId: scanPalDefenderUnusedBases
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Returns the server report from the unused-base scan.
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMRCONResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/bases/{id}:
+    parameters: [*idParameter]
+    delete:
+      operationId: deletePalDefenderBase
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Deletes one base by its exact UUID using REST or RCON.
+      parameters: [*idempotencyKey, *gmTransportParameter]
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/setting:
+    post:
+      operationId: applyPalDefenderRuntimeSetting
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMRuntimeSetting'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMRCONResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/banip:
+    post:
+      operationId: banPalDefenderIPAddress
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMIPBan'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/unbanip:
+    post:
+      operationId: unbanPalDefenderIPAddress
+      tags: [security]
+      x-palpanel-permission: 'security:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMIPBan'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/guilds/{id}:
+    parameters: [*idParameter]
+    get:
+      operationId: getPalDefenderGuild
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: Reads live data for a guild UUID from PalDefender.
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/guilds/leader/{id}:
+    parameters: [*idParameter]
+    post:
+      operationId: setPalDefenderGuildLeader
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      description: The path id is the player to promote in their current guild.
+      parameters: [*idempotencyKey]
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMRCONResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
+  /security/paldefender/gm/messages:
+    post:
+      operationId: sendPalDefenderWorldMessage
+      tags: [security]
+      x-palpanel-permission: 'players:write'
+      parameters: [*idempotencyKey]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGMWorldMessage'}}}}
+      responses:
+        '200': {description: 'PalDefender operation result.', content: {application/json: {schema: {type: object, required: [ok, data], properties: {ok: {type: boolean}, data: {$ref: '#/components/schemas/PalDefenderGMWorldResult'}}}}}}
+        '400': *error
+        '401': *error
+        '403': *error
+        '404': *error
+        '409': *error
+        '500': *error
+        '502': *error
+        '503': *error
+        '504': *error
   /security/paldefender/gm/players:
     get: {operationId: listPalDefenderGMPlayers, tags: [security], x-palpanel-permission: read, responses: {'200': *success, '401': *error, '409': *error, '502': *error, '503': *error, '504': *error}}
   /security/paldefender/gm/items:
@@ -1017,7 +1555,18 @@ paths:
   /save/index/rebuild:
     post: {operationId: rebuildSaveIndex, tags: [world], x-palpanel-permission: 'server:control', responses: *writeResponses}
   /save-sources:
-    get: {operationId: listSaveSources, tags: [world], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: listSaveSources
+      tags: [world]
+      x-palpanel-permission: read
+      responses:
+        '200':
+          description: Known save sources and the active index status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaveSourceListEnvelope'}
+        '401': *error
+        '500': *error
   /save-sources/import/inspect:
     post:
       operationId: inspectSaveSourceImport
@@ -1118,34 +1667,36 @@ paths:
     get: {operationId: listBreedingHistory, tags: [world], x-palpanel-permission: read, responses: *readResponses}
   /breeding/presets:
     get: {operationId: listBreedingPresets, tags: [world], x-palpanel-permission: read, responses: *readResponses}
-    post: {operationId: saveBreedingPreset, tags: [world], x-palpanel-permission: read, requestBody: *jsonRequest, responses: *writeResponses}
+    post: {operationId: saveBreedingPreset, tags: [world], x-palpanel-permission: 'breeding:write', requestBody: *jsonRequest, responses: *writeResponses}
   /breeding/presets/{id}:
     parameters: [*idParameter]
-    delete: {operationId: deleteBreedingPreset, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    delete: {operationId: deleteBreedingPreset, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/custom-containers:
     get: {operationId: listCustomPalContainers, tags: [world], x-palpanel-permission: read, responses: *readResponses}
-    post: {operationId: saveCustomPalContainer, tags: [world], x-palpanel-permission: read, requestBody: *jsonRequest, responses: *writeResponses}
+    post: {operationId: saveCustomPalContainer, tags: [world], x-palpanel-permission: 'breeding:write', requestBody: *jsonRequest, responses: *writeResponses}
   /breeding/custom-containers/{id}:
     parameters: [*idParameter]
-    delete: {operationId: deleteCustomPalContainer, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    delete: {operationId: deleteCustomPalContainer, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/jobs:
-    post: {operationId: submitBreedingJob, tags: [world], x-palpanel-permission: read, requestBody: *jsonRequest, responses: *writeResponses}
+    post: {operationId: submitBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', requestBody: *jsonRequest, responses: *writeResponses}
   /breeding/jobs/{id}/result:
     parameters: [*idParameter]
     get: {operationId: getBreedingResult, tags: [world], x-palpanel-permission: read, responses: *readResponses}
   /breeding/jobs/{id}/pause:
     parameters: [*idParameter]
-    post: {operationId: pauseBreedingJob, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    post: {operationId: pauseBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/jobs/{id}/resume:
     parameters: [*idParameter]
-    post: {operationId: resumeBreedingJob, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    post: {operationId: resumeBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breeding/jobs/{id}/cancel:
     parameters: [*idParameter]
-    post: {operationId: cancelBreedingJob, tags: [world], x-palpanel-permission: read, responses: *writeResponses}
+    post: {operationId: cancelBreedingJob, tags: [world], x-palpanel-permission: 'breeding:write', responses: *writeResponses}
   /breed/session/exchange:
     post: {operationId: exchangeBreedSession, tags: [breeding], security: [], x-palpanel-permission: public, requestBody: *jsonRequest, responses: *writeResponses}
   /breed/me:
     get: {operationId: getBreedSessionPrincipal, tags: [breeding], security: [], x-palpanel-permission: breed-session, responses: *readResponses}
+  /breed/events:
+    get: {operationId: streamBreedSessionEvents, tags: [breeding], security: [], x-palpanel-permission: breed-session, responses: *readResponses}
   /breed/catalog:
     get: {operationId: getBreedSessionCatalog, tags: [breeding], security: [], x-palpanel-permission: breed-session, responses: *readResponses}
   /breed/history:
@@ -1262,13 +1813,66 @@ components:
       type: apiKey
       in: cookie
       name: palpanel_session
-      description: HttpOnly SameSite=Lax session cookie created by registration or login.
+      description: >-
+        HttpOnly SameSite=Lax session cookie created by registration or login.
+        Writes require a same-origin Origin or Referer header, or X-Requested-With
+        set to XMLHttpRequest when both are absent.
     developmentKey:
       type: http
       scheme: bearer
       bearerFormat: ppk_...
       description: 'Revocable development key supplied as Authorization: Bearer ppk_...'
   schemas:
+    SystemUpdateCheckItem:
+      type: object
+      required: [id, ok]
+      properties:
+        id: {type: string}
+        ok: {type: boolean}
+    SystemUpdateCheck:
+      type: object
+      required: [current_version, latest_tag, release_notes, platform, asset_name, asset_available, checksum_available, update_available, apply_available, rollback_available, configured_mirror, busy, checks]
+      properties:
+        current_version: {type: string}
+        latest_tag: {type: string}
+        release_notes: {type: string}
+        platform: {type: string}
+        asset_name: {type: string}
+        asset_available: {type: boolean}
+        checksum_available: {type: boolean}
+        update_available: {type: boolean}
+        apply_available: {type: boolean}
+        rollback_available: {type: boolean}
+        configured_mirror: {type: string}
+        busy: {type: boolean}
+        checks:
+          type: array
+          items: {$ref: '#/components/schemas/SystemUpdateCheckItem'}
+    SystemUpdateCheckEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {const: true}
+        data: {$ref: '#/components/schemas/SystemUpdateCheck'}
+    SystemUpdateApply:
+      type: object
+      description: Supply the checked latest tag and an optional mirror, or set rollback and omit both.
+      properties:
+        version: {type: string, maxLength: 100}
+        mirror: {type: string}
+        rollback: {type: boolean}
+    SystemUpdateApplyResult:
+      type: object
+      required: [target_version, rollback]
+      properties:
+        target_version: {type: string}
+        rollback: {type: boolean}
+    SystemUpdateApplyEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {const: true}
+        data: {$ref: '#/components/schemas/SystemUpdateApplyResult'}
     SaveIndexCounts:
       type: object
       required: [players, guilds, bases, pals, containers, map_entities]
@@ -1313,11 +1917,22 @@ components:
         online_stale: {type: boolean}
         gm_user_id: {type: string}
         last_online_time: {type: string}
-        location_x: {type: number}
-        location_y: {type: number}
-        location_z: {type: number}
-        inventory_summary: {type: object, additionalProperties: true}
-        ping: {type: number}
+        location_x: {type: number, description: Canonical X world coordinate.}
+        location_y: {type: number, description: Canonical Y world coordinate.}
+        location_z: {type: number, description: Canonical Z world coordinate.}
+        location:
+          description: Compatibility view of the same world coordinates.
+          type: object
+          required: [x, y, z]
+          properties:
+            x: {type: number}
+            y: {type: number}
+            z: {type: number}
+        x: {type: number, description: Legacy alias for location_x.}
+        y: {type: number, description: Legacy alias for location_y.}
+        z: {type: number, description: Legacy alias for location_z.}
+        inventory_summary: {anyOf: [{type: object, additionalProperties: true}, {type: 'null'}]}
+        ping: {anyOf: [{type: number}, {type: 'null'}]}
         ip: {type: string}
     PlayerDataView:
       type: object
@@ -1448,11 +2063,12 @@ components:
         admin_password: {$ref: '#/components/schemas/PalworldSecretConfigured'}
         server_password: {$ref: '#/components/schemas/PalworldSecretConfigured'}
     PalworldFormatIssue:
+      description: A formatting diagnostic for a specific PalWorldSettings.ini field.
       type: object
       required: [field, code, severity, message]
       properties:
         field: {type: string}
-        code: {type: string}
+        code: {type: string, description: Machine-readable diagnostic code.}
         severity: {type: string, enum: [warning, error]}
         message: {type: string}
     PalworldValidationIssue:
@@ -1489,7 +2105,7 @@ components:
       required: [valid, issues]
       properties:
         valid: {type: boolean}
-        issues: {type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}
+        issues: {anyOf: [{type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}, {type: 'null'}]}
     PalworldConfig:
       type: object
       required: [path, settings, revision_sha256, secret_state, format_issues, issues, pending_restart]
@@ -1499,7 +2115,7 @@ components:
         revision_sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
         secret_state: {$ref: '#/components/schemas/PalworldSecretState'}
         format_issues: {type: array, items: {$ref: '#/components/schemas/PalworldFormatIssue'}}
-        issues: {type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}
+        issues: {anyOf: [{type: array, items: {$ref: '#/components/schemas/PalworldValidationIssue'}}, {type: 'null'}]}
         pending_restart: {type: boolean}
         draft: {$ref: '#/components/schemas/PalworldConfigDraft'}
     PalworldConfigEnvelope:
@@ -1551,7 +2167,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        account_name: {type: string, minLength: 3, maxLength: 64, pattern: '^[A-Za-z0-9_]{3,64}$'}
+        account_name: {type: string, minLength: 3, maxLength: 64, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.@-]{1,62}[A-Za-z0-9_]$'}
         password: {type: string, format: password, minLength: 1, maxLength: 512, writeOnly: true}
         steam_guard_code: {type: string, minLength: 1, maxLength: 64, writeOnly: true}
     SteamWorkshopAuthStatus:
@@ -1569,6 +2185,19 @@ components:
         password_configured: {type: boolean}
         steam_guard_required: {type: boolean}
         message: {type: string}
+        auth_method: {type: string, enum: [password, qr]}
+        qr_supported: {type: boolean}
+    SteamWorkshopQRStatus:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, enum: [idle, starting, pending_scan, authorized, expired, failed]}
+        session_id: {type: string}
+        challenge_url: {type: string, format: uri}
+        expires_at: {type: string, format: date-time}
+        account_name: {type: string}
+        message: {type: string}
+        error: {type: string, description: Stable error code for a failed attempt.}
     DevelopmentKeyInput:
       type: object
       required: [name]
@@ -2088,6 +2717,18 @@ components:
         indexed_at: {type: string, format: date-time}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    SaveSourceList:
+      type: object
+      required: [items, active_status]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SaveSource'}}
+        active_status: {$ref: '#/components/schemas/SaveIndexStatus'}
+    SaveSourceListEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {$ref: '#/components/schemas/SaveSourceList'}
     SaveMigrationPlayer:
       type: object
       required: [player_uid, nickname, level]
@@ -2272,6 +2913,189 @@ components:
         Version: {type: string}
         VersionLong: {type: string}
         Beta: {type: boolean}
+    PalDefenderCapabilities:
+      type: object
+      required: [installed, load_verified, rest_enabled, rest_reachable, features, rest_permissions, missing_permissions, warnings]
+      properties:
+        installed: {type: boolean}
+        load_verified: {type: boolean}
+        rest_enabled: {type: boolean}
+        rest_reachable: {type: boolean}
+        version: {$ref: '#/components/schemas/PalDefenderRESTVersion'}
+        features: {type: object, additionalProperties: {type: boolean}}
+        rest_permissions: {type: array, items: {type: string}}
+        missing_permissions: {type: array, items: {type: string}}
+        warnings: {type: array, items: {type: string}}
+    PalDefenderInstallationStatus:
+      type: object
+      required: [installed, release_source, needs_first_start, files, paths, rest_api_enabled, warnings, ue4ss, load_verified]
+      properties:
+        installed: {type: boolean}
+        version: {type: string}
+        release_source: {type: string}
+        needs_first_start: {type: boolean}
+        files: {type: object, additionalProperties: {type: boolean}}
+        paths: {type: object, additionalProperties: {type: string}}
+        rest_api_enabled: {type: boolean}
+        warnings: {type: array, items: {type: string}}
+        ue4ss: {type: object, additionalProperties: true}
+        load_verified: {type: boolean}
+        load_evidence: {type: string}
+    PalDefenderRESTTokenRevokeRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+    PalDefenderRESTTokenRevocation:
+      type: object
+      required: [name, revoked, reload_required]
+      properties:
+        name: {type: string}
+        revoked: {type: boolean}
+        reload_required: {type: boolean, description: Whether a reload or restart is still needed to enforce revocation.}
+    PalDefenderGMBatchTargets:
+      type: object
+      description: Specify a non-empty player_ids list or set all_online to true. All-online and multi-player requests require REST.Players.Read to resolve the online roster or player aliases.
+      properties:
+        player_ids: {type: array, minItems: 1, maxItems: 100, items: {type: string}}
+        all_online: {type: boolean}
+    PalDefenderGMBatchItems:
+      type: object
+      required: [targets, grant]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+        grant: {$ref: '#/components/schemas/PalDefenderGiveItemsRequest'}
+    PalDefenderGMBatchPals:
+      type: object
+      required: [targets, grant]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+        grant:
+          description: Specify exactly one of Pals, PalTemplates, or Template with Count.
+          anyOf:
+            - {$ref: '#/components/schemas/PalDefenderGivePalsRequest'}
+            - {$ref: '#/components/schemas/PalDefenderGivePalTemplatesRequest'}
+            - {$ref: '#/components/schemas/PalDefenderGiveCustomPalsRequest'}
+    PalDefenderGMBatchProgression:
+      type: object
+      required: [targets, grant]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+        grant: {$ref: '#/components/schemas/PalDefenderProgressionGrantRequest'}
+    PalDefenderGMItemBundleWrite:
+      type: object
+      required: [name, items]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        description: {type: string, maxLength: 500}
+        items: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/PalDefenderItemGrant'}}
+    PalDefenderGMItemBundle:
+      type: object
+      required: [id, name, description, items, created_at, updated_at]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        items: {type: array, items: {$ref: '#/components/schemas/PalDefenderItemGrant'}}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    PalDefenderGMItemBundleList:
+      type: object
+      required: [bundles]
+      properties:
+        bundles: {type: array, items: {$ref: '#/components/schemas/PalDefenderGMItemBundle'}}
+    PalDefenderGMDeleteResult:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: {type: boolean}
+    PalDefenderGMSendBundle:
+      type: object
+      required: [targets]
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+    PalDefenderGMResendGrant:
+      type: object
+      properties:
+        targets: {$ref: '#/components/schemas/PalDefenderGMBatchTargets'}
+    PalDefenderGMGrantReceipt:
+      type: object
+      required: [player_id, idempotency_key, status]
+      properties:
+        player_id: {type: string}
+        idempotency_key: {type: string}
+        status: {type: string, enum: [succeeded, failed, unknown], description: Unknown grants may have reached the server.}
+        result: {type: object, additionalProperties: true}
+        error: {type: string}
+    PalDefenderGMGrantBatch:
+      type: object
+      required: [id, kind, created_at, receipts, total, succeeded, failed, unknown]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [items, pals, progression]}
+        bundle_id: {type: string}
+        bundle_name: {type: string}
+        resend_of: {type: string}
+        created_at: {type: string, format: date-time}
+        receipts: {type: array, items: {$ref: '#/components/schemas/PalDefenderGMGrantReceipt'}}
+        total: {type: integer, minimum: 0}
+        succeeded: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0}
+    PalDefenderGMGrantHistory:
+      type: object
+      required: [grants]
+      properties:
+        grants: {type: array, items: {$ref: '#/components/schemas/PalDefenderGMGrantBatch'}}
+    PalDefenderGMSummonPal:
+      type: object
+      required: [PalID, X, Y, Z]
+      properties:
+        PalID: {type: string}
+        X: {type: number, minimum: -10000000, maximum: 10000000}
+        Y: {type: number, minimum: -10000000, maximum: 10000000}
+        Z: {type: number, minimum: -10000000, maximum: 10000000}
+        Level: {type: integer, minimum: 1, maximum: 255}
+    PalDefenderGMSummonNPC:
+      type: object
+      required: [NPCID, X, Y, Z]
+      properties:
+        NPCID: {type: string}
+        X: {type: number, minimum: -10000000, maximum: 10000000}
+        Y: {type: number, minimum: -10000000, maximum: 10000000}
+        Z: {type: number, minimum: -10000000, maximum: 10000000}
+        Level: {type: integer, minimum: 1, maximum: 255}
+    PalDefenderGMRuntimeSetting:
+      type: object
+      required: [name, operation]
+      properties:
+        name: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,95}$'}
+        operation: {type: string, enum: [get, set, add, sub]}
+        value: {type: number, minimum: -1000000000, maximum: 1000000000, description: Required for set/add/sub and excluded for get.}
+    PalDefenderGMIPBan:
+      type: object
+      required: [ip]
+      properties:
+        ip: {type: string, description: Literal IPv4 or IPv6 address.}
+        reason: {type: string, maxLength: 1024, description: Optional reason for REST transport only.}
+        transport: {type: string, enum: [rest, rcon], default: rest}
+    PalDefenderGMWorldMessage:
+      type: object
+      required: [mode, message]
+      properties:
+        mode: {type: string, enum: [GuildChat, Alert, Important]}
+        message: {type: string, minLength: 1, maxLength: 4096}
+        player_id: {type: string, description: A member for GuildChat or the recipient for Important. Alert is server-wide.}
+    PalDefenderGMRCONResult:
+      type: object
+      required: [command, output]
+      properties:
+        command: {type: string}
+        output: {type: string}
+        entries: {type: array, items: {type: string}}
+    PalDefenderGMWorldResult:
+      type: object
+      additionalProperties: true
     PalDefenderGMStatus:
       type: object
       required: [configured, available, installed, load_verified, rest_enabled, state]
@@ -2592,6 +3416,12 @@ components:
       properties:
         ok: {type: boolean, const: true}
         data: {$ref: '#/components/schemas/SteamWorkshopAuthStatus'}
+    SteamWorkshopQRStatusEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {$ref: '#/components/schemas/SteamWorkshopQRStatus'}
     SessionEnvelope:
       type: object
       required: [ok, data]
@@ -2752,25 +3582,89 @@ components:
           properties:
             code: {type: string}
             message: {type: string}
+    HealthEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data:
+          type: object
+          required: [status, version, commit, build_time]
+          properties:
+            status: {type: string, const: ok}
+            version: {type: string}
+            commit: {type: string}
+            build_time: {type: string}
+    ReadinessEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data:
+          type: object
+          required: [status, schema_version]
+          properties:
+            status: {type: string, const: ready}
+            schema_version: {type: integer, minimum: 0}
+    ServerContainerStatus:
+      type: object
+      required: [exists, status, lifecycle_available, oom_killed, exit_code, restart_count]
+      properties:
+        exists: {type: boolean}
+        status: {type: string}
+        lifecycle_available: {type: boolean}
+        oom_killed: {type: boolean}
+        exit_code: {type: integer}
+        restart_count: {type: integer}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+    ServerStatus:
+      type: object
+      required: [installed, pending_restart, runtime_mode, setup_step, config_exists, container, startup_args, ports, warnings, paths, server_imported]
+      properties:
+        installed: {type: boolean}
+        pending_restart: {type: boolean}
+        runtime_mode: {type: string, enum: [wine_docker, windows_steamcmd]}
+        setup_step: {type: string, enum: [prerequisites, installed, configured, ready]}
+        config_exists: {type: boolean}
+        container: {$ref: '#/components/schemas/ServerContainerStatus'}
+        startup_args: {type: array, items: {type: string}}
+        ports: {type: object, additionalProperties: {type: integer}}
+        warnings: {anyOf: [{type: array, items: {type: string}}, {type: 'null'}]}
+        paths: {type: object, additionalProperties: {type: string}}
+        server_imported: {type: boolean}
+    ServerStatusEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {$ref: '#/components/schemas/ServerStatus'}
     Job:
       type: object
       required: [id, type, status, progress, message, created_at, updated_at]
       properties:
         id: {type: string}
         type: {type: string}
-        status: {type: string, enum: [queued, waiting, running, completed, failed]}
+        status: {type: string, enum: [queued, waiting, running, paused, completed, failed, canceled]}
         progress: {type: integer, minimum: 0, maximum: 100}
         message: {type: string}
         error: {type: string}
         error_code: {type: string}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time, description: Optional completion timestamp. For terminal jobs that omit it, clients may use updated_at.}
     JobEnvelope:
       type: object
       required: [ok, data]
       properties:
         ok: {type: boolean, const: true}
         data: {$ref: '#/components/schemas/Job'}
+    JobListEnvelope:
+      type: object
+      required: [ok, data]
+      properties:
+        ok: {type: boolean, const: true}
+        data: {anyOf: [{type: array, items: {$ref: '#/components/schemas/Job'}}, {type: 'null'}]}
     WebDAVConfig:
       type: object
       required: [enabled, base_url, username, remote_path, upload_after_backup, password_configured]
@@ -2796,7 +3690,7 @@ components:
       type: object
       required: [type]
       properties:
-        type: {type: string, enum: [save, backup, safe_restart, update, version_check]}
+        type: {type: string, enum: [save, backup, safe_restart, update, smart_update, version_check]}
         enabled: {type: boolean}
         interval_minutes: {type: integer, minimum: 1}
         time_of_day: {type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$'}

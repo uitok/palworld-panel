@@ -34,6 +34,7 @@ type Manager struct {
 	hostMemory   HostMemoryCollector
 	goos         string
 	now          func() time.Time
+	live         *liveEvents
 }
 
 type Server interface {
@@ -56,6 +57,7 @@ func New(cfg appconfig.Config, store *db.Store, serverManager Server, restClient
 		run: runCommand, dial: net.DialTimeout, diskUsage: platformDiskUsage, processStats: platformProcessTreeStats,
 		hostMemory: newPlatformHostMemoryCollector(),
 		goos:       runtime.GOOS, now: time.Now,
+		live: &liveEvents{},
 	}
 }
 
@@ -103,10 +105,12 @@ func (m Manager) History(ctx context.Context, limit int) ([]db.MonitorSample, er
 }
 
 func (m Manager) Sample(ctx context.Context) (db.MonitorSample, error) {
-	sample := db.MonitorSample{ID: id.New("mon"), CreatedAt: m.currentTime().UTC().Format(time.RFC3339Nano)}
+	defer m.observeSaveIndex()
+	sample := db.MonitorSample{ID: id.New("mon"), InstanceID: db.DefaultInstanceID, CreatedAt: m.currentTime().UTC().Format(time.RFC3339Nano)}
 	m.fillHostMemory(ctx, &sample)
 	runtimeMode := ""
 	status, err := m.server.Status(ctx)
+	m.observeServerStatus(status, err)
 	if err != nil {
 		sample.UnavailableReason = err.Error()
 	} else {
@@ -126,12 +130,12 @@ func (m Manager) Sample(ctx context.Context) (db.MonitorSample, error) {
 	if err := m.processRiskAlerts(ctx, sample.RiskReasons); err != nil {
 		appendReason(&sample, "monitor alerts: "+err.Error())
 	}
-	if m.cfg.MonitorRetentionDays == 0 {
-		return sample, nil
+	if m.cfg.MonitorRetentionDays != 0 {
+		if err := m.store.InsertMonitorSample(ctx, sample); err != nil {
+			return sample, err
+		}
 	}
-	if err := m.store.InsertMonitorSample(ctx, sample); err != nil {
-		return sample, err
-	}
+	m.publishSample(sample)
 	return sample, nil
 }
 
@@ -249,8 +253,8 @@ func (m Manager) fillRCONHealth(ctx context.Context, sample *db.MonitorSample, r
 }
 
 func (m Manager) debugf(format string, args ...any) {
-	if m.cfg.DebugLogger != nil {
-		m.cfg.DebugLogger.Printf(format, args...)
+	if logger := m.cfg.DebugLogger(); logger != nil {
+		logger.Printf(format, args...)
 	}
 }
 

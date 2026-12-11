@@ -6,9 +6,8 @@
 /output/
 /*.log
 
-# Local development caches, agent state, and reference artifacts
+# Local development caches and temporary artifacts
 /.cache/
-/.superpowers/
 /local-artifacts/
 
 # Defensive SteamCMD credential/session and download exclusions. The managed runtime
@@ -37,6 +36,12 @@
 *.py[cod]
 /palcalc-bridge/bin/
 /palcalc-bridge/obj/
+/palcalc-bridge.tests/bin/
+/palcalc-bridge.tests/obj/
+
+# Rust build output (PlayerUID migration tool)
+/target/
+/tools/palworld-uid-remap/target/
 
 # Local design reference used while rebuilding the client
 /PalPanel-Frontend-Preview.zip

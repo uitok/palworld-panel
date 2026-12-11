@@ -29,6 +29,18 @@ type StartupConfig struct {
 	NoMods                      bool   `json:"no_mods"`
 }
 
+type StartupRoomUpdate struct {
+	ServerName          *string `json:"server_name"`
+	ServerPassword      *string `json:"server_password"`
+	ClearServerPassword bool    `json:"clear_server_password"`
+}
+
+type StartupRoom struct {
+	ServerName               string `json:"server_name"`
+	ServerPasswordConfigured bool   `json:"server_password_configured"`
+	PendingRestart           bool   `json:"pending_restart"`
+}
+
 func DefaultStartupConfig(cfg appconfig.Config) StartupConfig {
 	return StartupConfig{
 		Port:                 cfg.GamePort,

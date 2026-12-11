@@ -1,14 +1,21 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/goccy/go-yaml"
@@ -25,47 +32,7 @@ import (
 )
 
 func TestNewContractRoutes(t *testing.T) {
-	root := t.TempDir()
-	cfg := appconfig.Config{
-		DataDir:         root,
-		ServerDir:       filepath.Join(root, "server"),
-		WinePrefixDir:   filepath.Join(root, "wineprefix"),
-		ToolsDir:        filepath.Join(root, "tools"),
-		SteamCMDDir:     filepath.Join(root, "tools", "steamcmd"),
-		UploadsDir:      filepath.Join(root, "uploads"),
-		BackupsDir:      filepath.Join(root, "backups"),
-		LogsDir:         filepath.Join(root, "logs"),
-		DBPath:          filepath.Join(root, "test.db"),
-		RequireAuth:     true,
-		DockerBinary:    "docker",
-		DockerImage:     "test-image",
-		DockerContainer: "test-container",
-		GamePort:        8211,
-		QueryPort:       27015,
-		RESTPort:        8212,
-	}
-	if err := cfg.EnsureDirs(); err != nil {
-		t.Fatalf("EnsureDirs returned error: %v", err)
-	}
-	store, err := db.Open(cfg.DBPath)
-	if err != nil {
-		t.Fatalf("db.Open returned error: %v", err)
-	}
-	defer store.Close()
-	provisionTestPrincipal(t, store, RoleViewer)
-	runner := docker.NewRunner(cfg)
-	serverManager := server.NewManager(cfg, store, runner)
-	restClient := palrest.New("", "", "")
-	router := NewRouter(
-		cfg,
-		store,
-		serverManager,
-		mods.NewManager(cfg, store, runner),
-		paldefender.NewManager(cfg, store),
-		restClient,
-		monitor.New(cfg, store, serverManager, restClient),
-		scheduler.New(store, serverManager, restClient),
-	)
+	router, _ := newContractRouter(t, contractConfig(t), RoleViewer)
 	assertOpenAPIContract(t, router)
 	healthRequest := httptest.NewRequest(http.MethodGet, "/api/health", nil)
 	healthRecorder := httptest.NewRecorder()
@@ -134,6 +101,9 @@ func TestNewContractRoutes(t *testing.T) {
 		"GET /api/mods/workshop/auth/status",
 		"POST /api/mods/workshop/auth/start",
 		"POST /api/mods/workshop/auth/verify",
+		"POST /api/mods/workshop/auth/qr/start",
+		"GET /api/mods/workshop/auth/qr/status",
+		"DELETE /api/mods/workshop/auth/qr",
 		"GET /api/mods/workshop/search",
 		"GET /api/mods/workshop/:id",
 		"POST /api/mods/workshop/:id/translate",
@@ -179,8 +149,8 @@ func TestNewContractRoutes(t *testing.T) {
 	authorizeTestRequest(req)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"findings":[]`) {
-		t.Fatalf("viewer local Mod scan expected 200, got %d: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "permission_denied") {
+		t.Fatalf("viewer local Mod scan expected 403, got %d: %s", rec.Code, rec.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/mods/local/findings/localmod_test/actions", strings.NewReader(`{"action":"ignore","revision":"old"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -216,18 +186,81 @@ func TestNewContractRoutes(t *testing.T) {
 	}
 }
 
-func assertOpenAPIContract(t *testing.T, router *gin.Engine) {
+func contractConfig(t *testing.T) appconfig.Config {
+	t.Helper()
+	root := t.TempDir()
+	return appconfig.Config{
+		DataDir:           root,
+		ServerDir:         filepath.Join(root, "server"),
+		WinePrefixDir:     filepath.Join(root, "wineprefix"),
+		ToolsDir:          filepath.Join(root, "tools"),
+		SteamCMDDir:       filepath.Join(root, "tools", "steamcmd"),
+		UploadsDir:        filepath.Join(root, "uploads"),
+		BackupsDir:        filepath.Join(root, "backups"),
+		LogsDir:           filepath.Join(root, "logs"),
+		SaveSourcesDir:    filepath.Join(root, "save-sources"),
+		SaveIndexCacheDir: filepath.Join(root, "save-index"),
+		DBPath:            filepath.Join(root, "test.db"),
+		RequireAuth:       true,
+		DockerBinary:      filepath.Join(root, "missing-docker"),
+		DockerImage:       "test-image",
+		DockerContainer:   "test-container",
+		GamePort:          8211,
+		QueryPort:         27015,
+		RESTPort:          8212,
+	}
+}
+
+func newContractRouter(t *testing.T, cfg appconfig.Config, role Role) (*gin.Engine, *db.Store) {
+	t.Helper()
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs returned error: %v", err)
+	}
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatalf("db.Open returned error: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	provisionTestPrincipal(t, store, role)
+	runner := docker.NewRunner(cfg)
+	serverManager := server.NewManager(cfg, store, runner)
+	restClient := palrest.New("", "", "")
+	router := NewRouter(
+		cfg,
+		store,
+		serverManager,
+		mods.NewManager(cfg, store, runner),
+		paldefender.NewManager(cfg, store),
+		restClient,
+		monitor.New(cfg, store, serverManager, restClient),
+		scheduler.New(store, serverManager, restClient),
+	)
+	return router, store
+}
+
+type openAPIContract struct {
+	Paths      map[string]map[string]any `yaml:"paths"`
+	Components struct {
+		Schemas map[string]map[string]any `yaml:"schemas"`
+	} `yaml:"components"`
+}
+
+func readOpenAPIContract(t *testing.T) openAPIContract {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "openapi.yaml"))
 	if err != nil {
 		t.Fatalf("read OpenAPI document: %v", err)
 	}
-	var spec struct {
-		Paths map[string]map[string]any `yaml:"paths"`
-	}
+	var spec openAPIContract
 	if err := yaml.Unmarshal(body, &spec); err != nil {
 		t.Fatalf("parse OpenAPI document: %v", err)
 	}
+	return spec
+}
+
+func assertOpenAPIContract(t *testing.T, router *gin.Engine) {
+	t.Helper()
+	spec := readOpenAPIContract(t)
 	documented := map[string]bool{}
 	for path, pathItem := range spec.Paths {
 		for method, rawOperation := range pathItem {
@@ -273,6 +306,352 @@ func assertOpenAPIContract(t *testing.T, router *gin.Engine) {
 	}
 }
 
+func TestOpenAPIResponseContract(t *testing.T) {
+	spec := readOpenAPIContract(t)
+	router, store := newContractRouter(t, contractConfig(t), RoleViewer)
+
+	// SQLite returns a nil slice for an empty job list. Exercise both this
+	// wire representation and actual Job values to validate array items.
+	t.Run("empty jobs", func(t *testing.T) {
+		rec := getContractResponse(router, "/jobs", true)
+		spec.assertResponse(t, "/jobs", http.StatusOK, rec)
+	})
+	for _, status := range []string{"queued", "waiting", "running", "paused", "completed", "failed", "canceled"} {
+		id := "contract-" + status
+		if _, err := store.CreateJob(t.Context(), id, "contract-test", "Queued"); err != nil {
+			t.Fatal(err)
+		}
+		progress := 0
+		if status == "completed" {
+			progress = 100
+		}
+		if err := store.UpdateJob(t.Context(), id, status, progress, status, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.UpsertSaveSource(t.Context(), db.SaveSource{
+		ID: "contract-import", Name: "Contract import", Kind: "import",
+		Path: filepath.Join(t.TempDir(), "world"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name, path, documentPath string
+		authorized               bool
+		status                   int
+	}{
+		{"health", "/health", "/health", false, http.StatusOK},
+		{"ready", "/ready", "/ready", false, http.StatusOK},
+		{"auth status anonymous", "/auth/status", "/auth/status", false, http.StatusOK},
+		{"auth status signed in", "/auth/status", "/auth/status", true, http.StatusOK},
+		{"auth current user", "/auth/me", "/auth/me", true, http.StatusOK},
+		{"auth error", "/auth/me", "/auth/me", false, http.StatusUnauthorized},
+		{"jobs", "/jobs", "/jobs", true, http.StatusOK},
+		{"waiting job", "/jobs/contract-waiting", "/jobs/{id}", true, http.StatusOK},
+		{"completed job", "/jobs/contract-completed", "/jobs/{id}", true, http.StatusOK},
+		{"missing job", "/jobs/missing", "/jobs/{id}", true, http.StatusNotFound},
+		{"server status", "/server/status", "/server/status", true, http.StatusOK},
+		{"save sources", "/save-sources", "/save-sources", true, http.StatusOK},
+		{"save index status", "/save/index/status", "/save/index/status", true, http.StatusOK},
+		{"players", "/players", "/players", true, http.StatusOK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rec := getContractResponse(router, test.path, test.authorized)
+			payload := spec.assertResponse(t, test.documentPath, test.status, rec)
+			if test.path == "/auth/status" {
+				data := contractObject(contractObject(payload)["data"])
+				_, hasUser := data["user"]
+				if data["initialized"] != true || data["authenticated"] != test.authorized || hasUser != test.authorized {
+					t.Fatalf("unexpected authentication state: %v", data)
+				}
+			}
+		})
+	}
+
+	t.Run("palworld config format issue", func(t *testing.T) {
+		router, cfg, _ := newPalworldConfigSafetyRouter(t)
+		writePalworldConfigFixture(t, cfg, "OptionSettings=(AdminPassword=unquoted)")
+		rec := getContractResponse(router, "/config/palworld", true)
+		spec.assertResponse(t, "/config/palworld", http.StatusOK, rec)
+		if !strings.Contains(rec.Body.String(), `"code":"string_not_quoted"`) {
+			t.Fatalf("fixture did not produce a format issue: %s", rec.Body)
+		}
+	})
+
+	t.Run("players with coordinates", func(t *testing.T) {
+		indexer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/health":
+				_, _ = fmt.Fprint(w, `{"ok":true,"data":{"oodle":true}}`)
+			case "/index":
+				_, _ = fmt.Fprint(w, `{"ok":true,"data":{"version":1,"parser":"contract-test",
+					"players":[{"player_uid":"contract-player","nickname":"Contract Player",
+					"location":{"x":11.5,"y":-22.5,"z":33}}]}}`)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(indexer.Close)
+		cfg := contractConfig(t)
+		cfg.SaveIndexerEnabled = true
+		cfg.SaveIndexerURL = indexer.URL
+		cfg.SaveIndexTimeoutSeconds = 5
+		writePlayerSourceWorld(t, filepath.Join(cfg.ServerDir, "Pal", "Saved", "SaveGames", "0", "contract-world"))
+		router, _ := newContractRouter(t, cfg, RoleAdmin)
+		rebuild := performConfigRequest(t, router, http.MethodPost, "/api/save/index/rebuild", "")
+		if rebuild.Code != http.StatusOK {
+			t.Fatalf("rebuild player index: %d %s", rebuild.Code, rebuild.Body)
+		}
+		list := spec.assertResponse(t, "/players", http.StatusOK, getContractResponse(router, "/players", true))
+		players, _ := contractObject(contractObject(list)["data"])["players"].([]any)
+		if len(players) != 1 {
+			t.Fatalf("expected one player fixture, got %v", players)
+		}
+		detail := spec.assertResponse(t, "/players/{id}", http.StatusOK, getContractResponse(router, "/players/contract-player", true))
+		player := contractObject(contractObject(contractObject(detail)["data"])["player"])
+		if player["location_x"] != 11.5 || player["location_y"] != -22.5 || player["location_z"] != float64(33) {
+			t.Fatalf("unexpected fixture coordinates: %v", player)
+		}
+	})
+
+	t.Run("reject invalid job payload", func(t *testing.T) {
+		rec := getContractResponse(router, "/jobs/contract-completed", true)
+		payload := spec.assertResponse(t, "/jobs/{id}", http.StatusOK, rec)
+		job := contractObject(contractObject(payload)["data"])
+		for _, test := range []struct {
+			field string
+			value any
+		}{
+			{"status", "renamed-status"},
+			{"progress", "100"},
+			{"created_at", "invalid timestamp"},
+			{"id", nil}, // remove a required field
+		} {
+			t.Run(test.field, func(t *testing.T) {
+				original := job[test.field]
+				if test.value == nil {
+					delete(job, test.field)
+				} else {
+					job[test.field] = test.value
+				}
+				defer func() { job[test.field] = original }()
+				schema := spec.responseSchema(t, "/jobs/{id}", http.StatusOK)
+				if err := spec.validateSchema(schema, payload, "$", 0); err == nil ||
+					!strings.Contains(err.Error(), "$.data."+test.field) {
+					t.Fatalf("expected rejection at $.data.%s, got %v", test.field, err)
+				}
+			})
+		}
+	})
+}
+
+func getContractResponse(router http.Handler, path string, authorized bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api"+path, nil)
+	if authorized {
+		authorizeTestRequest(req)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func contractObject(value any) map[string]any {
+	object, _ := value.(map[string]any)
+	return object
+}
+
+func (spec openAPIContract) responseSchema(t *testing.T, path string, status int) map[string]any {
+	t.Helper()
+	var value any = spec.Paths[path]
+	for _, key := range []string{"get", "responses", strconv.Itoa(status), "content", "application/json", "schema"} {
+		value = contractObject(value)[key]
+	}
+	schema := contractObject(value)
+	if len(schema) == 0 || schema["$ref"] == "#/components/schemas/SuccessEnvelope" {
+		t.Fatalf("GET %s %d must document a typed JSON response schema", path, status)
+	}
+	return schema
+}
+
+func (spec openAPIContract) assertResponse(t *testing.T, path string, status int, rec *httptest.ResponseRecorder) any {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("GET %s: status = %d, want %d: %s", path, rec.Code, status, rec.Body)
+	}
+	mediaType, _, err := mime.ParseMediaType(rec.Header().Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		t.Fatalf("GET %s: expected JSON, got Content-Type %q", path, rec.Header().Get("Content-Type"))
+	}
+	var payload any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("GET %s: decode response: %v", path, err)
+	}
+	if err := spec.validateSchema(spec.responseSchema(t, path, status), payload, "$", 0); err != nil {
+		t.Fatalf("GET %s %d: %v\nresponse: %s", path, status, err, rec.Body)
+	}
+	return payload
+}
+
+// validateSchema checks the schema subset used by these responses, including
+// the date-time format. It reports unknown keywords in schemas it visits.
+func (spec openAPIContract) validateSchema(schema map[string]any, value any, path string, depth int) error {
+	if depth > 100 || schema == nil {
+		return fmt.Errorf("%s: invalid or circular schema", path)
+	}
+	check := func(child map[string]any, item any, itemPath string) error {
+		return spec.validateSchema(child, item, itemPath, depth+1)
+	}
+	object, isObject := value.(map[string]any)
+	array, isArray := value.([]any)
+	number, isNumber := value.(float64)
+	str, isString := value.(string)
+	_, isBool := value.(bool)
+	matchesType := func(kind any) bool {
+		switch kind {
+		case "object":
+			return isObject
+		case "array":
+			return isArray
+		case "string":
+			return isString
+		case "boolean":
+			return isBool
+		case "integer":
+			return isNumber && math.Trunc(number) == number
+		case "number":
+			return isNumber
+		case "null":
+			return value == nil
+		}
+		return false
+	}
+	if kind, ok := schema["type"]; ok {
+		matches := false
+		if union, ok := kind.([]any); ok {
+			matches = slices.ContainsFunc(union, matchesType)
+		} else {
+			matches = matchesType(kind)
+		}
+		if !matches {
+			return fmt.Errorf("%s: got %T, want %v", path, value, kind)
+		}
+	}
+	for key, constraint := range schema {
+		switch key {
+		case "type", "title", "description", "examples", "default":
+		case "$ref":
+			const prefix = "#/components/schemas/"
+			name, local := strings.CutPrefix(fmt.Sprint(constraint), prefix)
+			if !local || spec.Components.Schemas[name] == nil {
+				return fmt.Errorf("%s: unresolved schema reference %v", path, constraint)
+			}
+			if err := check(spec.Components.Schemas[name], value, path); err != nil {
+				return err
+			}
+		case "anyOf":
+			var failures []string
+			alternatives, _ := constraint.([]any)
+			for _, option := range alternatives {
+				if err := check(contractObject(option), value, path); err != nil {
+					failures = append(failures, err.Error())
+				}
+			}
+			if len(alternatives) == len(failures) {
+				return fmt.Errorf("%s: no anyOf match (%s)", path, strings.Join(failures, "; "))
+			}
+		case "required":
+			if isObject {
+				fields, _ := constraint.([]any)
+				for _, field := range fields {
+					name := fmt.Sprint(field)
+					if _, ok := object[name]; !ok {
+						return fmt.Errorf("%s.%s: required field is missing", path, name)
+					}
+				}
+			}
+		case "properties":
+			for name, field := range contractObject(constraint) {
+				if item, ok := object[name]; ok {
+					if err := check(contractObject(field), item, path+"."+name); err != nil {
+						return err
+					}
+				}
+			}
+		case "additionalProperties":
+			for name, item := range object {
+				if _, ok := contractObject(schema["properties"])[name]; ok {
+					continue
+				}
+				if allow, ok := constraint.(bool); ok {
+					if !allow {
+						return fmt.Errorf("%s.%s: additional property is forbidden", path, name)
+					}
+				} else if err := check(contractObject(constraint), item, path+"."+name); err != nil {
+					return err
+				}
+			}
+		case "items":
+			for i, item := range array {
+				if err := check(contractObject(constraint), item, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+					return err
+				}
+			}
+		case "enum":
+			options, _ := constraint.([]any)
+			if !slices.ContainsFunc(options, func(option any) bool { return contractEqual(option, value) }) {
+				return fmt.Errorf("%s: %v is not in enum %v", path, value, options)
+			}
+		case "const":
+			if !contractEqual(constraint, value) {
+				return fmt.Errorf("%s: got %v, want %v", path, value, constraint)
+			}
+		case "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems":
+			limit, err := strconv.ParseFloat(fmt.Sprint(constraint), 64)
+			if err != nil {
+				return fmt.Errorf("%s: malformed %s: %w", path, key, err)
+			}
+			var measured float64
+			var applicable bool
+			switch key {
+			case "minimum", "maximum":
+				measured, applicable = number, isNumber
+			case "minLength", "maxLength":
+				measured, applicable = float64(utf8.RuneCountInString(str)), isString
+			case "minItems", "maxItems":
+				measured, applicable = float64(len(array)), isArray
+			}
+			if applicable && ((strings.HasPrefix(key, "min") && measured < limit) ||
+				(strings.HasPrefix(key, "max") && measured > limit)) {
+				return fmt.Errorf("%s: %g violates %s %g", path, measured, key, limit)
+			}
+		case "format":
+			if isString && constraint == "date-time" {
+				if _, err := time.Parse(time.RFC3339, str); err != nil {
+					return fmt.Errorf("%s: invalid date-time: %w", path, err)
+				}
+			}
+		case "pattern":
+			pattern, err := regexp.Compile(fmt.Sprint(constraint))
+			if err != nil {
+				return fmt.Errorf("%s: malformed pattern: %w", path, err)
+			}
+			if isString && !pattern.MatchString(str) {
+				return fmt.Errorf("%s: %q does not match %s", path, str, pattern)
+			}
+		default:
+			return fmt.Errorf("%s: unsupported schema keyword %q", path, key)
+		}
+	}
+	return nil
+}
+
+func contractEqual(schemaValue, jsonValue any) bool {
+	want, wantErr := json.Marshal(schemaValue)
+	got, gotErr := json.Marshal(jsonValue)
+	return wantErr == nil && gotErr == nil && string(want) == string(got)
+}
+
 func TestOpenAPIAuthenticationAndModImportSchemas(t *testing.T) {
 	type schemaReference struct {
 		Ref string `yaml:"$ref"`
@@ -298,9 +677,10 @@ func TestOpenAPIAuthenticationAndModImportSchemas(t *testing.T) {
 	}
 	var spec struct {
 		Paths map[string]struct {
-			Get  operation `yaml:"get"`
-			Post operation `yaml:"post"`
-			Put  operation `yaml:"put"`
+			Get    operation `yaml:"get"`
+			Post   operation `yaml:"post"`
+			Put    operation `yaml:"put"`
+			Delete operation `yaml:"delete"`
 		} `yaml:"paths"`
 		Components struct {
 			SecuritySchemes map[string]struct {
@@ -476,8 +856,27 @@ func TestOpenAPIAuthenticationAndModImportSchemas(t *testing.T) {
 			t.Errorf("AITranslationConfigUpdate.%s must be writeOnly", property)
 		}
 	}
-	if permission := spec.Paths["/mods/local/scan"].Post.Permission; permission != "read" {
-		t.Errorf("POST /mods/local/scan permission = %q, want read", permission)
+	for _, tt := range []struct {
+		method, path, want string
+	}{
+		{"POST", "/community-servers/refresh", "ops:trigger"},
+		{"POST", "/mods/local/scan", "ops:trigger"},
+		{"POST", "/breeding/presets", "breeding:write"},
+		{"DELETE", "/breeding/presets/{id}", "breeding:write"},
+		{"POST", "/breeding/custom-containers", "breeding:write"},
+		{"DELETE", "/breeding/custom-containers/{id}", "breeding:write"},
+		{"POST", "/breeding/jobs", "breeding:write"},
+		{"POST", "/breeding/jobs/{id}/pause", "breeding:write"},
+		{"POST", "/breeding/jobs/{id}/resume", "breeding:write"},
+		{"POST", "/breeding/jobs/{id}/cancel", "breeding:write"},
+		{"GET", "/breeding/presets", "read"},
+		{"GET", "/breeding/custom-containers", "read"},
+	} {
+		path := spec.Paths[tt.path]
+		op := map[string]operation{"POST": path.Post, "DELETE": path.Delete, "GET": path.Get}[tt.method]
+		if op.Permission != tt.want {
+			t.Errorf("%s %s permission = %q, want %q", tt.method, tt.path, op.Permission, tt.want)
+		}
 	}
 	if _, ok := spec.Paths["/mods/local/scan"].Post.Responses["200"]; !ok {
 		t.Error("POST /mods/local/scan does not document its 200 response")

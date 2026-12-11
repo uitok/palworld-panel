@@ -39,6 +39,8 @@ const (
 	PermConfigWrite   Permission = "config:write"
 	PermBackupWrite   Permission = "backup:write"
 	PermModsWrite     Permission = "mods:write"
+	PermBreedingWrite Permission = "breeding:write"
+	PermOpsTrigger    Permission = "ops:trigger"
 	PermPlayersWrite  Permission = "players:write"
 	PermSecurityWrite Permission = "security:write"
 	PermAuditRead     Permission = "audit:read"
@@ -50,11 +52,11 @@ var rolePermissions = map[Role]map[Permission]bool{
 	RoleAdmin: {
 		PermRead: true, PermServerControl: true, PermConfigWrite: true, PermBackupWrite: true,
 		PermModsWrite: true, PermPlayersWrite: true, PermSecurityWrite: true, PermAuditRead: true,
-		PermWorldReset: true, PermAIConfig: true,
+		PermWorldReset: true, PermAIConfig: true, PermBreedingWrite: true, PermOpsTrigger: true,
 	},
 	RoleOperator: {
 		PermRead: true, PermServerControl: true, PermConfigWrite: true, PermBackupWrite: true,
-		PermModsWrite: true, PermPlayersWrite: true,
+		PermModsWrite: true, PermPlayersWrite: true, PermBreedingWrite: true, PermOpsTrigger: true,
 	},
 	RoleViewer: {PermRead: true},
 }
@@ -162,10 +164,10 @@ func requestIsSameOrigin(request *http.Request) bool {
 		source = strings.TrimSpace(request.Header.Get("Referer"))
 	}
 	if source == "" {
-		return true
+		return strings.EqualFold(strings.TrimSpace(request.Header.Get("X-Requested-With")), "XMLHttpRequest")
 	}
 	parsed, err := url.Parse(source)
-	if err != nil || parsed.Host == "" {
+	if err != nil || parsed.Host == "" || parsed.User != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return false
 	}
 	return strings.EqualFold(parsed.Host, request.Host)

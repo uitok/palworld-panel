@@ -1,23 +1,40 @@
 import { apiClient, handleRequest } from './client';
+import type { components } from './generated/contracts';
 import type { Job } from '../types';
 
+type JobWire = components['schemas']['Job'];
+type JobListWire = components['schemas']['JobListEnvelope']['data'];
+type JobInput = Partial<JobWire> & {
+  job_id?: string;
+  kind?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  finishedAt?: string;
+};
+
+const jobStatusFromWire = {
+  queued: 'waiting',
+  waiting: 'waiting',
+  running: 'running',
+  paused: 'running',
+  completed: 'success',
+  failed: 'failed',
+  canceled: 'failed',
+} as const satisfies Record<JobWire['status'], Job['status']>;
+
 export const mapJobStatus = (status: unknown): Job['status'] => {
-  switch (String(status || '').toLowerCase()) {
-    case 'queued':
-    case 'waiting':
-      return 'waiting';
-    case 'completed':
+  const value = String(status || '').toLowerCase();
+  if (Object.hasOwn(jobStatusFromWire, value)) {
+    return jobStatusFromWire[value as JobWire['status']];
+  }
+  switch (value) {
     case 'complete':
     case 'success':
     case 'succeeded':
       return 'success';
-    case 'running':
     case 'processing':
-    case 'paused':
       return 'running';
-    case 'canceled':
     case 'cancelled':
-    case 'failed':
     case 'error':
       return 'failed';
     default:
@@ -26,9 +43,12 @@ export const mapJobStatus = (status: unknown): Job['status'] => {
 };
 
 export const mapJob = (raw: unknown): Job => {
-  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const data = (raw && typeof raw === 'object' ? raw : {}) as JobInput;
   const status = mapJobStatus(data.status);
   const progress = Number(data.progress);
+  const updatedAt = data.updated_at || data.updatedAt;
+  const finishedAt = data.finished_at || data.finishedAt
+    || (status === 'success' || status === 'failed' ? updatedAt : undefined);
 
   return {
     id: String(data.id || data.job_id || ''),
@@ -39,13 +59,8 @@ export const mapJob = (raw: unknown): Job => {
     error: data.error ? String(data.error) : undefined,
     error_code: data.error_code ? String(data.error_code) : undefined,
     created_at: String(data.created_at || data.createdAt || ''),
-    updated_at: data.updated_at ? String(data.updated_at) : data.updatedAt ? String(data.updatedAt) : undefined,
-    finished_at:
-      data.finished_at || data.finishedAt
-        ? String(data.finished_at || data.finishedAt)
-        : status === 'success' || status === 'failed'
-          ? String(data.updated_at || data.updatedAt || '')
-          : undefined,
+    updated_at: updatedAt ? String(updatedAt) : undefined,
+    finished_at: finishedAt ? String(finishedAt) : undefined,
   };
 };
 
@@ -71,14 +86,14 @@ export const createFallbackJob = (type: string, message?: string, id = `local_${
 });
 
 export const tasksApi = {
-  getJobs: () =>
-    handleRequest<unknown, Job[]>(() => apiClient.get('/jobs'), [], {
+  getJobs: (signal?: AbortSignal) =>
+    handleRequest<JobListWire, Job[]>(() => apiClient.get('/jobs', { signal }), [], {
       map: mapJobs,
       quiet: true,
     }),
 
   getJobById: (id: string) =>
-    handleRequest<unknown, Job>(
+    handleRequest<JobWire, Job>(
       () => apiClient.get(`/jobs/${id}`),
       createFallbackJob('job', undefined, id),
       { map: mapJob, quiet: true },

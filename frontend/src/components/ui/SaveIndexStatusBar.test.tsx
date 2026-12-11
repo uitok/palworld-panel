@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptySaveIndexStatus } from '../../api/saveIndex';
+import { I18nProvider, localeStorageKey } from '../../i18n';
 import { SaveIndexStatusBar } from './SaveIndexStatusBar';
 
 describe('SaveIndexStatusBar', () => {
@@ -104,5 +106,48 @@ describe('SaveIndexStatusBar', () => {
 
     expect(screen.getByText(/缺少 Oodle 解压能力/)).toBeInTheDocument();
     expect(screen.getByText('parser_incompatible')).toBeInTheDocument();
+  });
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('shows calm autosave sync and refreshes the list when the completion event arrives', () => {
+    const stream = new EventTarget();
+    const close = vi.fn();
+    vi.stubGlobal('EventSource', vi.fn(function () { return Object.assign(stream, { close }); }));
+    localStorage.setItem(localeStorageKey, 'en-US');
+    const onRefresh = vi.fn();
+    const onRebuild = vi.fn();
+    const ready = { ...emptySaveIndexStatus, enabled: true, state: 'ready' };
+    const bar = (status: typeof ready) => (
+      <I18nProvider><SaveIndexStatusBar status={status} onRefresh={onRefresh} onRebuild={onRebuild} /></I18nProvider>
+    );
+    const { container, rerender } = render(bar({ ...ready, stale: true, state: 'stale', oodle_available: false }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('New save detected, syncing in background…');
+    expect(container.firstChild).toHaveClass('bg-sky-50');
+    act(() => {
+      stream.dispatchEvent(new MessageEvent('save.index', { lastEventId: '1' }));
+    });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+
+    rerender(bar(ready));
+    expect(container.firstChild).toHaveClass('bg-emerald-50');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reserves warning styling for a rebuild error and returns to the calm tier on retry', () => {
+    localStorage.setItem(localeStorageKey, 'en-US');
+    const props = {
+      status: { ...emptySaveIndexStatus, enabled: true, stale: true, state: 'stale', error: 'Rebuild failed' },
+      onRefresh: vi.fn(),
+      onRebuild: vi.fn(),
+    };
+    const { container, rerender } = render(<I18nProvider><SaveIndexStatusBar {...props} /></I18nProvider>);
+    expect(container.firstChild).toHaveClass('bg-amber-50');
+    expect(screen.getByText(/Rebuild failed/)).toBeInTheDocument();
+
+    rerender(<I18nProvider><SaveIndexStatusBar {...props} status={{ ...props.status, rebuilding: true }} /></I18nProvider>);
+    expect(screen.getByRole('status')).toHaveTextContent('New save detected, syncing in background…');
+    expect(container.firstChild).toHaveClass('bg-sky-50');
   });
 });

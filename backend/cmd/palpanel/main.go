@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,7 +22,6 @@ import (
 	panelauth "palpanel/internal/auth"
 	"palpanel/internal/buildinfo"
 	"palpanel/internal/db"
-	"palpanel/internal/debuglog"
 	"palpanel/internal/docker"
 	"palpanel/internal/jobs"
 	"palpanel/internal/mods"
@@ -138,15 +136,7 @@ func runWithIO(args []string, input io.Reader, output, errorOutput io.Writer) er
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer store.Close()
-	debugEnabled := cfg.LogLevel == "debug"
-	if value, found, readErr := store.GetKV(context.Background(), "debug_logging_enabled"); readErr != nil {
-		return fmt.Errorf("read debug logging state: %w", readErr)
-	} else if found {
-		if parsed, parseErr := strconv.ParseBool(value); parseErr == nil {
-			debugEnabled = parsed
-		}
-	}
-	debugLogger, err := debuglog.New(cfg.DebugLogPath(), debugEnabled)
+	debugLogger, err := cfg.InitDebugLogger(context.Background(), store)
 	if err != nil {
 		return fmt.Errorf("open debug log: %w", err)
 	}
@@ -154,12 +144,11 @@ func runWithIO(args []string, input io.Reader, output, errorOutput io.Writer) er
 	previousLogOutput := log.Writer()
 	log.SetOutput(io.MultiWriter(errorOutput, debugLogger))
 	defer log.SetOutput(previousLogOutput)
-	cfg.DebugLogger = debugLogger
 	debugLogger.Printf("startup version=%s data_dir=%s listen=%s", buildinfo.Current().Version, cfg.DataDir, cfg.ListenAddr)
 	if err := steamcmd.RecoverProxyOverride(cfg); err != nil {
 		return fmt.Errorf("recover SteamCMD proxy settings: %w", err)
 	}
-	if err := server.RestoreImportedServerDirectory(context.Background(), cfg, store); err != nil {
+	if err := cfg.RuntimeConfig().RestoreServerDirectory(context.Background(), store); err != nil {
 		return fmt.Errorf("restore imported server directory: %w", err)
 	}
 	jobExecutor := jobs.New(store, 4)
@@ -189,8 +178,12 @@ func runWithIO(args []string, input io.Reader, output, errorOutput io.Writer) er
 	configCleanupDone := serverManager.StartConfigDraftCleanup(ctx, 15*time.Minute)
 	monitorDone := monitorManager.Start(ctx)
 	schedulerDone := schedulerManager.Start(ctx)
+	cleanedUp := false
 	defer func() {
 		stop()
+		if cleanedUp {
+			return
+		}
 		workerCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = waitForBackground(workerCtx, monitorDone, schedulerDone, configCleanupDone)
@@ -230,12 +223,14 @@ func runWithIO(args []string, input io.Reader, output, errorOutput io.Writer) er
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
-	if err := waitForBackground(shutdownCtx, monitorDone, schedulerDone); err != nil {
+	stop()
+	if err := waitForBackground(shutdownCtx, monitorDone, schedulerDone, configCleanupDone); err != nil {
 		return err
 	}
 	if err := jobExecutor.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("wait for background jobs: %w", err)
 	}
+	cleanedUp = true
 	if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("run api: %w", err)
 	}

@@ -14,6 +14,7 @@ import { useServerStore } from '../store/useServerStore';
 import type { Pal, PalDefenderMessageRequest, PalDefenderTeleportRequest, Player } from '../types';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { SaveDataTabs } from '../components/ui/SaveDataTabs';
+import { useDialogs } from '../components/ui/useDialogs';
 import { AccessWorkspace } from '../components/gm/AccessWorkspace';
 import { ItemWorkspace } from '../components/gm/ItemWorkspace';
 import { MessageWorkspace, type MessageMode } from '../components/gm/MessageWorkspace';
@@ -30,6 +31,7 @@ type PlayerFilter = 'all' | 'online' | 'offline';
 const emptySavePlayers: Player[] = [];
 
 export const PlayerCenter: React.FC = () => {
+  const { confirm } = useDialogs();
   const queryClient = useQueryClient();
   const { session } = useServerStore();
   const canWrite = Boolean(session?.permissions.includes('players:write'));
@@ -200,7 +202,7 @@ export const PlayerCenter: React.FC = () => {
 
   const giveItems = async (items: Array<{ ItemID: string; Count: number }>) => {
     if (!selected || !selectedOnline) return;
-    if (!window.confirm(`向 ${selectedName} 发放 ${items.length} 种物品？`)) return;
+    if (!await confirm({ message: `向 ${selectedName} 发放 ${items.length} 种物品？` })) return;
     await runAction('give-items', async () => {
       const result = await palDefenderGMApi.giveItems(gmIdentifier, items);
       await queryClient.invalidateQueries({ queryKey: ['paldefender-gm', 'inventory', gmIdentifier] });
@@ -212,7 +214,7 @@ export const PlayerCenter: React.FC = () => {
     if (!selected || !selectedOnline || targetCount === currentCount) return targetCount === currentCount;
     const delta = targetCount - currentCount;
     const verb = delta > 0 ? '增加' : '移除';
-    if (!window.confirm(`为 ${selectedName} 调整 ${itemID}：${currentCount} → ${targetCount}（${verb} ${Math.abs(delta)}）？`)) return false;
+    if (!await confirm({ message: `为 ${selectedName} 调整 ${itemID}：${currentCount} → ${targetCount}（${verb} ${Math.abs(delta)}）？` })) return false;
     return runAction('adjust-item', async () => {
       if (delta > 0) await palDefenderGMApi.giveItems(gmIdentifier, [{ ItemID: itemID, Count: delta }]);
       else await palDefenderGMApi.removeItems(gmIdentifier, { Items: [{ ItemID: itemID, Count: Math.abs(delta) }] });
@@ -223,7 +225,7 @@ export const PlayerCenter: React.FC = () => {
   const teleportPlayer = async (request: PalDefenderTeleportRequest) => {
     if (!selectedOnline || !liveReady) return false;
     const destination = request.Mode === 'player' ? `玩家 ${request.TargetPlayer}` : `坐标 ${request.X}, ${request.Y}${request.Z == null ? '' : `, ${request.Z}`}`;
-    if (!window.confirm(`将 ${selectedName} 传送到${destination}？`)) return false;
+    if (!await confirm({ message: `将 ${selectedName} 传送到${destination}？` })) return false;
     return runAction('teleport', async () => {
       await palDefenderGMApi.teleport(gmIdentifier, request);
       await Promise.all([savePlayersQuery.refetch(), gmPlayerQuery.refetch()]);
@@ -255,7 +257,7 @@ export const PlayerCenter: React.FC = () => {
   const moderate = async (action: 'kick' | 'ban' | 'unban') => {
     if (!selected) return;
     const labels = { kick: '踢出', ban: '封禁', unban: '解除封禁' };
-    if (!window.confirm(`${labels[action]} ${selectedName} (${gmIdentifier})？`)) return;
+    if (!await confirm({ message: `${labels[action]} ${selectedName} (${gmIdentifier})？` })) return;
     await runAction(action, () => {
       const request = { Reason: reason.trim(), IP: action === 'ban' ? banIP : undefined };
       if (action === 'kick') return palDefenderGMApi.kick(gmIdentifier, request);

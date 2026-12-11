@@ -67,6 +67,40 @@ func TestServicePersistsAndRedactsIndependentProxyCredentials(t *testing.T) {
 	}
 }
 
+func TestNetworkProxySplitRequiredUsesUnredactedSettings(t *testing.T) {
+	service := New(appconfig.Config{DataDir: t.TempDir()})
+	empty, err := service.Config()
+	if err != nil || empty.SplitRequired {
+		t.Fatalf("empty config should be unified: %#v, %v", empty, err)
+	}
+	enabled := true
+	install := "http://user:install-secret@127.0.0.1:7890"
+	community := "http://user:community-secret@127.0.0.1:7890"
+	split, err := service.Update(ConfigUpdate{
+		InstallEnabled: &enabled, InstallProxyURL: &install,
+		CommunityEnabled: &enabled, CommunityProxyURL: &community,
+	})
+	if err != nil || !split.SplitRequired || split.Install != split.Community {
+		t.Fatalf("different credentials should require split mode with identical public endpoints: %#v, %v", split, err)
+	}
+	if _, err := service.Update(ConfigUpdate{RequireMatchingProxies: true, ClearInstallProxy: true, ClearCommunityProxy: true}); err == nil {
+		t.Fatal("a global update based on previously matching settings must not overwrite split settings")
+	}
+	afterRejectedUpdate, err := service.Config()
+	if err != nil || afterRejectedUpdate != split {
+		t.Fatalf("rejected global update changed config: %#v, %v", afterRejectedUpdate, err)
+	}
+	unified, err := service.Update(ConfigUpdate{CommunityProxyURL: &install})
+	if err != nil || unified.SplitRequired {
+		t.Fatalf("matching settings should be unified: %#v, %v", unified, err)
+	}
+	disabled := false
+	split, err = service.Update(ConfigUpdate{CommunityEnabled: &disabled})
+	if err != nil || !split.SplitRequired {
+		t.Fatalf("different enabled states should require split mode: %#v, %v", split, err)
+	}
+}
+
 func TestValidateURLRejectsUnsafeShapes(t *testing.T) {
 	for _, raw := range []string{"", "ftp://127.0.0.1:21", "http://127.0.0.1:7890/path", "socks5://", "http://127.0.0.1:7890?secret=value"} {
 		if _, err := ValidateURL(raw); err == nil {
@@ -80,10 +114,31 @@ func TestValidateURLRejectsUnsafeShapes(t *testing.T) {
 	}
 }
 
+func TestRuntimeProxyUpdatesAreSharedByExistingServices(t *testing.T) {
+	root := t.TempDir()
+	cfg := (appconfig.Config{RuntimeRoot: root, DataDir: filepath.Join(root, "data")}).WithRuntimeConfig()
+	writer, reader := New(cfg), New(cfg)
+	if got, err := reader.InstallProxyURL(); err != nil || got != "" {
+		t.Fatalf("install proxy before update = %q, %v", got, err)
+	}
+	enabled, proxyURL := true, "http://127.0.0.1:7890"
+	if _, err := writer.Update(ConfigUpdate{InstallEnabled: &enabled, InstallProxyURL: &proxyURL}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reader.InstallProxyURL(); err != nil || got != proxyURL {
+		t.Fatalf("install proxy after update = %q, %v", got, err)
+	}
+	if version := cfg.RuntimeConfig().Version(); version != 1 {
+		t.Errorf("runtime version = %d, want 1", version)
+	}
+}
+
 func TestEnvironmentFallbackIsReplacedByManagedConfiguration(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("PALPANEL_STEAMCMD_PROXY_URL", "http://127.0.0.1:7890")
-	cfg := appconfig.Config{RuntimeRoot: root, DataDir: filepath.Join(root, "data"), CommunityServersProxyURL: "socks5://127.0.0.1:10808"}
+	cfg := appconfig.Config{
+		RuntimeRoot: root, DataDir: filepath.Join(root, "data"),
+		SteamCMDProxyURL: "http://127.0.0.1:7890", CommunityServersProxyURL: "socks5://127.0.0.1:10808",
+	}
 	service := New(cfg)
 	public, err := service.Config()
 	if err != nil || public.Install.Source != "environment" || !public.Install.Enabled || public.Community.Source != "environment" {

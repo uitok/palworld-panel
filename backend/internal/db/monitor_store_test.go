@@ -9,6 +9,11 @@ import (
 
 func createV9MonitorDatabase(t *testing.T, path string) *sql.DB {
 	t.Helper()
+	return createDatabaseAtVersion(t, path, 9)
+}
+
+func createDatabaseAtVersion(t *testing.T, path string, version int) *sql.DB {
+	t.Helper()
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -22,7 +27,7 @@ func createV9MonitorDatabase(t *testing.T, path string) *sql.DB {
 		t.Fatal(err)
 	}
 	for _, migration := range migrations() {
-		if migration.version > 9 {
+		if migration.version > version {
 			break
 		}
 		tx, err := raw.BeginTx(t.Context(), nil)
@@ -82,36 +87,7 @@ func assertOpenMonitorPair(t *testing.T, store *Store, code, alertID string) {
 
 func TestMonitorMigrationUpgradesLegacyRowsWithSafeDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy-monitor.db")
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	for version := 1; version <= 8; version++ {
-		if _, err := raw.Exec(`INSERT INTO schema_migrations(version,applied_at) VALUES (?,?)`, version, "2026-07-22T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := raw.Exec(`CREATE TABLE monitor_samples (
-		id TEXT PRIMARY KEY, created_at TEXT NOT NULL, cpu_available INTEGER NOT NULL DEFAULT 0,
-		cpu_percent REAL NOT NULL DEFAULT 0, memory_available INTEGER NOT NULL DEFAULT 0,
-		memory_usage_bytes INTEGER NOT NULL DEFAULT 0, memory_limit_bytes INTEGER NOT NULL DEFAULT 0,
-		disk_available INTEGER NOT NULL DEFAULT 0, disk_free_bytes INTEGER NOT NULL DEFAULT 0,
-		disk_total_bytes INTEGER NOT NULL DEFAULT 0, current_players INTEGER NOT NULL DEFAULT 0,
-		max_players INTEGER NOT NULL DEFAULT 0, rest_healthy INTEGER NOT NULL DEFAULT 0,
-		rcon_healthy INTEGER NOT NULL DEFAULT 0, game_port_healthy INTEGER NOT NULL DEFAULT 0,
-		query_port_healthy INTEGER NOT NULL DEFAULT 0, unavailable_reason TEXT NOT NULL DEFAULT ''
-	)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.Exec(`CREATE TABLE alerts (
-		id TEXT PRIMARY KEY,severity TEXT NOT NULL,title TEXT NOT NULL,message TEXT NOT NULL,source TEXT NOT NULL,
-		status TEXT NOT NULL,created_at TEXT NOT NULL,ack_at TEXT NOT NULL DEFAULT ''
-	)`); err != nil {
-		t.Fatal(err)
-	}
+	raw := createDatabaseAtVersion(t, path, 8)
 	if _, err := raw.Exec(`INSERT INTO monitor_samples(id,created_at,memory_available,memory_usage_bytes,memory_limit_bytes) VALUES ('legacy','2026-07-22T00:00:00Z',1,10,20)`); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +101,7 @@ func TestMonitorMigrationUpgradesLegacyRowsWithSafeDefaults(t *testing.T) {
 	}
 	defer store.Close()
 	version, err := store.SchemaVersion(context.Background())
-	if err != nil || version != 10 {
+	if err != nil || version != 12 {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
 	samples, err := store.ListMonitorSamples(context.Background(), 10)

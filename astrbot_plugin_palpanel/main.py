@@ -3,28 +3,39 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
-from datetime import datetime
+import sqlite3
+from contextlib import suppress
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote, urlparse
-from zoneinfo import ZoneInfo
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from aiohttp import ClientSession, web
+from aiohttp import ClientSession, ClientTimeout, web
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star
+from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
-from .security import body_bytes, signed_headers, verify_headers
-from .storage import PalPanelStore
+from .security import SIGNATURE_MAX_AGE_SECONDS, MissingSharedSecret, body_bytes, signed_headers, verify_headers
+from .storage import CatalogConflict, CHALLENGE_TTL_SECONDS, PalPanelStore
 from .operations import (
     admin_allowed,
+    breeding_link,
     CooldownGuard,
     format_online_players,
     format_rooms,
     format_server_status,
     group_allowed,
     parse_wait_seconds,
+    private_session,
+    ticket_ttl_minutes,
 )
+
+HTTP_TIMEOUT = ClientTimeout(total=20, connect=5)
+RECONCILE_INTERVAL_SECONDS = 60
+NOT_CONFIGURED_TEXT = "PalPanel 插件尚未配置共享密钥（shared_secret），请联系管理员后再试。"
+GROUP_ONLY_TEXT = "该命令只能在配置的 QQ 群中使用。"
 
 
 class Main(Star):
@@ -35,7 +46,7 @@ class Main(Star):
         self.store = PalPanelStore(data_dir / "palpanel.sqlite3")
         self.http: ClientSession | None = None
         self.runner: web.AppRunner | None = None
-        self.nonces: dict[str, float] = {}
+        self._reconciliation_task: asyncio.Task[None] | None = None
         self.cooldowns = CooldownGuard(
             query_seconds=max(0, float(self.config.get("query_cooldown_seconds", 5))),
             control_seconds=max(0, float(self.config.get("control_cooldown_seconds", 15))),
@@ -43,8 +54,12 @@ class Main(Star):
 
     @filter.on_astrbot_loaded()
     async def loaded(self):
+        if not self._shared_secret():
+            # Keep loading so the admin can fix the config, but make the gap loud:
+            # every signed call and every inbound webhook will be refused.
+            logger.error("PalPanel plugin: shared_secret is empty; signed panel calls and the inbound API are disabled until it is configured.")
         await self.store.initialize()
-        self.http = ClientSession()
+        self.http = ClientSession(timeout=HTTP_TIMEOUT)
         app = web.Application(client_max_size=4 * 1024 * 1024)
         app.middlewares.append(self._auth_middleware)
         app.router.add_get("/v1/health", self._health)
@@ -56,9 +71,23 @@ class Main(Star):
         self.runner = web.AppRunner(app)
         await self.runner.setup()
         await web.TCPSite(self.runner, str(self.config.get("listen_host", "127.0.0.1")), int(self.config.get("listen_port", 8092))).start()
+        self._reconciliation_task = asyncio.create_task(self._reconcile_periodically())
         logger.info("PalPanel plugin API listening on %s:%s", self.config.get("listen_host", "127.0.0.1"), self.config.get("listen_port", 8092))
 
+    async def _reconcile_periodically(self) -> None:
+        while True:
+            await asyncio.sleep(RECONCILE_INTERVAL_SECONDS)
+            try:
+                await self.store.cleanup_expired()
+            except sqlite3.Error:
+                logger.exception("PalPanel plugin could not reconcile expired state")
+
     async def terminate(self):
+        if self._reconciliation_task is not None:
+            self._reconciliation_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._reconciliation_task
+            self._reconciliation_task = None
         if self.runner:
             await self.runner.cleanup()
         if self.http:
@@ -66,6 +95,36 @@ class Main(Star):
 
     def _allowed(self, event: AstrMessageEvent) -> bool:
         return group_allowed(self.config.get("allowed_group_id", ""), event.get_group_id())
+
+    def _allowed_in_group_or_private(self, event: AstrMessageEvent) -> bool:
+        """Whitelist a group, but always accept a private chat.
+
+        Used by /pz only: the one-time link is delivered privately, so a member
+        must be able to run the command from a private chat too (for example
+        after the bot could not message them first).
+        """
+        return not event.get_group_id() or self._allowed(event)
+
+    def _shared_secret(self) -> str:
+        return str(self.config.get("shared_secret", "") or "").strip()
+
+    def _ticket_ttl_seconds(self) -> int:
+        try:
+            return max(60, int(self.config.get("ticket_ttl_seconds", 300)))
+        except (TypeError, ValueError):
+            return 300
+
+    async def _send_private(self, event: AstrMessageEvent, text: str) -> bool:
+        """Post ``text`` to the sender's private chat. False when it could not be delivered."""
+        session = private_session(getattr(event, "unified_msg_origin", ""), event.get_sender_id())
+        if not session:
+            return False
+        try:
+            sent = await self.context.send_message(session, MessageChain().message(text))
+        except Exception as exc:
+            logger.warning("private message delivery failed: %s", exc)
+            return False
+        return bool(sent)
 
     def _is_admin(self, event: AstrMessageEvent) -> bool:
         return admin_allowed(self.config.get("admin_qq_ids", ""), event.get_sender_id())
@@ -101,6 +160,9 @@ class Main(Star):
             return
         try:
             yield event.plain_result(format_server_status(await self._server_status_payload()))
+        except MissingSharedSecret:
+            yield event.plain_result(NOT_CONFIGURED_TEXT)
+            return
         except Exception as exc:
             logger.warning("server status command failed: %s", exc)
             yield event.plain_result("暂时无法查询服务器状态，请稍后重试。")
@@ -117,6 +179,9 @@ class Main(Star):
         try:
             maximum = max(200, int(self.config.get("output_max_chars", 1800)))
             yield event.plain_result(format_online_players(await self._server_status_payload(), maximum))
+        except MissingSharedSecret:
+            yield event.plain_result(NOT_CONFIGURED_TEXT)
+            return
         except Exception as exc:
             logger.warning("online players command failed: %s", exc)
             yield event.plain_result("暂时无法查询在线玩家，请稍后重试。")
@@ -137,6 +202,9 @@ class Main(Star):
                 "query": query.strip(), "limit": limit, "country": "CN",
             })
             yield event.plain_result(format_rooms(payload, limit, maximum))
+        except MissingSharedSecret:
+            yield event.plain_result(NOT_CONFIGURED_TEXT)
+            return
         except Exception as exc:
             logger.warning("community rooms command failed: %s", exc)
             yield event.plain_result("社区服务器列表暂时不可用，请稍后重试。")
@@ -165,6 +233,9 @@ class Main(Star):
             labels = {"start": "开服", "safe_stop": "安全关服", "safe_restart": "安全重启", "force_stop": "强制关服"}
             suffix = f"，任务 ID：{job_id}" if job_id else ""
             yield event.plain_result(f"{labels[action]}操作已接受{suffix}。")
+        except MissingSharedSecret:
+            yield event.plain_result(NOT_CONFIGURED_TEXT)
+            return
         except Exception as exc:
             logger.warning("server control command %s failed: %s", action, exc)
             yield event.plain_result("服务器控制操作失败，请检查 PalPanel 状态和审计日志。")
@@ -208,40 +279,68 @@ class Main(Star):
             yield event.plain_result("该角色当前不在线，无法发送游戏内验证码。")
             return
         code = f"{secrets.randbelow(1_000_000):06d}"
-        await self.store.create_challenge(event.get_sender_id(), player["player_uid"], player["nickname"], code)
+        challenge_minutes = ticket_ttl_minutes(CHALLENGE_TTL_SECONDS)
+        await self.store.create_challenge(event.get_sender_id(), player["player_uid"], player["nickname"], code, CHALLENGE_TTL_SECONDS)
         try:
             await self._panel_post("/api/integrations/astrbot/binding-challenges", {
                 "player_uid": player["player_uid"], "nickname": player["nickname"],
-                "message": f"PalPanel QQ 绑定验证码：{code}（5 分钟内在群里发送 /bdqr {code}）",
+                "message": f"PalPanel QQ 绑定验证码：{code}（{challenge_minutes} 分钟内在群里发送 /bdqr {code}）",
             })
+        except MissingSharedSecret:
+            yield event.plain_result(NOT_CONFIGURED_TEXT)
+            return
         except Exception as exc:
             logger.warning("failed to send binding challenge: %s", exc)
             yield event.plain_result("PalDefender 暂时无法发送验证码，请稍后重试。")
             return
-        yield event.plain_result("验证码已通过 PalDefender 私发到游戏内，请在 5 分钟内发送 /bdqr 验证码。")
+        yield event.plain_result(f"验证码已通过 PalDefender 私发到游戏内，请在 {challenge_minutes} 分钟内发送 /bdqr 验证码。")
 
     @filter.command("bdqr", alias={"绑定确认"})
     async def bind_confirm(self, event: AstrMessageEvent, code: str):
         """确认游戏内验证码：/bdqr 123456"""
-        result = await self.store.confirm_challenge(event.get_sender_id(), code.strip())
+        if not self._allowed(event):
+            yield event.plain_result(GROUP_ONLY_TEXT)
+            return
+        try:
+            result = await self.store.confirm_challenge(event.get_sender_id(), code.strip())
+        except CatalogConflict as exc:
+            yield event.plain_result(f"绑定失败：{exc.nickname}（{exc.player_uid}）已被其他 QQ 账号绑定。")
+            return
         if not result:
             yield event.plain_result("验证码无效或已过期。")
             return
         yield event.plain_result(f"绑定成功：{result['nickname']}。现在可以签到并使用配种计算。")
 
+    def _local_date(self) -> str:
+        """Today's date in the configured zone, tolerating a missing tz database.
+
+        Windows and slim images may ship without IANA time-zone data even with
+        tzdata installed, so an unknown zone falls back to UTC+8 (the panel's
+        default region) instead of breaking check-in.
+        """
+        name = str(self.config.get("timezone", "Asia/Shanghai"))
+        try:
+            return datetime.now(ZoneInfo(name)).date().isoformat()
+        except (ZoneInfoNotFoundError, ValueError):
+            logger.warning("plugin timezone %s is unavailable; falling back to UTC+8 for check-in", name)
+            return datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+
     @filter.command("qd", alias={"签到"})
     async def checkin(self, event: AstrMessageEvent):
         """每日签到领取积分"""
         if not self._allowed(event):
+            yield event.plain_result(GROUP_ONLY_TEXT)
             return
-        timezone = ZoneInfo(str(self.config.get("timezone", "Asia/Shanghai")))
-        local_date = datetime.now(timezone).date().isoformat()
+        local_date = self._local_date()
         awarded, balance = await self.store.checkin(event.get_sender_id(), local_date, max(0, int(self.config.get("daily_points", 10))))
         yield event.plain_result(f"{'签到成功' if awarded else '今天已经签到过了'}，当前积分：{balance}。")
 
     @filter.command("jf", alias={"积分"})
     async def points(self, event: AstrMessageEvent):
         """查看积分"""
+        if not self._allowed(event):
+            yield event.plain_result(GROUP_ONLY_TEXT)
+            return
         binding = await self.store.binding(event.get_sender_id())
         balance = await self.store.balance(event.get_sender_id())
         bind_text = f"已绑定 {binding['nickname']}" if binding else "尚未绑定角色"
@@ -250,6 +349,9 @@ class Main(Star):
     @filter.command("pz", alias={"配种"})
     async def breeding(self, event: AstrMessageEvent, query: str = ""):
         """打开配种面板；可附带目标帕鲁作为快捷搜索"""
+        if not self._allowed_in_group_or_private(event):
+            yield event.plain_result(GROUP_ONLY_TEXT)
+            return
         binding = await self.store.binding(event.get_sender_id())
         if not binding or binding.get("status") != "active":
             yield event.plain_result("请先使用 /bd 游戏昵称 完成绑定。")
@@ -289,17 +391,41 @@ class Main(Star):
                     summary = f"最优路线：{best.get('pal_name', target)}，{best.get('breeding_steps', 0)} 步，约 {best.get('eggs', 0)} 枚蛋 / {minutes} 分钟。\n"
                 else:
                     summary = "计算完成，但当前帕鲁来源中没有可行路线。\n"
+            except MissingSharedSecret:
+                yield event.plain_result(NOT_CONFIGURED_TEXT)
+                return
             except Exception as exc:
                 logger.warning("quick breeding solve failed: %s", exc)
                 yield event.plain_result("快捷配种计算失败；若已预留积分，面板会自动退款。")
                 return
 
-        token = await self.store.issue_ticket(event.get_sender_id(), max(60, int(self.config.get("ticket_ttl_seconds", 300))))
-        base = str(self.config.get("panel_public_url", self.config.get("panel_url", ""))).rstrip("/")
-        link = f"{base}/breeding?ticket={quote(token)}"
-        if query.strip():
-            link += f"&quick={quote(query.strip())}"
-        yield event.plain_result(f"{summary}配种实验室：{link}\n链接仅可使用一次，并将在 5 分钟后失效。")
+        # The one-time login link is a bearer credential for this account. It is
+        # delivered to the sender's private chat only; a group message gets an
+        # acknowledgement that carries no link.
+        ttl_seconds = self._ticket_ttl_seconds()
+        try:
+            token = await self.store.issue_ticket(event.get_sender_id(), ttl_seconds)
+        except Exception as exc:
+            logger.warning("issuing breeding ticket failed: %s", exc)
+            yield event.plain_result("生成配种链接失败，请稍后重试。")
+            return
+        ttl_minutes = ticket_ttl_minutes(ttl_seconds)
+        link = breeding_link(
+            self.config.get("panel_public_url", self.config.get("panel_url", "")),
+            self.config.get("panel_url", ""), token, query.strip(),
+        )
+        private_text = f"{summary}配种实验室：{link}\n链接仅可使用一次，并将在 {ttl_minutes} 分钟后失效。"
+        if not event.get_group_id():
+            # Already a private chat: replying here does not expose the link.
+            yield event.plain_result(private_text)
+            return
+        if await self._send_private(event, private_text):
+            yield event.plain_result(f"{summary}配种实验室的一次性链接已私聊发送给你，请在 {ttl_minutes} 分钟内使用。")
+            return
+        logger.warning("breeding link could not be delivered privately; no link was posted to the group")
+        yield event.plain_result(
+            f"{summary}无法向你发送私聊消息，一次性链接未发送。请先添加机器人为好友或开启私聊，然后在私聊中重新发送 /pz。"
+        )
 
     @filter.command("paladmin", alias={"帕鲁管理"})
     async def admin(self, event: AstrMessageEvent, action: str, arguments: str = ""):
@@ -328,6 +454,8 @@ class Main(Star):
                 yield event.plain_result(detail)
             else:
                 yield event.plain_result("用法：/paladmin 解绑 QQ；冻结 QQ；绑定 QQ PlayerUID 昵称；积分 QQ 增量 原因；流水 QQ")
+        except CatalogConflict:
+            yield event.plain_result("该游戏角色已绑定到其他 QQ，请先解绑原绑定后再重试。")
         except Exception as exc:
             logger.warning("PalPanel admin command failed: %s", exc)
             yield event.plain_result("管理操作失败，请检查参数和插件日志。")
@@ -336,16 +464,21 @@ class Main(Star):
     async def _auth_middleware(self, request: web.Request, handler):
         if request.path == "/v1/health":
             return await handler(request)
+        secret = self._shared_secret()
+        if not secret:
+            logger.error("PalPanel plugin refused %s %s: shared_secret is not configured", request.method, request.path)
+            raise web.HTTPUnauthorized(text="invalid signature")
         body = await request.read()
         request["raw_body"] = body
         expected_panel = str(self.config.get("panel_id", "palpanel"))
-        ok, nonce = verify_headers(str(self.config.get("shared_secret", "")), request.method, request.path, request.headers, body)
-        ok = ok and request.headers.get("X-PalPanel-Id", "") == expected_panel
-        if not ok or nonce in self.nonces:
+        ok, nonce = verify_headers(secret, request.method, request.path, request.headers, body)
+        if not ok:
             raise web.HTTPUnauthorized(text="invalid signature")
-        self.nonces[nonce] = asyncio.get_running_loop().time()
-        cutoff = asyncio.get_running_loop().time() - 120
-        self.nonces = {key: value for key, value in self.nonces.items() if value >= cutoff}
+        if request.headers.get("X-PalPanel-Id", "") != expected_panel:
+            raise web.HTTPUnauthorized(text="invalid signature")
+        expires_at = int(request.headers["X-PalPanel-Timestamp"]) + SIGNATURE_MAX_AGE_SECONDS
+        if not await self.store.claim_nonce(nonce, expires_at):
+            raise web.HTTPUnauthorized(text="invalid signature")
         return await handler(request)
 
     async def _json(self, request: web.Request) -> dict:
@@ -356,8 +489,12 @@ class Main(Star):
 
     async def _catalog_sync(self, request: web.Request):
         data = await self._json(request)
-        await self.store.sync_catalog(list(data.get("players", [])), str(data.get("fingerprint", "")))
-        return web.json_response({"ok": True, "count": len(data.get("players", []))})
+        result = await self.store.sync_catalog(list(data.get("players", [])), str(data.get("fingerprint", "")))
+        await self.store.cleanup_expired()
+        message = await self.store.catalog_conflict_message(result["conflicts"])
+        if result["conflicts"]:
+            logger.warning("catalog sync skipped conflicting players: %s", result["conflicts"])
+        return web.json_response({"ok": True, "count": result["synced"], "conflicts": result["conflicts"], "message": message})
 
     async def _ticket_exchange(self, request: web.Request):
         data = await self._json(request)
@@ -368,10 +505,17 @@ class Main(Star):
 
     async def _credit_reserve(self, request: web.Request):
         data = await self._json(request)
+        if not data.get("qq_id") or not data.get("reference_id"):
+            return web.json_response({"ok": False, "error": "missing_required_fields"}, status=400)
         qq_id = str(data["qq_id"])
         if qq_id in self._admin_ids():
             return web.json_response({"ok": True, "reservation_id": f"admin:{data['reference_id']}", "balance": await self.store.balance(qq_id)})
-        ok, reservation, balance = await self.store.reserve(qq_id, str(data["reference_id"]), int(data.get("amount", self.config.get("solve_cost", 1))))
+        try:
+            amount = int(data.get("amount", self.config.get("solve_cost", 1)))
+            ok, reservation, balance = await self.store.reserve(qq_id, str(data["reference_id"]), amount)
+        except ValueError:
+            # A negative amount is an attempt to credit the account, not a reservation.
+            return web.json_response({"ok": False, "error": "invalid_amount", "balance": await self.store.balance(qq_id)}, status=400)
         return web.json_response({"ok": ok, "reservation_id": reservation, "balance": balance}, status=200 if ok else 409)
 
     async def _credit_commit(self, request: web.Request):
@@ -382,12 +526,17 @@ class Main(Star):
 
     async def _settle_credit(self, request: web.Request, commit: bool):
         data = await self._json(request)
+        if not data.get("reservation_id"):
+            return web.json_response({"ok": False, "error": "missing_reservation_id"}, status=400)
         reservation_id = str(data["reservation_id"])
         if reservation_id.startswith("admin:"):
             return web.json_response({"ok": True})
         return web.json_response({"ok": await self.store.settle(reservation_id, commit)})
 
     async def _panel_post(self, path: str, payload: dict) -> dict:
+        secret = self._shared_secret()
+        if not secret:
+            raise MissingSharedSecret("shared_secret is empty")
         if not self.http:
             raise RuntimeError("plugin is not initialized")
         base_url = str(self.config.get("panel_url", "http://127.0.0.1:8080")).rstrip("/")
@@ -395,8 +544,8 @@ class Main(Star):
         if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "::1", "localhost"}:
             raise RuntimeError("panel_url must use HTTPS outside loopback")
         raw = body_bytes(payload)
-        headers = signed_headers(str(self.config.get("shared_secret", "")), str(self.config.get("panel_id", "palpanel")), "POST", path, raw)
+        headers = signed_headers(secret, str(self.config.get("panel_id", "palpanel")), "POST", path, raw)
         url = base_url + path
-        async with self.http.post(url, data=raw, headers=headers) as response:
+        async with self.http.post(url, data=raw, headers=headers, timeout=HTTP_TIMEOUT) as response:
             response.raise_for_status()
             return await response.json()

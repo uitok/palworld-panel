@@ -1,6 +1,15 @@
 import { apiClient, handleRequest } from './client';
 import type { NetworkProxyConfig, NetworkProxyConfigUpdate, NetworkProxyTestResult } from '../types';
 
+export type NetworkProxySettings = NetworkProxyConfig & { split_required?: boolean };
+export type NetworkProxyScope = NetworkProxyTestResult['scope'] | 'all';
+export type NetworkProxyUpdate = NetworkProxyConfigUpdate & { require_matching_proxies?: boolean };
+type NetworkProxyProbeResult = Omit<NetworkProxyTestResult, 'scope' | 'proxy_scheme'> & {
+  scope: NetworkProxyScope;
+  proxy_scheme: NetworkProxyTestResult['proxy_scheme'] | '';
+  checks?: NetworkProxyTestResult[];
+};
+
 const emptyEndpoint = {
   enabled: false,
   configured: false,
@@ -31,29 +40,33 @@ const mapEndpoint = (raw: unknown): NetworkProxyConfig['install'] => {
   };
 };
 
-export const mapNetworkProxyConfig = (raw: unknown): NetworkProxyConfig => {
+export const mapNetworkProxyConfig = (raw: unknown): NetworkProxySettings => {
   const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  return { install: mapEndpoint(data.install), community: mapEndpoint(data.community) };
+  return {
+    install: mapEndpoint(data.install),
+    community: mapEndpoint(data.community),
+    ...(typeof data.split_required === 'boolean' ? { split_required: data.split_required } : {}),
+  };
 };
 
 export const networkProxyApi = {
   getConfig: () =>
-    handleRequest<unknown, NetworkProxyConfig>(
+    handleRequest<unknown, NetworkProxySettings>(
       () => apiClient.get('/settings/network-proxy'),
       emptyConfig,
       { map: mapNetworkProxyConfig, quiet: true, fallbackOnError: false },
     ),
 
-  updateConfig: (update: NetworkProxyConfigUpdate) =>
-    handleRequest<unknown, NetworkProxyConfig>(
+  updateConfig: (update: NetworkProxyUpdate) =>
+    handleRequest<unknown, NetworkProxySettings>(
       () => apiClient.put('/settings/network-proxy', update),
       emptyConfig,
       { map: mapNetworkProxyConfig, quiet: true, fallbackOnError: false },
     ),
 
-  test: (scope: 'install' | 'community') =>
-    handleRequest<NetworkProxyTestResult>(
-      () => apiClient.post('/settings/network-proxy/test', { scope }, { timeout: 20_000 }),
+  test: (scope: NetworkProxyScope) =>
+    handleRequest<NetworkProxyProbeResult>(
+      () => apiClient.post('/settings/network-proxy/test', { scope }, { timeout: scope === 'all' ? 45_000 : 20_000 }),
       { ok: false, scope, target: '', latency_ms: 0, http_status: 0, proxy_scheme: 'http', proxy_enabled: false, message: '', host_ok: false, host_latency_ms: 0 },
       { quiet: true, fallbackOnError: false },
     ),

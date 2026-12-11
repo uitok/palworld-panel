@@ -145,6 +145,21 @@ func TestUpdateFailsWhenInstalledBuildDoesNotMatchPublicBranch(t *testing.T) {
 	}
 }
 
+func TestCompatibilityWarningsOmitRoutinePalDefenderAndSaveNotices(t *testing.T) {
+	m, cleanup := newVersionTestManager(t, "100")
+	defer cleanup()
+	writeFile(t, filepath.Join(m.cfg.Win64Dir(), "PalDefender.dll"), "test")
+	writeFile(t, filepath.Join(m.cfg.ServerDirectory(), "Pal", "Saved", "SaveGames", "0", "world", "Level.sav"), "test")
+
+	info, err := m.VersionInfo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.CompatibilityWarnings) != 0 {
+		t.Fatalf("expected no routine compatibility warnings, got %v", info.CompatibilityWarnings)
+	}
+}
+
 func TestWithGameVersionReportsMajorReleaseCompatibility(t *testing.T) {
 	m, cleanup := newVersionTestManager(t, "100")
 	defer cleanup()

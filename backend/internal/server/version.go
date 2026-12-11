@@ -118,12 +118,6 @@ func (m Manager) compatibilityWarnings(ctx context.Context) []string {
 			warnings = append(warnings, fmt.Sprintf("已启用 %d 个 Workshop Mod；Build 变化后请确认作者已适配", enabledWorkshop))
 		}
 	}
-	if fileExists(filepath.Join(m.cfg.Win64Dir(), "PalDefender.dll")) || dirExists(m.cfg.PalDefenderDir()) {
-		warnings = append(warnings, "已安装 PalDefender；Build 变化后请确认其版本兼容")
-	}
-	if hasLevelSave(filepath.Join(m.cfg.ServerDirectory(), "Pal", "Saved", "SaveGames")) {
-		warnings = append(warnings, "存档解析器兼容范围为 1.x；更新后请重建索引确认存档结构")
-	}
 	return warnings
 }
 
@@ -149,21 +143,6 @@ func semanticVersionMatches(version, target string) bool {
 		}
 	}
 	return len(targetParts) >= 3
-}
-
-func hasLevelSave(root string) bool {
-	found := false
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !entry.IsDir() && strings.EqualFold(entry.Name(), "Level.sav") {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
 }
 
 func appendUniqueString(values []string, value string) []string {

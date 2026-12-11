@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -23,7 +21,8 @@ type workshopAuthRequest struct {
 	SteamGuardCode string `json:"steam_guard_code"`
 }
 
-func (s Server) workshopAuthStatus(c *gin.Context) {
+func (s *Server) workshopAuthStatus(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	status, err := s.mods.WorkshopAuthStatus(c.Request.Context())
 	if err != nil {
 		failSteamAuth(c, "status", err)
@@ -32,10 +31,7 @@ func (s Server) workshopAuthStatus(c *gin.Context) {
 	ok(c, status)
 }
 
-func (s Server) startWorkshopAuth(c *gin.Context) {
-	if !requireLoopbackSteamAuth(c) {
-		return
-	}
+func (s *Server) startWorkshopAuth(c *gin.Context) {
 	request, valid := decodeWorkshopAuthRequest(c)
 	if !valid {
 		return
@@ -52,10 +48,7 @@ func (s Server) startWorkshopAuth(c *gin.Context) {
 	ok(c, status)
 }
 
-func (s Server) verifyWorkshopAuth(c *gin.Context) {
-	if !requireLoopbackSteamAuth(c) {
-		return
-	}
+func (s *Server) verifyWorkshopAuth(c *gin.Context) {
 	request, valid := decodeWorkshopAuthRequest(c)
 	if !valid {
 		return
@@ -68,10 +61,7 @@ func (s Server) verifyWorkshopAuth(c *gin.Context) {
 	ok(c, status)
 }
 
-func (s Server) clearWorkshopAuth(c *gin.Context) {
-	if !requireLoopbackSteamAuth(c) {
-		return
-	}
+func (s *Server) clearWorkshopAuth(c *gin.Context) {
 	status, err := s.mods.ClearWorkshopLogin(c.Request.Context())
 	if err != nil {
 		failSteamAuth(c, "clear", err)
@@ -80,21 +70,27 @@ func (s Server) clearWorkshopAuth(c *gin.Context) {
 	ok(c, status)
 }
 
-func requireLoopbackSteamAuth(c *gin.Context) bool {
-	remote := strings.TrimSpace(c.Request.RemoteAddr)
-	host, _, err := net.SplitHostPort(remote)
+func (s *Server) startWorkshopQR(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	status, err := s.mods.StartWorkshopQR(c.Request.Context())
 	if err != nil {
-		host = remote
+		failSteamAuth(c, "qr_start", err)
+		return
 	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	if ip != nil && ip.IsLoopback() {
-		return true
-	}
-	fail(c, http.StatusForbidden, "steam_login_local_only", "Steam login operations are available only from the server host")
-	return false
+	ok(c, status)
 }
 
-func (s Server) requireWorkshopLogin(c *gin.Context) bool {
+func (s *Server) workshopQRStatus(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	ok(c, s.mods.WorkshopQRStatus())
+}
+
+func (s *Server) cancelWorkshopQR(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	ok(c, s.mods.CancelWorkshopQR())
+}
+
+func (s *Server) requireWorkshopLogin(c *gin.Context) bool {
 	_, err := s.mods.RequireWorkshopLogin(c.Request.Context())
 	if err == nil {
 		return true
@@ -134,6 +130,14 @@ func failSteamAuth(c *gin.Context, operation string, err error) {
 		fail(c, http.StatusConflict, "steam_mobile_confirmation_required", steamcmd.ErrSteamMobileConfirmationRequired.Error())
 	case errors.Is(err, steamcmd.ErrInvalidCredentials):
 		fail(c, http.StatusUnauthorized, "invalid_steam_credentials", steamcmd.ErrInvalidCredentials.Error())
+	case errors.Is(err, steamcmd.ErrLoginRequired):
+		fail(c, http.StatusUnauthorized, "steam_login_required", steamcmd.ErrLoginRequired.Error())
+	case errors.Is(err, steamcmd.ErrSteamRateLimited):
+		fail(c, http.StatusTooManyRequests, "steam_rate_limited", steamcmd.ErrSteamRateLimited.Error())
+	case errors.Is(err, steamcmd.ErrSteamOwnershipRequired):
+		fail(c, http.StatusForbidden, "steam_ownership_required", steamcmd.ErrSteamOwnershipRequired.Error())
+	case errors.Is(err, steamcmd.ErrDepotUnsupported):
+		fail(c, http.StatusConflict, "steam_qr_unsupported", steamcmd.ErrDepotUnsupported.Error())
 	case errors.Is(err, mods.ErrSteamAccountRequired):
 		fail(c, http.StatusBadRequest, "steam_account_required", mods.ErrSteamAccountRequired.Error())
 	case errors.Is(err, steamcmd.ErrInteractiveLogin):

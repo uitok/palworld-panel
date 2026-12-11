@@ -13,6 +13,7 @@ use crate::MappingSet;
 
 type PalProperty = Property<SaveGameArchiveType<Palworld>>;
 type PalProperties = Properties<SaveGameArchiveType<Palworld>>;
+pub(crate) type CountByUid = BTreeMap<String, BTreeMap<FieldCategory, u64>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,17 +73,32 @@ pub fn rewrite_typed_tree(
     mapping: &MappingSet,
     file: &str,
 ) -> RewriteReport {
+    visit_typed_tree(properties, mapping, None, file, true).0
+}
+
+// Share the exact typed paths and guild-handle eligibility between rewrite and
+// validation. Validation borrows the existing tree and leaves each UID in place.
+pub(crate) fn visit_typed_tree(
+    properties: &mut PalProperties,
+    mapping: &MappingSet,
+    reversed: Option<&MappingSet>,
+    file: &str,
+    rewrite: bool,
+) -> (RewriteReport, CountByUid) {
     let file_kind = SaveFileKind::from_relative(file);
     let player_instances = collect_player_instances(properties, file_kind);
     let mut visitor = Visitor {
         mapping,
+        reversed,
+        rewrite,
         file,
         file_kind,
         player_instances,
         report: RewriteReport::default(),
+        target_counts: CountByUid::new(),
     };
     visitor.properties(properties, "");
-    visitor.report
+    (visitor.report, visitor.target_counts)
 }
 
 pub(crate) fn scan_opaque_bytes(
@@ -93,10 +109,13 @@ pub(crate) fn scan_opaque_bytes(
 ) -> RewriteReport {
     let mut visitor = Visitor {
         mapping,
+        reversed: None,
+        rewrite: false,
         file,
         file_kind: SaveFileKind::from_relative(file),
         player_instances: BTreeMap::new(),
         report: RewriteReport::default(),
+        target_counts: CountByUid::new(),
     };
     visitor.scan(bytes, path);
     visitor.report
@@ -104,10 +123,13 @@ pub(crate) fn scan_opaque_bytes(
 
 struct Visitor<'a> {
     mapping: &'a MappingSet,
+    reversed: Option<&'a MappingSet>,
+    rewrite: bool,
     file: &'a str,
     file_kind: SaveFileKind,
     player_instances: BTreeMap<FGuid, BTreeSet<FGuid>>,
     report: RewriteReport,
+    target_counts: CountByUid,
 }
 
 impl Visitor<'_> {
@@ -340,10 +362,22 @@ impl Visitor<'_> {
     }
 
     fn replace(&mut self, uid: &mut FGuid, category: FieldCategory) {
-        let source = *uid;
         if let Some(target) = self.mapping.replacement(uid) {
-            *uid = target;
-            self.report.rewritten(&source, category);
+            self.report.rewritten(uid, category);
+            if self.rewrite {
+                *uid = target;
+            }
+        } else if self
+            .reversed
+            .and_then(|mapping| mapping.replacement(uid))
+            .is_some()
+        {
+            *self
+                .target_counts
+                .entry(uid.to_string())
+                .or_default()
+                .entry(category)
+                .or_default() += 1;
         }
     }
 

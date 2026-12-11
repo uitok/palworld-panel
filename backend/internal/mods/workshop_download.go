@@ -23,6 +23,15 @@ type workshopAuthenticator interface {
 	RequireCredentials(context.Context, string) (steamcmd.LoginStatus, error)
 }
 
+type workshopDepotDownloader interface {
+	LoginStatus() (steamcmd.LoginStatus, error)
+	StartQR(context.Context, string) (steamcmd.QRStatus, error)
+	QRStatus() steamcmd.QRStatus
+	CancelQR() steamcmd.QRStatus
+	Clear(context.Context) error
+	DownloadWorkshopTo(context.Context, string, string, string) error
+}
+
 func (m Manager) workshopRuntimeMode(ctx context.Context) (string, error) {
 	mode, configured, err := m.store.GetKV(ctx, "runtime_mode")
 	if err != nil {
@@ -36,6 +45,17 @@ func (m Manager) workshopRuntimeMode(ctx context.Context) (string, error) {
 }
 
 func (m Manager) downloadWorkshopTo(ctx context.Context, jobID, itemID, destination string) error {
+	qr, err := m.depot.LoginStatus()
+	if err != nil {
+		return fmt.Errorf("read Steam Workshop QR authorization: %w", err)
+	}
+	if qr.AuthMethod == "qr" && qr.LoggedIn {
+		m.update(jobID, "running", 50, "downloading Steam Workshop item with DepotDownloader", "")
+		if err := m.depot.DownloadWorkshopTo(ctx, m.cfg.WorkshopAppID, itemID, destination); err != nil {
+			return fmt.Errorf("DepotDownloader Workshop download: %w", err)
+		}
+		return nil
+	}
 	mode, err := m.workshopRuntimeMode(ctx)
 	if err != nil {
 		return fmt.Errorf("read runtime mode: %w", err)

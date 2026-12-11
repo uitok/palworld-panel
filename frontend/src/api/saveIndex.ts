@@ -90,9 +90,9 @@ export const mapMapEntitiesResponse = (raw: unknown): MapEntitiesResponse => {
 };
 
 export const saveIndexApi = {
-  getStatus: () =>
+  getStatus: (signal?: AbortSignal) =>
     handleRequest<unknown, SaveIndexStatus>(
-      () => apiClient.get('/save/index/status'),
+      () => apiClient.get('/save/index/status', { signal }),
       emptySaveIndexStatus,
       { map: mapSaveIndexStatus, quiet: true },
     ),
@@ -104,9 +104,9 @@ export const saveIndexApi = {
       { quiet: true, fallbackOnError: false },
     ),
 
-  getMapEntities: (source: 'server' = 'server') =>
+  getMapEntities: (source: 'server' = 'server', signal?: AbortSignal) =>
     handleRequest<unknown, MapEntitiesResponse>(
-      () => apiClient.get(`/map/entities?source=${encodeURIComponent(source)}`),
+      () => apiClient.get(`/map/entities?source=${encodeURIComponent(source)}`, { signal }),
       {
         entities: [],
         status: emptySaveIndexStatus,

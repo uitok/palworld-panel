@@ -111,6 +111,9 @@ func (l *Logger) Write(payload []byte) (int, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if !l.Enabled() {
+		return len(payload), nil
+	}
 	return l.writeLocked(payload)
 }
 

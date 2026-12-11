@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -80,6 +79,7 @@ var dockerRegistryMirrorDefinitions = []dockerRegistryMirrorDefinition{
 
 func (m Manager) DockerMirrorPlan(ctx context.Context, mirror string) (DockerMirrorPlan, error) {
 	host := m.HostCapabilities(ctx)
+	ctx = m.withDockerProbeClient(ctx)
 	mirrors, selectedMirrors := selectDockerRegistryMirrors(ctx, mirror)
 	supported, code, msg := dockerMirrorSupport(host)
 	warnings := append([]string{}, host.Warnings...)
@@ -91,7 +91,9 @@ func (m Manager) DockerMirrorPlan(ctx context.Context, mirror string) (DockerMir
 	if err != nil {
 		warnings = append(warnings, "failed to read existing Docker daemon config: "+err.Error())
 	}
-	if supported && len(selectedMirrors) == 0 {
+	if supported && normalizeDockerMirror(mirror) == "none" {
+		msg = "Docker registry mirror configuration was skipped"
+	} else if supported && len(selectedMirrors) == 0 {
 		code = "no_mirror_available"
 		msg = "no Docker Hub mirror responded from this host"
 	}
@@ -224,6 +226,9 @@ func dockerMirrorSupport(host HostCapabilities) (bool, string, string) {
 
 func selectDockerRegistryMirrors(ctx context.Context, requested string) ([]DockerRegistryMirror, []string) {
 	requested = normalizeDockerMirror(requested)
+	if requested == "none" {
+		return []DockerRegistryMirror{}, []string{}
+	}
 	mirrors := make([]DockerRegistryMirror, 0, len(dockerRegistryMirrorDefinitions))
 	for _, def := range dockerRegistryMirrorDefinitions {
 		mirrors = append(mirrors, DockerRegistryMirror{
@@ -280,6 +285,9 @@ func selectDockerRegistryMirrors(ctx context.Context, requested string) ([]Docke
 
 func normalizeDockerMirror(mirror string) string {
 	mirror = strings.ToLower(strings.TrimSpace(mirror))
+	if mirror == "none" {
+		return mirror
+	}
 	if mirror == "" || mirror == "auto" {
 		return "auto"
 	}
@@ -291,6 +299,43 @@ func normalizeDockerMirror(mirror string) string {
 	return "auto"
 }
 
+func dockerInstallMirrors(ctx context.Context, source, requested string, directHubReachable func() bool) []string {
+	requested = normalizeDockerMirror(requested)
+	switch requested {
+	case "none":
+		return nil
+	case "auto":
+		switch source {
+		case "aliyun", "tuna", "azurecn":
+			// Package downloads already favored a domestic mirror.
+		default:
+			if directHubReachable() {
+				return nil
+			}
+		}
+		_, mirrors := selectDockerRegistryMirrors(ctx, "auto")
+		return mirrors
+	default:
+		for _, def := range dockerRegistryMirrorDefinitions {
+			if def.ID == requested {
+				return []string{def.URL}
+			}
+		}
+		return nil
+	}
+}
+
+func dockerHubDirectReachable(ctx context.Context) bool {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil // Measure host egress without the managed proxy or environment proxies.
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport}
+	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	// Successful responses in the 1.5–2.5s gray zone do not trigger third-party mirrors.
+	return probeRegistry(ctx, client, "https://registry-1.docker.io/v2/").Available
+}
+
 func probeDockerRegistryMirror(ctx context.Context, rawURL string) sourceProbeResult {
 	if rawURL == "" {
 		return sourceProbeResult{Error: "empty mirror URL"}
@@ -298,18 +343,21 @@ func probeDockerRegistryMirror(ctx context.Context, rawURL string) sourceProbeRe
 	probeURL := strings.TrimRight(rawURL, "/") + "/v2/"
 	probeCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 	defer cancel()
+	return probeRegistry(probeCtx, dockerProbeClient(ctx), probeURL)
+}
+
+func probeRegistry(ctx context.Context, client *http.Client, rawURL string) sourceProbeResult {
 	started := time.Now()
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, probeURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return sourceProbeResult{Error: err.Error()}
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	latency := time.Since(started)
 	if err != nil {
 		return sourceProbeResult{Latency: latency, Error: err.Error()}
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
 	if (resp.StatusCode >= 200 && resp.StatusCode < 400) || resp.StatusCode == http.StatusUnauthorized {
 		return sourceProbeResult{Available: true, Latency: latency}
 	}
@@ -389,94 +437,112 @@ func mergeMirrorLists(primary, existing []string) []string {
 	return out
 }
 
-func buildDockerMirrorScript(mirrors []string) string {
-	mirrorsJSON, _ := json.Marshal(mergeMirrorLists(mirrors, nil))
-	var b strings.Builder
-	b.WriteString("#!/usr/bin/env bash\n")
-	b.WriteString("set -euo pipefail\n\n")
-	b.WriteString("DOCKER_DAEMON_CONFIG=\"${DOCKER_DAEMON_CONFIG:-/etc/docker/daemon.json}\"\n")
-	b.WriteString("MIRRORS_JSON=" + shellQuote(string(mirrorsJSON)) + "\n\n")
-	b.WriteString("log() { printf '\\n[palpanel] %s\\n' \"$*\"; }\n")
-	b.WriteString("require_root() {\n")
-	b.WriteString("  if [ \"$(id -u)\" -ne 0 ]; then\n")
-	b.WriteString("    echo \"Run this script as root or with sudo. PalPanel does not store sudo passwords.\" >&2\n")
-	b.WriteString("    exit 1\n")
-	b.WriteString("  fi\n")
-	b.WriteString("}\n\n")
-	b.WriteString("find_python() {\n")
-	b.WriteString("  if command -v python3 >/dev/null 2>&1; then echo python3; return 0; fi\n")
-	b.WriteString("  if command -v python >/dev/null 2>&1; then echo python; return 0; fi\n")
-	b.WriteString("  echo \"python3 is required to safely merge /etc/docker/daemon.json\" >&2\n")
-	b.WriteString("  exit 2\n")
-	b.WriteString("}\n\n")
-	b.WriteString("restart_docker() {\n")
-	b.WriteString("  log \"Restarting Docker\"\n")
-	b.WriteString("  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then\n")
-	b.WriteString("    systemctl daemon-reload || true\n")
-	b.WriteString("    systemctl restart docker\n")
-	b.WriteString("  elif command -v service >/dev/null 2>&1; then\n")
-	b.WriteString("    service docker restart\n")
-	b.WriteString("  else\n")
-	b.WriteString("    echo \"No supported service manager found for Docker\" >&2\n")
-	b.WriteString("    exit 3\n")
-	b.WriteString("  fi\n")
-	b.WriteString("}\n\n")
-	b.WriteString("configure_mirrors() {\n")
-	b.WriteString("  local py\n")
-	b.WriteString("  py=\"$(find_python)\"\n")
-	b.WriteString("  install -m 0755 -d \"$(dirname \"$DOCKER_DAEMON_CONFIG\")\"\n")
-	b.WriteString("  if [ -f \"$DOCKER_DAEMON_CONFIG\" ]; then\n")
-	b.WriteString("    cp -a \"$DOCKER_DAEMON_CONFIG\" \"$DOCKER_DAEMON_CONFIG.bak.$(date +%Y%m%d%H%M%S)\"\n")
-	b.WriteString("  fi\n")
-	b.WriteString("  log \"Writing Docker registry mirrors to $DOCKER_DAEMON_CONFIG\"\n")
-	b.WriteString("  \"$py\" - \"$DOCKER_DAEMON_CONFIG\" \"$MIRRORS_JSON\" <<'PY'\n")
-	b.WriteString("import json\n")
-	b.WriteString("import os\n")
-	b.WriteString("import sys\n")
-	b.WriteString("import tempfile\n\n")
-	b.WriteString("path = sys.argv[1]\n")
-	b.WriteString("selected = [item.rstrip('/') for item in json.loads(sys.argv[2]) if isinstance(item, str) and item.strip()]\n")
-	b.WriteString("data = {}\n")
-	b.WriteString("if os.path.exists(path):\n")
-	b.WriteString("    with open(path, 'r', encoding='utf-8') as fh:\n")
-	b.WriteString("        raw = fh.read().strip()\n")
-	b.WriteString("    if raw:\n")
-	b.WriteString("        data = json.loads(raw)\n")
-	b.WriteString("existing = data.get('registry-mirrors', [])\n")
-	b.WriteString("if not isinstance(existing, list):\n")
-	b.WriteString("    existing = []\n")
-	b.WriteString("merged = []\n")
-	b.WriteString("for item in selected + existing:\n")
-	b.WriteString("    if isinstance(item, str):\n")
-	b.WriteString("        item = item.strip().rstrip('/')\n")
-	b.WriteString("        if item and item not in merged:\n")
-	b.WriteString("            merged.append(item)\n")
-	b.WriteString("data['registry-mirrors'] = merged\n")
-	b.WriteString("directory = os.path.dirname(path) or '.'\n")
-	b.WriteString("fd, tmp = tempfile.mkstemp(prefix='.daemon.', dir=directory)\n")
-	b.WriteString("try:\n")
-	b.WriteString("    with os.fdopen(fd, 'w', encoding='utf-8') as fh:\n")
-	b.WriteString("        json.dump(data, fh, indent=2, ensure_ascii=False)\n")
-	b.WriteString("        fh.write('\\n')\n")
-	b.WriteString("    os.chmod(tmp, 0o644)\n")
-	b.WriteString("    os.replace(tmp, path)\n")
-	b.WriteString("finally:\n")
-	b.WriteString("    if os.path.exists(tmp):\n")
-	b.WriteString("        os.unlink(tmp)\n")
-	b.WriteString("PY\n")
-	b.WriteString("}\n\n")
-	b.WriteString("main() {\n")
-	b.WriteString("  require_root\n")
-	b.WriteString("  log \"Selected Docker mirrors: $MIRRORS_JSON\"\n")
-	b.WriteString("  configure_mirrors\n")
-	b.WriteString("  restart_docker\n")
-	b.WriteString("  log \"Verifying Docker\"\n")
-	b.WriteString("  docker info >/dev/null\n")
-	b.WriteString("  docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null || true\n")
-	b.WriteString("}\n\n")
-	b.WriteString("main \"$@\"\n")
-	return b.String()
+func dockerMirrorsShellJSON(mirrors []string) string {
+	body, _ := json.Marshal(mergeMirrorLists(mirrors, nil))
+	return shellQuote(string(body))
 }
+
+func buildDockerMirrorScript(mirrors []string) string {
+	return "#!/usr/bin/env bash\nset -euo pipefail\n\n" +
+		"MIRRORS_JSON=" + dockerMirrorsShellJSON(mirrors) + "\n\n" +
+		dockerDaemonShell + `
+if [[ "$(id -u)" != 0 ]]; then
+  echo "Run this script as root or with sudo." >&2
+  exit 1
+fi
+lock_docker_setup
+merge_docker_registry_mirrors "${DOCKER_DAEMON_CONFIG:-/etc/docker/daemon.json}" "$MIRRORS_JSON"
+restart_docker
+docker info >/dev/null
+docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null || true
+`
+}
+
+const dockerDaemonShell = `# This block is also embedded in the backend's portable scripts.
+lock_docker_setup() {
+  exec 9>/run/palpanel-docker-setup.lock
+  if ! flock -n 9; then
+    echo 'Another Docker setup is in progress, or flock is unavailable.' >&2
+    return 1
+  fi
+}
+
+merge_docker_registry_mirrors() (
+  local config="$1" mirrors="$2"
+  local tmp backup directory py='' content=''
+  [[ "$mirrors" != '[]' ]] || exit 0
+  [[ ! -L "$config" && ( ! -e "$config" || -f "$config" ) ]] || {
+    echo "Docker config must be a regular file: $config" >&2
+    exit 1
+  }
+  directory="$(dirname -- "$config")"
+  [[ -d "$directory" ]] || install -d -m 0755 -- "$directory"
+  tmp="$(mktemp "$config.tmp.XXXXXXXX")"
+  trap 'rm -f -- "$tmp"' EXIT
+  if [[ -f "$config" ]]; then
+    content="$(tr -d '[:space:]' <"$config")"
+  fi
+  if [[ ! -e "$config" || "$content" == '{}' ]]; then
+    printf '{\n  "registry-mirrors": %s\n}\n' "$mirrors" >"$tmp"
+  elif command -v python3 >/dev/null || command -v python >/dev/null; then
+    py="$(command -v python3 || command -v python)"
+    "$py" - "$config" "$mirrors" >"$tmp" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], 'rb') as config:
+    data = json.load(config)
+if not isinstance(data, dict):
+    sys.exit('Docker daemon config must be a JSON object')
+existing = data.get('registry-mirrors', [])
+if not isinstance(existing, list):
+    sys.exit('Docker registry-mirrors must be an array')
+merged = []
+for mirror in json.loads(sys.argv[2]) + existing:
+    mirror = mirror.strip().rstrip('/')
+    if mirror and mirror not in merged:
+        merged.append(mirror)
+data['registry-mirrors'] = merged
+print(json.dumps(data, indent=2, allow_nan=False))
+PY
+  elif command -v jq >/dev/null; then
+    jq -es --argjson mirrors "$mirrors" '
+      if length != 1 or (.[0] | type) != "object" then
+        error("Docker daemon config must be a JSON object")
+      else .[0] end |
+      (if has("registry-mirrors") then .["registry-mirrors"] else [] end) as $existing |
+      if ($existing | type) != "array" then error("Docker registry-mirrors must be an array")
+      else .["registry-mirrors"] = (reduce (($mirrors + $existing)[] |
+        gsub("^\\s+|\\s+$"; "") | sub("/+$"; "")) as $url
+        ([]; if $url == "" or index($url) != null then . else . + [$url] end)) end
+    ' "$config" >"$tmp"
+  else
+    echo 'Install python3, python, or jq to safely merge the existing Docker daemon config.' >&2
+    exit 1
+  fi
+  if [[ -f "$config" ]]; then
+    if cmp -s -- "$config" "$tmp"; then exit 0; fi
+    backup="$(mktemp "$config.bak.XXXXXXXX")"
+    cp -p -- "$config" "$backup"
+    chown --reference="$config" -- "$tmp"
+    chmod --reference="$config" -- "$tmp"
+  else
+    chmod 0644 -- "$tmp"
+  fi
+  mv -fT -- "$tmp" "$config"
+)
+
+restart_docker() {
+  if command -v systemctl >/dev/null && [[ -d /run/systemd/system ]]; then
+    systemctl restart docker
+  elif command -v service >/dev/null; then
+    service docker restart
+  else
+    echo 'No supported service manager found for Docker' >&2
+    return 1
+  fi
+}
+`
 
 func (m Manager) writeDockerMirrorScript(script string) (string, error) {
 	if strings.TrimSpace(script) == "" {

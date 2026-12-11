@@ -18,6 +18,7 @@ describe('api client response handling', () => {
   });
 
   it('throws by default when the backend request fails', async () => {
+    localStorage.setItem('palpanel.locale', 'zh-CN');
     await expect(
       handleRequest(() => Promise.reject({ response: { status: 502 } }), { logs: '暂无日志' }, { quiet: true }),
     ).rejects.toMatchObject({
@@ -25,6 +26,18 @@ describe('api client response handling', () => {
       code: 'backend_temporarily_unavailable',
       message: expect.stringContaining('暂时无法连接 PalPanel 后端'),
     });
+  });
+
+  it.each([
+    [{ code: 'ERR_NETWORK' }, 'Could not connect to the PalPanel backend. Check that the PalPanel service is running.'],
+    [{ code: 'ECONNABORTED' }, 'The PalPanel backend timed out. Try again later.'],
+    [{ response: { status: 401 } }, 'Your session has expired. Sign in again.'],
+    [{ response: { status: 403, data: { error: { code: 'forbidden', message: '无权访问' } } } }, 'You do not have permission to perform this action.'],
+    [{ response: { status: 500 } }, 'The PalPanel backend encountered an error (HTTP 500). Try again later.'],
+    [{ response: { status: 502 } }, 'The PalPanel backend is temporarily unreachable (HTTP 502). An installation or update may still be running. Try again later or refresh the page.'],
+  ])('localizes request failure %# into English', async (failure, message) => {
+    localStorage.setItem('palpanel.locale', 'en-US');
+    await expect(handleRequest(() => Promise.reject(failure), {})).rejects.toMatchObject({ message });
   });
 
   it('returns the fallback only when fallbackOnError is explicitly enabled', async () => {
@@ -50,10 +63,12 @@ describe('api client response handling', () => {
     localStorage.setItem('palpanel_backend_url', 'http://198.51.100.48:64217');
     localStorage.setItem('palsphere_backend_url', 'http://127.0.0.1:65002');
     let baseUrl = '';
+    let requestedWith: unknown;
 
-    await apiClient.get('/health', {
+    await apiClient.post('/auth/logout', undefined, {
       adapter: async (config) => {
         baseUrl = String(config.baseURL);
+        requestedWith = config.headers.get('X-Requested-With');
         return {
           data: { ok: true, data: { status: 'ok' } },
           status: 200,
@@ -66,6 +81,7 @@ describe('api client response handling', () => {
 
     expect(currentApiBaseUrl()).toBe('/api');
     expect(baseUrl).toBe('/api');
+    expect(requestedWith).toBe('XMLHttpRequest');
   });
 
   it('publishes an authentication event for HTTP 401 responses', async () => {

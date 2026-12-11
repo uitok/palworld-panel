@@ -1,10 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Activity, Dna, Egg, FlaskConical, GitBranch, LoaderCircle, Pause, Play, RotateCcw, Search, Sparkles, Square, Timer, Trees } from 'lucide-react';
-import { breedingApi, type BreedSessionPrincipal, type BreedingAccess, type BreedingSubmitInput } from '../api/breeding';
+import { breedingApi, isBreedingWaitAborted, type BreedSessionPrincipal, type BreedingAccess, type BreedingSubmitInput } from '../api/breeding';
 import { getErrorMessage } from '../api/client';
+import { isJobDone } from '../api/tasks';
 import { saveIndexApi } from '../api/saveIndex';
+import { JobProgress } from '../components/ui/JobProgress';
+import { useDialogs } from '../components/ui/useDialogs';
+import { useEventStream } from '../hooks/useEventStream';
+import { watchBreedingJob } from '../hooks/watchBreedingJob';
 import type { BreedingSolveResult, BreedingTreeNode, Job } from '../types';
+import { useI18n, type Translator } from '../i18n';
 
 const defaultSettings: BreedingSubmitInput['settings'] = {
   max_breeding_steps: 6, max_solver_iterations: 20, max_wild_pals: 1,
@@ -34,11 +40,22 @@ interface QueuedTarget {
 }
 
 export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', principal, quickQuery = '', onBalanceChange }) => {
+  const { t, locale } = useI18n();
   const restricted = access === 'session';
-  const catalog = useQuery({ queryKey: ['breeding-catalog', access], queryFn: () => breedingApi.catalog(access), retry: false });
-  const customContainers = useQuery({ queryKey: ['breeding-custom-containers', access], queryFn: () => breedingApi.customContainers(access), retry: false });
-  const presets = useQuery({ queryKey: ['breeding-presets', access], queryFn: () => breedingApi.presets(access), retry: false });
-  const saveStatus = useQuery({ queryKey: ['save-index-status'], queryFn: saveIndexApi.getStatus, enabled: !restricted });
+  const { prompt } = useDialogs();
+  const subject = restricted ? principal?.subject : undefined;
+  const catalog = useQuery({ queryKey: ['breeding-catalog', access, subject], queryFn: ({ signal }) => breedingApi.catalog(access, signal), retry: false });
+  const { pals, passives: catalogPassives } = useMemo(() => {
+    const localizeName = <T extends { name: string; raw_name?: string }>(item: T): T =>
+      locale === 'en-US' && item.raw_name ? { ...item, name: item.raw_name } : item;
+    return {
+      pals: (catalog.data?.pals ?? []).map(localizeName),
+      passives: (catalog.data?.passives ?? []).map(localizeName),
+    };
+  }, [catalog.data, locale]);
+  const customContainers = useQuery({ queryKey: ['breeding-custom-containers', access, subject], queryFn: ({ signal }) => breedingApi.customContainers(access, signal), retry: false });
+  const presets = useQuery({ queryKey: ['breeding-presets', access, subject], queryFn: ({ signal }) => breedingApi.presets(access, signal), retry: false });
+  const saveStatus = useQuery({ queryKey: ['save-index-status'], queryFn: ({ signal }) => saveIndexApi.getStatus(signal), enabled: !restricted });
   const serviceStatus = useQuery({ queryKey: ['breeding-service-status'], queryFn: breedingApi.status, enabled: !restricted, retry: false, refetchInterval: 30_000 });
   const [target, setTarget] = useState('');
   const [targetQueue, setTargetQueue] = useState<QueuedTarget[]>([]);
@@ -57,50 +74,94 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState('');
   const [passiveQuery, setPassiveQuery] = useState('');
+  // Aborts the in-flight solve when the lab unmounts, so a late job response
+  // can never write state on an unmounted component.
+  const solveAbortRef = React.useRef<AbortController | null>(null);
+  const controlAbortRef = React.useRef<AbortController | null>(null);
+  const jobWatch = React.useRef<ReturnType<typeof watchBreedingJob> | null>(null);
+
+  useEffect(() => () => {
+    solveAbortRef.current?.abort();
+    solveAbortRef.current = null;
+    controlAbortRef.current?.abort();
+    controlAbortRef.current = null;
+    jobWatch.current = null;
+  }, [access, subject]);
 
   useEffect(() => {
     if (!quickQuery.trim() || target || !catalog.data) return;
     const parts = quickQuery.trim().split(/\s+/);
     const requestedTarget = parts.shift()?.toLowerCase() || '';
-    const pal = catalog.data.pals.find((item) => item.id.toLowerCase() === requestedTarget || item.name.toLowerCase() === requestedTarget);
+    const pal = catalog.data.pals.find((item) => item.id.toLowerCase() === requestedTarget || item.name.toLowerCase() === requestedTarget || item.raw_name?.toLowerCase() === requestedTarget);
     if (!pal) return;
     setTarget(pal.id);
     const requestedPassives = parts
-      .map((value) => catalog.data?.passives.find((item) => item.id.toLowerCase() === value.toLowerCase() || item.name.toLowerCase() === value.toLowerCase())?.id)
+      .map((value) => catalog.data?.passives.find((item) => item.id.toLowerCase() === value.toLowerCase() || item.name.toLowerCase() === value.toLowerCase() || item.raw_name?.toLowerCase() === value.toLowerCase())?.id)
       .filter((value): value is string => Boolean(value))
       .slice(0, 4);
     setRequired(requestedPassives);
   }, [catalog.data, quickQuery, target]);
 
-  const passives = useMemo(() => (catalog.data?.passives || []).filter((passive) => `${passive.name} ${passive.id}`.toLowerCase().includes(passiveQuery.toLowerCase())).slice(0, 80), [catalog.data?.passives, passiveQuery]);
+  const passives = useMemo(() => catalogPassives.filter((passive) => `${passive.name} ${passive.id}`.toLowerCase().includes(passiveQuery.toLowerCase())).slice(0, 80), [catalogPassives, passiveQuery]);
   const mutation = useMutation({
     mutationFn: async () => {
+      solveAbortRef.current?.abort();
+      const controller = new AbortController();
+      solveAbortRef.current = controller;
       const targets = targetQueue.length ? targetQueue : [{ id: 'current', palId: target, gender, required, optional, ivs }];
       const combined: BreedingSolveResult[] = [];
       setResult([]); setResultStale(false); setError('');
-      for (const queued of targets) {
-        const submitted = await breedingApi.submit({
-          owner_player_uid: restricted ? undefined : owner.trim() || undefined,
-          custom_container_ids: selectedContainers,
-          target: { pal_id: queued.palId, gender: queued.gender, required_passives: queued.required, optional_passives: queued.optional, iv_hp: queued.ivs.hp, iv_attack: queued.ivs.attack, iv_defense: queued.ivs.defense },
-          settings: { ...settings, allowed_surgery_passives: allowSurgery ? queued.required : [] },
-          game_settings: gameSettings,
-          result_limit: 20,
-        }, access);
-        const created = submitted.job;
-        if (restricted) onBalanceChange?.(submitted.balance);
-        setJob(created);
-        const completed = await breedingApi.waitForJob(created.id, access, setJob);
-        if (completed.status !== 'success') throw new Error(completed.error || '配种求解失败');
-        const response = await breedingApi.result(created.id, access);
-        setResultStale((current) => current || Boolean(response.stale));
-        combined.push(...(response.result?.results || []));
-        setResult([...combined]);
+      try {
+        for (const queued of targets) {
+          const submitted = await breedingApi.submit({
+            owner_player_uid: restricted ? undefined : owner.trim() || undefined,
+            custom_container_ids: selectedContainers,
+            target: { pal_id: queued.palId, gender: queued.gender, required_passives: queued.required, optional_passives: queued.optional, iv_hp: queued.ivs.hp, iv_attack: queued.ivs.attack, iv_defense: queued.ivs.defense },
+            settings: { ...settings, allowed_surgery_passives: allowSurgery ? queued.required : [] },
+            game_settings: gameSettings,
+            result_limit: 20,
+          }, access, controller.signal);
+          const created = submitted.job;
+          if (controller.signal.aborted) return null;
+          if (restricted) onBalanceChange?.(submitted.balance);
+          setJob(created);
+          const watch = watchBreedingJob(created, access, controller.signal, setJob);
+          jobWatch.current = watch;
+          const completed = await watch.promise;
+          if (jobWatch.current === watch) jobWatch.current = null;
+          if (controller.signal.aborted) return null;
+          if (completed.status !== 'success') throw new Error(completed.error || t('breedingLab.breedingSolverFailed'));
+          const response = await breedingApi.result(created.id, access, controller.signal);
+          if (controller.signal.aborted) return null;
+          setResultStale((current) => current || Boolean(response.stale));
+          combined.push(...(response.result?.results || []));
+          setResult([...combined]);
+        }
+        return combined;
+      } catch (solveError) {
+        // An abort means the lab went away, not that the solve failed: keep the
+        // error banner clean so it doesn't flash on the way out.
+        if (controller.signal.aborted || isBreedingWaitAborted(solveError)) return null;
+        throw solveError;
+      } finally {
+        if (solveAbortRef.current === controller) {
+          solveAbortRef.current = null;
+          jobWatch.current = null;
+        }
       }
-      return combined;
     },
-    onSuccess: (items) => { setResult(items); setSelected(0); },
+    onSuccess: (items) => {
+      if (!items) return;
+      setResult(items);
+      setSelected(0);
+    },
     onError: (submitError) => setError(getErrorMessage(submitError)),
+  });
+  useEventStream({
+    access: restricted ? 'breed' : 'admin',
+    topics: restricted ? ['breeding'] : ['breeding', 'jobs'],
+    enabled: mutation.isPending,
+    onRefresh: () => jobWatch.current?.refresh(),
   });
 
   const togglePassive = (id: string, mode: 'required' | 'optional') => {
@@ -122,7 +183,7 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
     if (typeof config.allow_surgery === 'boolean') setAllowSurgery(config.allow_surgery);
   };
   const savePreset = async () => {
-    const name = window.prompt('预设名称');
+    const name = await prompt({ message: t('breedingLab.presetName') });
     if (!name?.trim()) return;
     try {
       await breedingApi.savePreset(access, name.trim(), { settings, game_settings: gameSettings, custom_container_ids: selectedContainers, allow_surgery: allowSurgery });
@@ -132,59 +193,85 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
     }
   };
   const activeResult = result[selected];
-  const running = Boolean(job && !['success', 'failed'].includes(job.status));
+  // `isJobDone` is the single source of truth for terminal states (success and
+  // failed, which is where canceled/completed are normalised by mapJobStatus),
+  // so a finished or cancelled job never shows as still running.
+  const running = Boolean(job && !isJobDone(job));
+
+  const controlJob = async (action: 'pause' | 'resume' | 'cancel') => {
+    if (!job || controlAbortRef.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const watch = jobWatch.current;
+    controlAbortRef.current = controller;
+    setError('');
+    try {
+      await breedingApi[action](job.id, access, signal);
+      if (signal.aborted) return;
+      if (watch) {
+        await watch.refresh();
+      } else {
+        const updated = await breedingApi.job(job.id, access, signal);
+        if (!signal.aborted) setJob((current) => current?.id === updated.id ? updated : current);
+      }
+    } catch (controlError) {
+      if (!signal.aborted) setError(getErrorMessage(controlError));
+    } finally {
+      if (controlAbortRef.current === controller) controlAbortRef.current = null;
+    }
+  };
 
   return (
     <div className="page-shell breeding-page">
-      <div className="page-titlebar"><div><p className="eyebrow">PalCalc {serviceStatus.data?.upstream_version || 'v1.17.6'}</p><h1>配种实验室</h1><p>{restricted ? '仅使用你绑定角色名下的帕鲁进行计算，无法查看其他玩家或服务器路径。' : '直接使用当前存档中的帕鲁，寻找满足目标词条和 IV 的最优配种路线。'}</p></div><span className={`state-pill ${restricted || (saveStatus.data?.state === 'ready' && serviceStatus.data?.available) ? 'ok' : 'warn'}`}>{restricted ? `已绑定 ${principal?.nickname || principal?.player_uid || '-'}` : serviceStatus.data?.available ? 'PalCalc 可用' : 'PalCalc 不可用'}</span></div>
-      <section className="status-strip breeding-status"><Metric icon={<DatabaseIcon />} label={restricted ? '绑定角色' : '可用帕鲁'} value={restricted ? (principal?.nickname || '-') : (saveStatus.data?.counts.pals || 0)} /><Metric icon={<Dna size={16} />} label="数据库" value={catalog.data?.version || serviceStatus.data?.database_version || '-'} /><Metric icon={<Activity size={16} />} label="求解服务" value={restricted ? '受限会话' : serviceStatus.data?.available ? `${serviceStatus.data.latency_ms} 毫秒` : '离线'} /><Metric icon={<Timer size={16} />} label="任务" value={jobStatusLabel(job?.status)} /><Metric icon={<Sparkles size={16} />} label={restricted ? '积分' : '结果'} value={restricted ? (principal?.balance ?? '-') : result.length} /></section>
-      {!restricted && serviceStatus.data && !serviceStatus.data.available && <div className="pp-notice warn">配种求解侧车当前不可用：{serviceStatus.data.last_error || '请检查 palcalc-bridge 服务和日志'}。服务器管理与存档浏览不受影响。</div>}
+      <div className="page-titlebar"><div><p className="eyebrow">PalCalc {serviceStatus.data?.upstream_version || 'v1.17.6'}</p><h1>{t('breedingLab.title')}</h1><p>{restricted ? t('breedingLab.onlyPalsOwnedByYour') : t('breedingLab.findTheBestBreedingRoutes')}</p></div><span className={`state-pill ${restricted || (saveStatus.data?.state === 'ready' && serviceStatus.data?.available) ? 'ok' : 'warn'}`}>{restricted ? t('breedingLab.linkedTo', { name: principal?.nickname || principal?.player_uid || '-' }) : serviceStatus.data?.available ? t('breedingLab.palcalcAvailable') : t('breedingLab.palcalcUnavailable')}</span></div>
+      <section className="status-strip breeding-status"><Metric icon={<DatabaseIcon />} label={restricted ? t('breedingLab.linkedCharacter') : t('breedingLab.availablePals')} value={restricted ? (principal?.nickname || '-') : (saveStatus.data?.counts.pals || 0)} /><Metric icon={<Dna size={16} />} label={t('breedingLab.database')} value={catalog.data?.version || serviceStatus.data?.database_version || '-'} /><Metric icon={<Activity size={16} />} label={t('breedingLab.solverService')} value={restricted ? t('breedingLab.restrictedSession') : serviceStatus.data?.available ? t('breedingLab.latency', { latency: serviceStatus.data.latency_ms }) : t('breedingLab.offline')} /><Metric icon={<Timer size={16} />} label={t('breedingLab.job')} value={jobStatusLabel(t, job?.status)} /><Metric icon={<Sparkles size={16} />} label={restricted ? t('breedingLab.points') : t('breedingLab.results')} value={restricted ? (principal?.balance ?? '-') : result.length} /></section>
+      {!restricted && serviceStatus.data && !serviceStatus.data.available && <div className="pp-notice warn">{t('breedingLab.unavailablePrefix', { reason: serviceStatus.data.last_error || t('breedingLab.checkService') })}</div>}
       {error && <div className="pp-notice danger">{error}</div>}
 
       <div className="breeding-workspace">
         <section className="pp-card target-panel">
-          <div className="pp-card-head"><div><h2>目标与来源</h2><p>创建一个求解目标。</p></div><FlaskConical size={18} /></div>
-          <div className="target-queue"><div><strong>目标队列</strong><span>{targetQueue.length || 1} 个计算目标</span></div>{targetQueue.length > 0 ? targetQueue.map((queued, index) => <article key={queued.id}><span>{index + 1}</span><div><strong>{catalog.data?.pals.find((pal) => pal.id === queued.palId)?.name || queued.palId}</strong><small>{queued.required.length ? queued.required.map((id) => catalog.data?.passives.find((passive) => passive.id === id)?.name || id).join(' · ') : '无必需词条'}</small></div><button type="button" aria-label={`移除目标 ${index + 1}`} onClick={() => setTargetQueue((current) => current.filter((item) => item.id !== queued.id))}>×</button></article>) : <p>当前编辑内容将作为单个目标；加入队列后可连续求解多个目标。</p>}</div>
-          <label className="field-label">目标帕鲁<select value={target} onChange={(event) => setTarget(event.target.value)}><option value="">请选择</option>{catalog.data?.pals.map((pal) => <option key={pal.id} value={pal.id}>{pal.name} · {pal.id}</option>)}</select></label>
-          <label className="field-label">目标性别<select value={gender} onChange={(event) => setGender(event.target.value)}><option value="wildcard">不限</option><option value="male">雄性</option><option value="female">雌性</option></select></label>
-          {!restricted && <label className="field-label">限定玩家 UID<input value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="留空表示管理员使用全部帕鲁" /></label>}
-          {(customContainers.data?.length || 0) > 0 && <fieldset className="custom-container-picker"><legend>自定义帕鲁容器</legend>{customContainers.data?.map((container) => <label key={container.id}><input type="checkbox" checked={selectedContainers.includes(container.id)} onChange={() => setSelectedContainers((current) => current.includes(container.id) ? current.filter((id) => id !== container.id) : [...current, container.id])} /><span>{container.name}</span><small>{container.pals.length} 只</small></label>)}</fieldset>}
-          <div className="iv-grid">{(['hp', 'attack', 'defense'] as const).map((key) => <label key={key}><span>{key === 'hp' ? '生命 IV' : key === 'attack' ? '攻击 IV' : '防御 IV'}</span><input type="number" min={0} max={100} value={ivs[key]} onChange={(event) => setIvs({ ...ivs, [key]: Number(event.target.value) })} /></label>)}</div>
-          <button type="button" className="pp-button wide" disabled={!target} onClick={queueTarget}>加入目标队列</button>
+          <div className="pp-card-head"><div><h2>{t('breedingLab.targetsAndSources')}</h2><p>{t('breedingLab.createASolverTarget')}</p></div><FlaskConical size={18} /></div>
+          <div className="target-queue"><div><strong>{t('breedingLab.targetQueue')}</strong><span>{t('breedingLab.targetCount', { count: targetQueue.length || 1 })}</span></div>{targetQueue.length > 0 ? targetQueue.map((queued, index) => <article key={queued.id}><span>{index + 1}</span><div><strong>{pals.find((pal) => pal.id === queued.palId)?.name || queued.palId}</strong><small>{queued.required.length ? queued.required.map((id) => catalogPassives.find((passive) => passive.id === id)?.name || id).join(' · ') : t('breedingLab.noRequiredTraits')}</small></div><button type="button" aria-label={t('breedingLab.removeTarget', { number: index + 1 })} onClick={() => setTargetQueue((current) => current.filter((item) => item.id !== queued.id))}>×</button></article>) : <p>{t('breedingLab.theCurrentSettingsDefineOne')}</p>}</div>
+          <label className="field-label">{t('breedingLab.targetPal')}<select value={target} onChange={(event) => setTarget(event.target.value)}><option value="">{t('breedingLab.selectAPal')}</option>{pals.map((pal) => <option key={pal.id} value={pal.id}>{pal.name} · {pal.id}</option>)}</select></label>
+          <label className="field-label">{t('breedingLab.targetGender')}<select value={gender} onChange={(event) => setGender(event.target.value)}><option value="wildcard">{t('breedingLab.any')}</option><option value="male">{t('breedingLab.male')}</option><option value="female">{t('breedingLab.female')}</option></select></label>
+          {!restricted && <label className="field-label">{t('breedingLab.restrictToPlayerUid')}<input value={owner} onChange={(event) => setOwner(event.target.value)} placeholder={t('breedingLab.leaveEmptyToUseAll')} /></label>}
+          {(customContainers.data?.length || 0) > 0 && <fieldset className="custom-container-picker"><legend>{t('breedingLab.customPalContainers')}</legend>{customContainers.data?.map((container) => <label key={container.id}><input type="checkbox" checked={selectedContainers.includes(container.id)} onChange={() => setSelectedContainers((current) => current.includes(container.id) ? current.filter((id) => id !== container.id) : [...current, container.id])} /><span>{container.name}</span><small>{t('breedingLab.palCount', { count: container.pals.length })}</small></label>)}</fieldset>}
+          <div className="iv-grid">{(['hp', 'attack', 'defense'] as const).map((key) => <label key={key}><span>{key === 'hp' ? t('breedingLab.hpIv') : key === 'attack' ? t('breedingLab.attackIv') : t('breedingLab.defenseIv')}</span><input type="number" min={0} max={100} value={ivs[key]} onChange={(event) => setIvs({ ...ivs, [key]: Number(event.target.value) })} /></label>)}</div>
+          <button type="button" className="pp-button wide" disabled={!target} onClick={queueTarget}>{t('breedingLab.addToTargetQueue')}</button>
         </section>
 
         <section className="pp-card passives-panel">
-          <div className="pp-card-head"><div><h2>目标词条</h2><p>必需词条必须全部满足，可选词条用于比较候选路线。</p></div><Search size={18} /></div>
-          <input className="panel-search" value={passiveQuery} onChange={(event) => setPassiveQuery(event.target.value)} placeholder="搜索被动词条" />
-          <div className="selected-passives"><PassiveGroup title="必需" ids={required} catalog={catalog.data?.passives || []} onRemove={(id) => togglePassive(id, 'required')} /><PassiveGroup title="可选" ids={optional} catalog={catalog.data?.passives || []} onRemove={(id) => togglePassive(id, 'optional')} /></div>
-          <div className="passive-list">{passives.map((passive) => <div key={passive.id} className="passive-row"><span><strong>{passive.name}</strong><small>{passive.id}</small></span><button type="button" className={required.includes(passive.id) ? 'on' : ''} onClick={() => togglePassive(passive.id, 'required')}>必需</button><button type="button" className={optional.includes(passive.id) ? 'on optional' : ''} onClick={() => togglePassive(passive.id, 'optional')}>可选</button></div>)}</div>
+          <div className="pp-card-head"><div><h2>{t('breedingLab.targetTraits')}</h2><p>{t('breedingLab.requiredTraitsMustAllBe')}</p></div><Search size={18} /></div>
+          <input className="panel-search" value={passiveQuery} onChange={(event) => setPassiveQuery(event.target.value)} placeholder={t('breedingLab.searchPassiveTraits')} />
+          <div className="selected-passives"><PassiveGroup title={t('breedingLab.required')} ids={required} catalog={catalogPassives} onRemove={(id) => togglePassive(id, 'required')} /><PassiveGroup title={t('breedingLab.optional')} ids={optional} catalog={catalogPassives} onRemove={(id) => togglePassive(id, 'optional')} /></div>
+          <div className="passive-list">{passives.map((passive) => <div key={passive.id} className="passive-row"><span><strong>{passive.name}</strong><small>{passive.id}</small></span><button type="button" className={required.includes(passive.id) ? 'on' : ''} onClick={() => togglePassive(passive.id, 'required')}>{t('breedingLab.required')}</button><button type="button" className={optional.includes(passive.id) ? 'on optional' : ''} onClick={() => togglePassive(passive.id, 'optional')}>{t('breedingLab.optional')}</button></div>)}</div>
         </section>
 
         <section className="pp-card settings-panel">
-          <div className="pp-card-head"><div><h2>高级设置</h2><p>控制搜索规模和游戏机制。</p></div><Trees size={18} /></div>
-          <div className="preset-controls"><select aria-label="配种设置预设" defaultValue="" onChange={(event) => applyPreset(event.target.value)}><option value="">选择设置预设</option>{presets.data?.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select><button type="button" className="pp-button" onClick={() => void savePreset()}>保存预设</button></div>
-          <NumberSetting label="最大配种步骤" value={settings.max_breeding_steps} onChange={(value) => setSettings({ ...settings, max_breeding_steps: value })} />
-          <NumberSetting label="最大迭代" value={settings.max_solver_iterations} onChange={(value) => setSettings({ ...settings, max_solver_iterations: value })} />
-          <NumberSetting label="允许野生帕鲁" value={settings.max_wild_pals} onChange={(value) => setSettings({ ...settings, max_wild_pals: value })} />
-          <NumberSetting label="输入无关词条" value={settings.max_input_irrelevant_passives} onChange={(value) => setSettings({ ...settings, max_input_irrelevant_passives: value })} />
-          <NumberSetting label="后代无关词条" value={settings.max_bred_irrelevant_passives} onChange={(value) => setSettings({ ...settings, max_bred_irrelevant_passives: value })} />
-          <NumberSetting label="求解线程数（0 为自动）" value={settings.max_threads} onChange={(value) => setSettings({ ...settings, max_threads: value })} />
-          <NumberSetting label="手术金币上限" value={settings.max_gold_cost} onChange={(value) => setSettings({ ...settings, max_gold_cost: value })} />
-          <label className="toggle-setting"><span><strong>允许必需词条手术</strong><small>仅允许对当前目标的必需词条使用手术</small></span><input type="checkbox" checked={allowSurgery} onChange={(event) => setAllowSurgery(event.target.checked)} /></label>
-          <label className="toggle-setting"><span><strong>允许性别反转</strong><small>使用 PalCalc 性别反转机制</small></span><input type="checkbox" checked={settings.use_gender_reversers} onChange={(event) => setSettings({ ...settings, use_gender_reversers: event.target.checked })} /></label>
-          <NumberSetting label="配种时间（秒）" value={gameSettings.breeding_time_seconds} onChange={(value) => setGameSettings({ ...gameSettings, breeding_time_seconds: value })} />
-          <NumberSetting label="巨大蛋孵化（分钟）" value={gameSettings.massive_egg_incubation_minutes} onChange={(value) => setGameSettings({ ...gameSettings, massive_egg_incubation_minutes: value })} />
-          <label className="toggle-setting"><span><strong>多个配种牧场</strong><small>允许路线阶段并行配种</small></span><input type="checkbox" checked={gameSettings.multiple_breeding_farms} onChange={(event) => setGameSettings({ ...gameSettings, multiple_breeding_farms: event.target.checked })} /></label>
-          <label className="toggle-setting"><span><strong>多个孵化器</strong><small>允许多枚蛋并行孵化</small></span><input type="checkbox" checked={gameSettings.multiple_incubators} onChange={(event) => setGameSettings({ ...gameSettings, multiple_incubators: event.target.checked })} /></label>
-          <button type="button" className="pp-button accent wide solve-button" disabled={(!target && !targetQueue.length) || mutation.isPending || (!restricted && (saveStatus.data?.state !== 'ready' || serviceStatus.data?.available === false))} onClick={() => mutation.mutate()}>{mutation.isPending ? <LoaderCircle className="animate-spin" size={16} /> : <Play size={16} />}开始计算{targetQueue.length > 1 ? `（${targetQueue.length} 个目标${restricted ? `，${targetQueue.length} 积分` : ''}）` : restricted ? '（1 积分）' : ''}</button>
-          {job && <div className="job-progress"><span><strong>{jobMessageLabel(job.message, job.status)}</strong><small>{job.progress}%</small></span><div><i style={{ width: `${job.progress}%` }} /></div>{running && <div className="job-actions"><button type="button" onClick={() => void breedingApi.pause(job.id, access)}><Pause size={14} />暂停</button><button type="button" onClick={() => void breedingApi.resume(job.id, access)}><RotateCcw size={14} />恢复</button><button type="button" onClick={() => void breedingApi.cancel(job.id, access)}><Square size={14} />取消</button></div>}</div>}
+          <div className="pp-card-head"><div><h2>{t('breedingLab.advancedSettings')}</h2><p>{t('breedingLab.adjustSearchLimitsAndGame')}</p></div><Trees size={18} /></div>
+          <div className="preset-controls"><select aria-label={t('breedingLab.breedingSettingsPreset')} defaultValue="" onChange={(event) => applyPreset(event.target.value)}><option value="">{t('breedingLab.selectASettingsPreset')}</option>{presets.data?.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select><button type="button" className="pp-button" onClick={() => void savePreset()}>{t('breedingLab.savePreset')}</button></div>
+          <NumberSetting label={t('breedingLab.maximumBreedingSteps')} value={settings.max_breeding_steps} onChange={(value) => setSettings({ ...settings, max_breeding_steps: value })} />
+          <NumberSetting label={t('breedingLab.maximumSolverIterations')} value={settings.max_solver_iterations} onChange={(value) => setSettings({ ...settings, max_solver_iterations: value })} />
+          <NumberSetting label={t('breedingLab.maximumWildPals')} value={settings.max_wild_pals} onChange={(value) => setSettings({ ...settings, max_wild_pals: value })} />
+          <NumberSetting label={t('breedingLab.unrelatedStartingTraits')} value={settings.max_input_irrelevant_passives} onChange={(value) => setSettings({ ...settings, max_input_irrelevant_passives: value })} />
+          <NumberSetting label={t('breedingLab.unrelatedOffspringTraits')} value={settings.max_bred_irrelevant_passives} onChange={(value) => setSettings({ ...settings, max_bred_irrelevant_passives: value })} />
+          <NumberSetting label={t('breedingLab.solverThreads0ForAutomatic')} value={settings.max_threads} onChange={(value) => setSettings({ ...settings, max_threads: value })} />
+          <NumberSetting label={t('breedingLab.maximumSurgeryCostGold')} value={settings.max_gold_cost} onChange={(value) => setSettings({ ...settings, max_gold_cost: value })} />
+          <label className="toggle-setting"><span><strong>{t('breedingLab.allowSurgeryForRequiredTraits')}</strong><small>{t('breedingLab.surgeryCanOnlyBeUsed')}</small></span><input type="checkbox" checked={allowSurgery} onChange={(event) => setAllowSurgery(event.target.checked)} /></label>
+          <label className="toggle-setting"><span><strong>{t('breedingLab.allowGenderReversal')}</strong><small>{t('breedingLab.useThePalcalcGenderReversal')}</small></span><input type="checkbox" checked={settings.use_gender_reversers} onChange={(event) => setSettings({ ...settings, use_gender_reversers: event.target.checked })} /></label>
+          <NumberSetting label={t('breedingLab.breedingTimeSeconds')} value={gameSettings.breeding_time_seconds} onChange={(value) => setGameSettings({ ...gameSettings, breeding_time_seconds: value })} />
+          <NumberSetting label={t('breedingLab.hugeEggIncubationMinutes')} value={gameSettings.massive_egg_incubation_minutes} onChange={(value) => setGameSettings({ ...gameSettings, massive_egg_incubation_minutes: value })} />
+          <label className="toggle-setting"><span><strong>{t('breedingLab.multipleBreedingFarms')}</strong><small>{t('breedingLab.allowRouteStagesToBreed')}</small></span><input type="checkbox" checked={gameSettings.multiple_breeding_farms} onChange={(event) => setGameSettings({ ...gameSettings, multiple_breeding_farms: event.target.checked })} /></label>
+          <label className="toggle-setting"><span><strong>{t('breedingLab.multipleIncubators')}</strong><small>{t('breedingLab.allowMultipleEggsToIncubate')}</small></span><input type="checkbox" checked={gameSettings.multiple_incubators} onChange={(event) => setGameSettings({ ...gameSettings, multiple_incubators: event.target.checked })} /></label>
+          <button type="button" className="pp-button accent wide solve-button" disabled={(!target && !targetQueue.length) || mutation.isPending || (!restricted && (saveStatus.data?.state !== 'ready' || serviceStatus.data?.available === false))} onClick={() => mutation.mutate()}>{mutation.isPending ? <LoaderCircle className="animate-spin" size={16} /> : <Play size={16} />}{t('breedingLab.startCalculation')}{targetQueue.length > 1 ? t('breedingLab.multiTargetSuffix', { count: targetQueue.length, cost: restricted ? t('breedingLab.pointsCost', { count: targetQueue.length }) : '' }) : restricted ? t('breedingLab.onePointSuffix') : ''}</button>
+          {job && <JobProgress job={job} variant="compact" message={job.message?.trim() || jobStatusLabel(t, job.status)}>{running && <div className="job-actions"><button type="button" onClick={() => void controlJob('pause')}><Pause size={14} />{t('breedingLab.pause')}</button><button type="button" onClick={() => void controlJob('resume')}><RotateCcw size={14} />{t('breedingLab.resume')}</button><button type="button" onClick={() => void controlJob('cancel')}><Square size={14} />{t('breedingLab.cancel')}</button></div>}</JobProgress>}
         </section>
       </div>
 
       <section className="pp-card result-card">
-        <div className="pp-card-head"><div><h2>候选路线</h2><p>{result.length ? `找到 ${result.length} 条路线，默认按预计时间排序。` : '完成求解后在这里查看配种树。'}</p></div><GitBranch size={18} /></div>
-        {resultStale && <div className="pp-notice warn">当前存档已发生变化，这条路线可能包含已移动或消失的帕鲁，建议重新计算。</div>}
-        {result.length > 0 ? <div className="result-layout"><div className="result-list">{result.map((item, index) => <button type="button" key={`${item.pal_id}-${index}`} className={selected === index ? 'active' : ''} onClick={() => setSelected(index)}><strong>{item.pal_name}</strong><span><Egg size={13} />{item.eggs} 枚 · {item.breeding_steps} 步</span><small>{formatDuration(item.effort_seconds)}</small></button>)}</div><div className="tree-scroll">{activeResult && <TreeNode node={activeResult.tree} depth={0} />}</div></div> : <div className="empty-panel"><Dna size={30} /><strong>尚无配种结果</strong><span>选择目标帕鲁和词条后开始计算。</span></div>}
+        <div className="pp-card-head"><div><h2>{t('breedingLab.candidateRoutes')}</h2><p>{result.length ? t('breedingLab.resultsSummary', { count: result.length }) : t('breedingLab.breedingTreesAppearHereAfter')}</p></div><GitBranch size={18} /></div>
+        {resultStale && <div className="pp-notice warn">{t('breedingLab.theCurrentSaveHasChanged')}</div>}
+        {result.length > 0 ? <div className="result-layout"><div className="result-list">{result.map((item, index) => <button type="button" key={`${item.pal_id}-${index}`} className={selected === index ? 'active' : ''} onClick={() => setSelected(index)}><strong>{item.pal_name}</strong><span><Egg size={13} />{t('breedingLab.eggs', { eggs: item.eggs, steps: item.breeding_steps })}</span><small>{formatDuration(t, item.effort_seconds)}</small></button>)}</div><div className="tree-scroll">{activeResult && <TreeNode node={activeResult.tree} depth={0} />}</div></div> : <div className="empty-panel"><Dna size={30} /><strong>{t('breedingLab.noBreedingResultsYet')}</strong><span>{t('breedingLab.selectATargetPalAnd')}</span></div>}
       </section>
     </div>
   );
@@ -193,23 +280,27 @@ export const BreedingLab: React.FC<BreedingLabProps> = ({ access = 'admin', prin
 const DatabaseIcon = () => <Dna size={16} />;
 const Metric: React.FC<{ icon: React.ReactNode; label: string; value: React.ReactNode }> = ({ icon, label, value }) => <div className="metric"><span className="metric-label">{icon}{label}</span><strong>{value}</strong></div>;
 const NumberSetting: React.FC<{ label: string; value: number; onChange: (value: number) => void }> = ({ label, value, onChange }) => <label className="number-setting"><span>{label}</span><input type="number" min={0} max={999999} value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
-const PassiveGroup: React.FC<{ title: string; ids: string[]; catalog: Array<{ id: string; name: string }>; onRemove: (id: string) => void }> = ({ title, ids, catalog, onRemove }) => <div><span>{title}</span><div>{ids.length ? ids.map((id) => <button type="button" key={id} onClick={() => onRemove(id)}>{catalog.find((item) => item.id === id)?.name || id} ×</button>) : <small>未选择</small>}</div></div>;
-const formatDuration = (seconds: number) => { const hours = Math.floor(seconds / 3600); const minutes = Math.ceil((seconds % 3600) / 60); return hours ? `${hours} 小时 ${minutes} 分` : `${minutes} 分钟`; };
+const PassiveGroup: React.FC<{ title: string; ids: string[]; catalog: Array<{ id: string; name: string }>; onRemove: (id: string) => void }> = ({ title, ids, catalog, onRemove }) => {
+  const { t } = useI18n();
+  return (
+    <div><span>{title}</span><div>{ids.length ? ids.map((id) => <button type="button" key={id} onClick={() => onRemove(id)}>{catalog.find((item) => item.id === id)?.name || id} ×</button>) : <small>{t('breedingLab.noneSelected')}</small>}</div></div>
+  );
+};
+const formatDuration = (t: Translator, seconds: number) => { const hours = Math.floor(seconds / 3600); const minutes = Math.ceil((seconds % 3600) / 60); return hours ? t('breedingLab.hoursAndMinutes', { hours, minutes }) : t('breedingLab.minutes', { minutes }); };
 
-const TreeNode: React.FC<{ node: BreedingTreeNode; depth: number }> = ({ node, depth }) => <div className={`tree-branch depth-${Math.min(depth, 4)}`}><article className={`tree-node ${node.type}`}><div><span className="node-type">{node.type === 'owned' ? '已有' : node.type === 'wild' ? '野生' : node.type === 'surgery' ? '手术' : node.type === 'bred' ? '配种' : '组合'}</span><strong>{node.pal_name || node.pal_id}</strong><small>{genderLabel(node.gender)} · {locationTypeLabel(node.location_type)}</small></div><div className="node-meta"><span>{node.passives.length ? node.passives.join(' · ') : '无目标词条'}</span>{node.eggs != null && <span>{node.eggs} 枚蛋</span>}{node.probability != null && <span>{(node.probability * 100).toFixed(1)}%</span>}</div></article>{node.children && <div className="tree-children">{node.children.map((child, index) => <TreeNode key={`${child.type}-${child.pal_id}-${index}`} node={child} depth={depth + 1} />)}</div>}</div>;
-
-const jobStatusLabel = (status?: string) => ({
-  queued: '已排队', running: '计算中', paused: '已暂停', completed: '已完成', success: '已完成', failed: '失败', canceled: '已取消', idle: '空闲',
-}[String(status || 'idle').toLowerCase()] || status || '空闲');
-
-const jobMessageLabel = (message?: string, status?: string) => {
-  const text = String(message || '').trim();
-  if (!text || !/[\u3400-\u9fff]/.test(text)) return jobStatusLabel(status);
-  return text;
+const TreeNode: React.FC<{ node: BreedingTreeNode; depth: number }> = ({ node, depth }) => {
+  const { t } = useI18n();
+  return (
+    <div className={`tree-branch depth-${Math.min(depth, 4)}`}><article className={`tree-node ${node.type}`}><div><span className="node-type">{node.type === 'owned' ? t('breedingLab.owned') : node.type === 'wild' ? t('breedingLab.wild') : node.type === 'surgery' ? t('breedingLab.surgery') : node.type === 'bred' ? t('breedingLab.bred') : t('breedingLab.combination')}</span><strong>{node.pal_name || node.pal_id}</strong><small>{genderLabel(t, node.gender)} · {locationTypeLabel(t, node.location_type)}</small></div><div className="node-meta"><span>{node.passives.length ? node.passives.join(' · ') : t('breedingLab.noTargetTraits')}</span>{node.eggs != null && <span>{t('breedingLab.eggs2', { count: node.eggs })}</span>}{node.probability != null && <span>{(node.probability * 100).toFixed(1)}%</span>}</div></article>{node.children && <div className="tree-children">{node.children.map((child, index) => <TreeNode key={`${child.type}-${child.pal_id}-${index}`} node={child} depth={depth + 1} />)}</div>}</div>
+  );
 };
 
-const genderLabel = (gender?: string) => ({ male: '雄性', female: '雌性', wildcard: '不限', unknown: '未知' }[String(gender || '').toLowerCase()] || gender || '未知');
+const jobStatusLabel = (t: Translator, status?: string) => ({
+  queued: t('breedingLab.queued'), running: t('breedingLab.calculating'), paused: t('breedingLab.paused'), completed: t('breedingLab.completed'), success: t('breedingLab.completed'), failed: t('breedingLab.failed'), canceled: t('breedingLab.canceled'), idle: t('breedingLab.idle'),
+}[String(status || 'idle').toLowerCase()] || status || t('breedingLab.idle'));
 
-const locationTypeLabel = (location?: string) => ({
-  palbox: '帕鲁终端', party: '队伍', base: '据点', worker: '据点工作', custom: '自定义容器', wild: '野外获取', route: '路线节点',
-}[String(location || '').toLowerCase()] || location || '路线节点');
+const genderLabel = (t: Translator, gender?: string) => ({ male: t('breedingLab.male'), female: t('breedingLab.female'), wildcard: t('breedingLab.any'), unknown: t('breedingLab.unknown') }[String(gender || '').toLowerCase()] || gender || t('breedingLab.unknown'));
+
+const locationTypeLabel = (t: Translator, location?: string) => ({
+  palbox: t('breedingLab.palbox'), party: t('breedingLab.party'), base: t('breedingLab.base'), worker: t('breedingLab.baseWorker'), custom: t('breedingLab.customContainer'), wild: t('breedingLab.caughtInTheWild'), route: t('breedingLab.routeNode'),
+}[String(location || '').toLowerCase()] || location || t('breedingLab.routeNode'));
