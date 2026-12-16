@@ -5,12 +5,15 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"palpanel/internal/id"
 )
 
 const (
 	maxTechnologySelections = 500
 	maxPalGrants            = 100
 	maxPalTemplateGrants    = 20
+	maxPalEggGrants         = 20
 	maxProgressionGrant     = int64(2_147_483_647)
 )
 
@@ -133,6 +136,29 @@ type GivePalTemplatesResponse struct {
 	Granted struct {
 		PalTemplates int `json:"PalTemplates"`
 	} `json:"Granted"`
+}
+
+type PalEggGrant struct {
+	EggID       string `json:"EggID"`
+	PalID       string `json:"PalID,omitempty"`
+	Level       *int   `json:"Level,omitempty"`
+	PalTemplate string `json:"PalTemplate,omitempty"`
+}
+
+type GivePalEggsRequest struct {
+	PalEggs []PalEggGrant `json:"PalEggs"`
+}
+
+type GivePalEggsResponse struct {
+	Granted struct {
+		PalEggs int `json:"PalEggs"`
+	} `json:"Granted"`
+}
+
+type GiveCustomPalEggsRequest struct {
+	EggID    string      `json:"EggID"`
+	Template PalTemplate `json:"Template"`
+	Count    int         `json:"Count"`
 }
 
 func (m Manager) RESTProgression(ctx context.Context, identifier string) (RESTProgressionResponse, error) {
@@ -385,4 +411,90 @@ func (m Manager) RESTGivePalTemplates(ctx context.Context, identifier string, re
 		return GivePalTemplatesResponse{}, invalidRESTResponse("Pal template grant payload contained a negative result")
 	}
 	return response, nil
+}
+
+func (m Manager) RESTGivePalEggs(ctx context.Context, identifier string, request GivePalEggsRequest) (GivePalEggsResponse, error) {
+	identifier, err := validatePlayerIdentifier(identifier)
+	if err != nil {
+		return GivePalEggsResponse{}, err
+	}
+	if err := validatePalEggGrants(request.PalEggs); err != nil {
+		return GivePalEggsResponse{}, err
+	}
+	var response GivePalEggsResponse
+	path := "/v1/pdapi/give/paleggs/" + url.PathEscape(identifier)
+	if err := m.gmDoREST(ctx, http.MethodPost, path, request, &response); err != nil {
+		return GivePalEggsResponse{}, err
+	}
+	if response.Granted.PalEggs < 0 {
+		return GivePalEggsResponse{}, invalidRESTResponse("Pal egg grant payload contained a negative result")
+	}
+	return response, nil
+}
+
+func validatePalEggGrants(eggs []PalEggGrant) error {
+	if len(eggs) == 0 || len(eggs) > maxPalEggGrants {
+		return invalidRESTRequest("PalEggs must contain between 1 and %d grants", maxPalEggGrants)
+	}
+	for index := range eggs {
+		eggs[index].EggID = strings.TrimSpace(eggs[index].EggID)
+		if !itemIdentifierPattern.MatchString(eggs[index].EggID) {
+			return invalidRESTRequest("PalEgg %d has an invalid EggID", index+1)
+		}
+		eggs[index].PalID = strings.TrimSpace(eggs[index].PalID)
+		eggs[index].PalTemplate = strings.TrimSpace(eggs[index].PalTemplate)
+		hasPalID := eggs[index].PalID != ""
+		hasTemplate := eggs[index].PalTemplate != ""
+		if hasPalID == hasTemplate {
+			return invalidRESTRequest("PalEgg %d must specify either PalID or PalTemplate, not both", index+1)
+		}
+		if hasPalID {
+			if !itemIdentifierPattern.MatchString(eggs[index].PalID) {
+				return invalidRESTRequest("PalEgg %d has an invalid PalID", index+1)
+			}
+			if eggs[index].Level != nil && (*eggs[index].Level < 1 || *eggs[index].Level > 255) {
+				return invalidRESTRequest("PalEgg %d Level must be between 1 and 255", index+1)
+			}
+		} else {
+			if eggs[index].Level != nil {
+				return invalidRESTRequest("PalEgg %d cannot specify Level together with PalTemplate", index+1)
+			}
+			normalized, err := normalizePalTemplateName(eggs[index].PalTemplate)
+			if err != nil {
+				return err
+			}
+			eggs[index].PalTemplate = normalized
+		}
+	}
+	return nil
+}
+
+// RESTGiveCustomPalEggs encapsulates a full custom PalTemplate inside a short-lived
+// PalDefender template file and grants Count eggs via POST /v1/pdapi/give/paleggs/{id}.
+func (m Manager) RESTGiveCustomPalEggs(ctx context.Context, identifier string, request GiveCustomPalEggsRequest) (GivePalEggsResponse, error) {
+	identifier, err := validatePlayerIdentifier(identifier)
+	if err != nil {
+		return GivePalEggsResponse{}, err
+	}
+	eggID := strings.TrimSpace(request.EggID)
+	if !itemIdentifierPattern.MatchString(eggID) {
+		return GivePalEggsResponse{}, invalidRESTRequest("EggID is required and must be a valid identifier")
+	}
+	if request.Count < 1 || request.Count > maxPalEggGrants {
+		return GivePalEggsResponse{}, invalidRESTRequest("Count must be between 1 and %d", maxPalEggGrants)
+	}
+	name := id.New("palpanel_egg")
+	info, err := m.WritePalTemplate(name, request.Template)
+	if err != nil {
+		return GivePalEggsResponse{}, err
+	}
+	defer func() { _ = m.DeletePalTemplate(info.Name) }()
+	eggs := make([]PalEggGrant, request.Count)
+	for i := range eggs {
+		eggs[i] = PalEggGrant{
+			EggID:       eggID,
+			PalTemplate: info.Name,
+		}
+	}
+	return m.RESTGivePalEggs(ctx, identifier, GivePalEggsRequest{PalEggs: eggs})
 }

@@ -14,19 +14,19 @@ import (
 )
 
 type CapabilitiesReport struct {
-	Installed       bool            `json:"installed"`
-	Disabled        bool            `json:"disabled"`
-	Degraded        bool            `json:"degraded"`
-	ScanErrors      []string        `json:"scan_errors,omitempty"`
-	IncompatibleReason string       `json:"incompatible_reason,omitempty"`
-	LoadVerified    bool            `json:"load_verified"`
-	RESTEnabled     bool            `json:"rest_enabled"`
-	RESTReachable   bool            `json:"rest_reachable"`
-	Version         *RESTVersion    `json:"version,omitempty"`
-	Features        map[string]bool `json:"features"`
-	RESTPermissions []string        `json:"rest_permissions"`
-	MissingPerms    []string        `json:"missing_permissions"`
-	Warnings        []string        `json:"warnings"`
+	Installed          bool            `json:"installed"`
+	Disabled           bool            `json:"disabled"`
+	Degraded           bool            `json:"degraded"`
+	ScanErrors         []string        `json:"scan_errors,omitempty"`
+	IncompatibleReason string          `json:"incompatible_reason,omitempty"`
+	LoadVerified       bool            `json:"load_verified"`
+	RESTEnabled        bool            `json:"rest_enabled"`
+	RESTReachable      bool            `json:"rest_reachable"`
+	Version            *RESTVersion    `json:"version,omitempty"`
+	Features           map[string]bool `json:"features"`
+	RESTPermissions    []string        `json:"rest_permissions"`
+	MissingPerms       []string        `json:"missing_permissions"`
+	Warnings           []string        `json:"warnings"`
 }
 
 func (m Manager) Capabilities(ctx context.Context) (CapabilitiesReport, error) {
@@ -44,6 +44,7 @@ func (m Manager) Capabilities(ctx context.Context) (CapabilitiesReport, error) {
 		"inventory":        reachable && hasRESTPermission(configuredPerms, "REST.Items.Read"),
 		"items":            reachable && hasRESTPermission(configuredPerms, "REST.Items.Give"),
 		"pals":             reachable && hasRESTPermission(configuredPerms, "REST.Pals.Give"),
+		"pal_eggs":         reachable && hasRESTPermission(configuredPerms, "REST.PalEggs.Give"),
 		"progression":      reachable && hasRESTPermission(configuredPerms, "REST.Progression.Give"),
 		"messages":         reachable && hasRESTPermission(configuredPerms, "REST.Messages.Send.PlayerChat"),
 		"punishments":      reachable && hasRESTPermission(configuredPerms, "REST.Punishments.Ban"),
@@ -72,19 +73,19 @@ func (m Manager) Capabilities(ctx context.Context) (CapabilitiesReport, error) {
 		warnings = append(warnings, "PalDefender RCON and gameplay capabilities are unavailable while scan compatibility is degraded")
 	}
 	return CapabilitiesReport{
-		Installed:       status.Installed,
-		Disabled:        status.Disabled,
-		Degraded:        status.Degraded,
-		ScanErrors:      append([]string(nil), status.ScanErrors...),
+		Installed:          status.Installed,
+		Disabled:           status.Disabled,
+		Degraded:           status.Degraded,
+		ScanErrors:         append([]string(nil), status.ScanErrors...),
 		IncompatibleReason: status.IncompatibleReason,
-		LoadVerified:    status.LoadVerified,
-		RESTEnabled:     status.RESTAPIEnabled,
-		RESTReachable:   reachable,
-		Version:         gm.Version,
-		Features:        features,
-		RESTPermissions: configuredPerms,
-		MissingPerms:    missingPerms,
-		Warnings:        warnings,
+		LoadVerified:       status.LoadVerified,
+		RESTEnabled:        status.RESTAPIEnabled,
+		RESTReachable:      reachable,
+		Version:            gm.Version,
+		Features:           features,
+		RESTPermissions:    configuredPerms,
+		MissingPerms:       missingPerms,
+		Warnings:           warnings,
 	}, nil
 }
 

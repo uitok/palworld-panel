@@ -1,0 +1,2794 @@
+[
+  {
+    "id": "AcidRain",
+    "name": "酸雨",
+    "element": "Water",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Acid Rain"
+  },
+  {
+    "id": "AirBlade",
+    "name": "真空刃",
+    "element": "Normal",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Air Blade"
+  },
+  {
+    "id": "AirCanon",
+    "name": "空气弹",
+    "element": "Normal",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Air Cannon"
+  },
+  {
+    "id": "Apocalypse",
+    "name": "启示录",
+    "element": "Dark",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Apocalypse"
+  },
+  {
+    "id": "AquaJet",
+    "name": "水流射击",
+    "element": "Water",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Hydro Jet"
+  },
+  {
+    "id": "BeamSlicer",
+    "name": "切割龙息",
+    "element": "Dragon",
+    "power": 350,
+    "cool_time": 16,
+    "en_name": "Beam Slicer"
+  },
+  {
+    "id": "BlastCanon",
+    "name": "绽裂龙息",
+    "element": "Dragon",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Blast Cannon"
+  },
+  {
+    "id": "BlizzardLance",
+    "name": "冰刺",
+    "element": "Ice",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Iceberg"
+  },
+  {
+    "id": "BubbleShot",
+    "name": "泡泡射击",
+    "element": "Water",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Bubble Blast"
+  },
+  {
+    "id": "BubbleShower",
+    "name": "毒雨",
+    "element": "Dark",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Poison Shower"
+  },
+  {
+    "id": "ChargeCanon",
+    "name": "龙息炮",
+    "element": "Dragon",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Charge Cannon"
+  },
+  {
+    "id": "Commet",
+    "name": "陨星",
+    "element": "Dragon",
+    "power": 180,
+    "cool_time": 8,
+    "en_name": "Comet Strike"
+  },
+  {
+    "id": "CommetRain",
+    "name": "陨星雨",
+    "element": "Dragon",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Meteorain"
+  },
+  {
+    "id": "CreepingBubble",
+    "name": "泡沫聚涌",
+    "element": "Water",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Creeping Bubbles"
+  },
+  {
+    "id": "CrossWind",
+    "name": "十字风切",
+    "element": "Grass",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Crosswind"
+  },
+  {
+    "id": "DarkArrow",
+    "name": "黑暗箭",
+    "element": "Dark",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Dark Arrow"
+  },
+  {
+    "id": "DarkBall",
+    "name": "暗黑球",
+    "element": "Dark",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Dark Ball"
+  },
+  {
+    "id": "DarkCanon",
+    "name": "黑暗弹",
+    "element": "Dark",
+    "power": 70,
+    "cool_time": 4,
+    "en_name": "Dark Cannon"
+  },
+  {
+    "id": "DarkLaser",
+    "name": "暗黑雷射",
+    "element": "Dark",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Dark Laser"
+  },
+  {
+    "id": "DarkLegion",
+    "name": "黑暗之拥",
+    "element": "Dark",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Dark Whisp"
+  },
+  {
+    "id": "DarkPulse",
+    "name": "黑暗霰射",
+    "element": "Dark",
+    "power": 60,
+    "cool_time": 4,
+    "en_name": "Umbral Surge"
+  },
+  {
+    "id": "DarkWave",
+    "name": "暗影波动",
+    "element": "Dark",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Shadow Burst"
+  },
+  {
+    "id": "DiamondFall",
+    "name": "晶钻之雨",
+    "element": "Ice",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Diamond Rain"
+  },
+  {
+    "id": "DiversionLaser",
+    "name": "分流水炮",
+    "element": "Water",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Torrential Blast"
+  },
+  {
+    "id": "DoubleIcicleThrow",
+    "name": "极寒双星",
+    "element": "Ice",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Double Blizzard Spike"
+  },
+  {
+    "id": "DragonBreath",
+    "name": "龙息",
+    "element": "Dragon",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Dragon Breath"
+  },
+  {
+    "id": "DragonCanon",
+    "name": "龙息弹",
+    "element": "Dragon",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Dragon Cannon"
+  },
+  {
+    "id": "DragonMeteor",
+    "name": "龙彗星",
+    "element": "Dragon",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Dragon Meteor"
+  },
+  {
+    "id": "DragonWave",
+    "name": "龙之波动",
+    "element": "Dragon",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Dragon Burst"
+  },
+  {
+    "id": "ElecWave",
+    "name": "冲击波",
+    "element": "Electricity",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Shockwave"
+  },
+  {
+    "id": "Eruption",
+    "name": "熔岩爆发",
+    "element": "Fire",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Volcanic Rain"
+  },
+  {
+    "id": "FireBall",
+    "name": "烈焰球",
+    "element": "Fire",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Fire Ball"
+  },
+  {
+    "id": "FireBlast",
+    "name": "烈焰射击",
+    "element": "Fire",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Ignis Blast"
+  },
+  {
+    "id": "FireSeed",
+    "name": "烈焰溅射",
+    "element": "Fire",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Spirit Fire"
+  },
+  {
+    "id": "FlameFunnel",
+    "name": "流火",
+    "element": "Fire",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Flame Funnel"
+  },
+  {
+    "id": "Flamethrower",
+    "name": "烈焰放射",
+    "element": "Fire",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Ignis Breath"
+  },
+  {
+    "id": "FlameWall",
+    "name": "爆烈火墙",
+    "element": "Fire",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Flame Wall"
+  },
+  {
+    "id": "FlareArrow",
+    "name": "烈焰箭",
+    "element": "Fire",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Flare Arrow"
+  },
+  {
+    "id": "FlareTornado",
+    "name": "烈焰风暴",
+    "element": "Fire",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Flare Storm"
+  },
+  {
+    "id": "FrostBreath",
+    "name": "凛冬之息",
+    "element": "Ice",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Crystal Breath"
+  },
+  {
+    "id": "GhostFlame",
+    "name": "鬼火",
+    "element": "Dark",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Spirit Flame"
+  },
+  {
+    "id": "GrassTornado",
+    "name": "绿野飓风",
+    "element": "Grass",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Grass Tornado"
+  },
+  {
+    "id": "GravityShot",
+    "name": "暗能弹",
+    "element": "Dark",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Dark Shot"
+  },
+  {
+    "id": "HolyBlast",
+    "name": "光击阵",
+    "element": "Normal",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Holy Burst"
+  },
+  {
+    "id": "HydroPump",
+    "name": "高压水炮",
+    "element": "Water",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Hydro Laser"
+  },
+  {
+    "id": "HydroSlicer",
+    "name": "水刀切割",
+    "element": "Water",
+    "power": 350,
+    "cool_time": 16,
+    "en_name": "Hydro Slicer"
+  },
+  {
+    "id": "HyperBeam",
+    "name": "帕鲁光束",
+    "element": "Normal",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Pal Blast"
+  },
+  {
+    "id": "IceAge",
+    "name": "冰极冻域",
+    "element": "Ice",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Absolute Frost"
+  },
+  {
+    "id": "IceBlade",
+    "name": "冰刃",
+    "element": "Ice",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Icicle Cutter"
+  },
+  {
+    "id": "IceMissile",
+    "name": "冰雪飞弹",
+    "element": "Ice",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Ice Missile"
+  },
+  {
+    "id": "IceWall",
+    "name": "寒冰之壁",
+    "element": "Ice",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Freeze Wall"
+  },
+  {
+    "id": "IcicleLine",
+    "name": "冰锋之路",
+    "element": "Ice",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Icicle Line"
+  },
+  {
+    "id": "IciclePierce",
+    "name": "冰霜连弹",
+    "element": "Ice",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Icicle Bullet"
+  },
+  {
+    "id": "IcicleThrow",
+    "name": "钻石星辰",
+    "element": "Ice",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Blizzard Spike"
+  },
+  {
+    "id": "Inferno",
+    "name": "地狱火",
+    "element": "Fire",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Ignis Rage"
+  },
+  {
+    "id": "LightningStrike",
+    "name": "闪电冲击",
+    "element": "Electricity",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Lightning Strike"
+  },
+  {
+    "id": "LineGeyser",
+    "name": "瀑流击",
+    "element": "Water",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Splash"
+  },
+  {
+    "id": "LineThunder",
+    "name": "雷击",
+    "element": "Electricity",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Lightning Streak"
+  },
+  {
+    "id": "LockonLaser",
+    "name": "锁定雷射",
+    "element": "Electricity",
+    "power": 140,
+    "cool_time": 8,
+    "en_name": "Lock-on Laser"
+  },
+  {
+    "id": "MudShot",
+    "name": "泥浆投掷",
+    "element": "Earth",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Bog Blast"
+  },
+  {
+    "id": "PoisonFog",
+    "name": "毒雾",
+    "element": "Dark",
+    "power": 0,
+    "cool_time": 30,
+    "en_name": "Poison Fog"
+  },
+  {
+    "id": "PoisonShot",
+    "name": "剧毒射击",
+    "element": "Dark",
+    "power": 30,
+    "cool_time": 2,
+    "en_name": "Poison Blast"
+  },
+  {
+    "id": "PowerBall",
+    "name": "元气弹",
+    "element": "Normal",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Power Bomb"
+  },
+  {
+    "id": "PowerShot",
+    "name": "能量射击",
+    "element": "Normal",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Power Shot"
+  },
+  {
+    "id": "PredatorBeam",
+    "name": "捕食者光束",
+    "element": "Normal",
+    "power": 600,
+    "cool_time": 20,
+    "en_name": "Predator Blast"
+  },
+  {
+    "id": "PredatorLockon",
+    "name": "捕食者锁定雷射",
+    "element": "Normal",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Predator Mark"
+  },
+  {
+    "id": "PredatorWave",
+    "name": "捕食者激波",
+    "element": "Normal",
+    "power": 200,
+    "cool_time": 20,
+    "en_name": "Predator Surge"
+  },
+  {
+    "id": "Psychokinesis",
+    "name": "念动引力",
+    "element": "Dark",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Psycho Gravity"
+  },
+  {
+    "id": "RadiantBarrage",
+    "name": "辉耀弹",
+    "element": "Normal",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Radiant Barrage"
+  },
+  {
+    "id": "RaidCutter",
+    "name": "连环风刃",
+    "element": "Grass",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Raid Cutter"
+  },
+  {
+    "id": "Railbolt",
+    "name": "并联雷光",
+    "element": "Electricity",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Thunder Rail"
+  },
+  {
+    "id": "RangeThunder",
+    "name": "雷动八方",
+    "element": "Electricity",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "All Range Thunder"
+  },
+  {
+    "id": "ReflectiveShuriken",
+    "name": "连锁叶刃",
+    "element": "Grass",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Reflect Leaf"
+  },
+  {
+    "id": "RipTide",
+    "name": "漩涡新星",
+    "element": "Water",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Aqua Surge"
+  },
+  {
+    "id": "RockBeat",
+    "name": "震岩",
+    "element": "Earth",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Rocky Impact"
+  },
+  {
+    "id": "RockLance",
+    "name": "岩石锐矛",
+    "element": "Earth",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Rock Lance"
+  },
+  {
+    "id": "RootAttack",
+    "name": "缠绕地刺",
+    "element": "Grass",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Spine Vine"
+  },
+  {
+    "id": "RootLance",
+    "name": "缠根牢狱",
+    "element": "Grass",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Circle Vine"
+  },
+  {
+    "id": "SandTornado",
+    "name": "沙尘旋风",
+    "element": "Earth",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Sand Tornado"
+  },
+  {
+    "id": "SandTwister",
+    "name": "沙尘暴",
+    "element": "Earth",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Sand Twister"
+  },
+  {
+    "id": "SeaGush",
+    "name": "潮涌迸发",
+    "element": "Water",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Geyser Gush"
+  },
+  {
+    "id": "SeedMachinegun",
+    "name": "种子机关枪",
+    "element": "Grass",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Seed Machine Gun"
+  },
+  {
+    "id": "SeedMine",
+    "name": "种子地雷",
+    "element": "Grass",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Seed Mine"
+  },
+  {
+    "id": "SelfDestruct",
+    "name": "自爆",
+    "element": "Normal",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Implode"
+  },
+  {
+    "id": "SelfDestruct_Bee",
+    "name": "蜂！蜂！蜂！",
+    "element": "Grass",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Bee Quiet"
+  },
+  {
+    "id": "SelfExplosion",
+    "name": "超自爆",
+    "element": "Normal",
+    "power": 1200,
+    "cool_time": 60,
+    "en_name": "Megaton Implode"
+  },
+  {
+    "id": "ShadowBall",
+    "name": "恶梦球",
+    "element": "Dark",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Nightmare Ball"
+  },
+  {
+    "id": "ShokeiLaser",
+    "name": "处刑雷射",
+    "element": "Electricity",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Lethal Laser"
+  },
+  {
+    "id": "SolarBeam",
+    "name": "太阳光束",
+    "element": "Grass",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Solar Blast"
+  },
+  {
+    "id": "SpecialCutter",
+    "name": "三重风刃",
+    "element": "Grass",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Multicutter"
+  },
+  {
+    "id": "SpreadPulse",
+    "name": "电火花",
+    "element": "Electricity",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Spark Blast"
+  },
+  {
+    "id": "StarMine",
+    "name": "诡雷繁星",
+    "element": "Normal",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Star Mine"
+  },
+  {
+    "id": "StoneShotgun",
+    "name": "碎石霰弹",
+    "element": "Earth",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Stone Blast"
+  },
+  {
+    "id": "ThreeCommet",
+    "name": "三重陨星",
+    "element": "Dragon",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Comet Barrage"
+  },
+  {
+    "id": "ThreeThunder",
+    "name": "三重雷击",
+    "element": "Electricity",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Tri-Lightning"
+  },
+  {
+    "id": "ThrowRock",
+    "name": "投石",
+    "element": "Earth",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Stone Cannon"
+  },
+  {
+    "id": "ThunderBall",
+    "name": "闪电球",
+    "element": "Electricity",
+    "power": 100,
+    "cool_time": 8,
+    "en_name": "Electric Ball"
+  },
+  {
+    "id": "Thunderbolt",
+    "name": "闪电伏特",
+    "element": "Electricity",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Lightning Bolt"
+  },
+  {
+    "id": "ThunderFunnel",
+    "name": "等离子浮游砲",
+    "element": "Electricity",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Plasma Funnel"
+  },
+  {
+    "id": "ThunderRain",
+    "name": "广域雷击",
+    "element": "Electricity",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Thunder Rain"
+  },
+  {
+    "id": "ThunderSpear",
+    "name": "雷矛",
+    "element": "Electricity",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Thunder Spear"
+  },
+  {
+    "id": "ThunderStorm",
+    "name": "雷霆飓风",
+    "element": "Electricity",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Thunderstorm"
+  },
+  {
+    "id": "Tremor",
+    "name": "岩爆",
+    "element": "Earth",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Rockburst"
+  },
+  {
+    "id": "TriSpark",
+    "name": "三相火花",
+    "element": "Electricity",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "TriSpark"
+  },
+  {
+    "id": "Unique_Alpaca_Tackle",
+    "name": "绒毛冲撞",
+    "element": "Normal",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fluffy Tackle",
+    "exclusive_pal": "Alpaca"
+  },
+  {
+    "id": "Unique_AmaterasuWolf_Bite",
+    "name": "狂炎之牙",
+    "element": "Fire",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Fire)",
+    "exclusive_pal": "AmaterasuWolf"
+  },
+  {
+    "id": "Unique_AmaterasuWolf_BiteV2",
+    "name": "狂炎双牙",
+    "element": "Fire",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Fire)",
+    "exclusive_pal": "AmaterasuWolf"
+  },
+  {
+    "id": "Unique_AmaterasuWolf_Dark_Bite",
+    "name": "暗影之牙",
+    "element": "Dark",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Dark)",
+    "exclusive_pal": "AmaterasuWolf_Dark"
+  },
+  {
+    "id": "Unique_AmaterasuWolf_Dark_BiteV2",
+    "name": "暗影双牙",
+    "element": "Dark",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Dark)",
+    "exclusive_pal": "AmaterasuWolf_Dark"
+  },
+  {
+    "id": "Unique_AmaterasuWolf_Dark_DarkCharge",
+    "name": "火阴山雷",
+    "element": "Dark",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Daring Shadowstorm",
+    "exclusive_pal": "AmaterasuWolf_Dark"
+  },
+  {
+    "id": "Unique_AmaterasuWolf_FireCharge",
+    "name": "风林火山",
+    "element": "Fire",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Daring Flames",
+    "exclusive_pal": "AmaterasuWolf"
+  },
+  {
+    "id": "Unique_Anubis_GroundPunch",
+    "name": "粉碎大地",
+    "element": "Earth",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Ground Smash",
+    "exclusive_pal": "Anubis"
+  },
+  {
+    "id": "Unique_Anubis_LowRoundKick",
+    "name": "回旋踢",
+    "element": "Earth",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Spinning Roundhouse",
+    "exclusive_pal": "Anubis"
+  },
+  {
+    "id": "Unique_Anubis_Tackle",
+    "name": "巨力冲锋",
+    "element": "Earth",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Forceful Charge",
+    "exclusive_pal": "Anubis"
+  },
+  {
+    "id": "Unique_Baphomet_Dark_DarkKite",
+    "name": "恶梦爪",
+    "element": "Dark",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Nightmare Claw",
+    "exclusive_pal": "Baphomet_Dark"
+  },
+  {
+    "id": "Unique_Baphomet_SwallowKite",
+    "name": "狱火爪",
+    "element": "Fire",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Hellfire Claw",
+    "exclusive_pal": "Baphomet"
+  },
+  {
+    "id": "Unique_BirdDragon_FireBreath",
+    "name": "炽焰掠空",
+    "element": "Fire",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Flame Breath",
+    "exclusive_pal": "BirdDragon"
+  },
+  {
+    "id": "Unique_BirdDragon_Ice_IceBreath",
+    "name": "寒霜掠空",
+    "element": "Ice",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Tempest Blizzard",
+    "exclusive_pal": "BirdDragon_Ice"
+  },
+  {
+    "id": "Unique_BlackCentaur_TwoSpearRushes",
+    "name": "双枪一闪",
+    "element": "Dark",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Twin Spears",
+    "exclusive_pal": "BlackCentaur"
+  },
+  {
+    "id": "Unique_BlackGriffon_TackleLaser",
+    "name": "神圣灾祸",
+    "element": "Dark",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Divine Disaster",
+    "exclusive_pal": "BlackGriffon"
+  },
+  {
+    "id": "Unique_BlackGriffon_TackleLaser2",
+    "name": "神圣灾祸Ⅱ",
+    "element": "Dark",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Divine Disaster II",
+    "exclusive_pal": "BlackGriffon"
+  },
+  {
+    "id": "Unique_BlackMetalDragon_FirePunch",
+    "name": "魔龙焚炎",
+    "element": "Dragon",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Firefist Breathstorm",
+    "exclusive_pal": "BlackMetalDragon"
+  },
+  {
+    "id": "Unique_BlackPuppy_Bite",
+    "name": "暗影之牙",
+    "element": "Dark",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Dark)",
+    "exclusive_pal": "BlackPuppy"
+  },
+  {
+    "id": "Unique_BlackPuppy_BiteV2",
+    "name": "暗影双牙",
+    "element": "Dark",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Dark)",
+    "exclusive_pal": "BlackPuppy"
+  },
+  {
+    "id": "Unique_BluePlatypus_Toboggan",
+    "name": "乘风破浪",
+    "element": "Water",
+    "power": 100,
+    "cool_time": 120,
+    "en_name": "Surfing Slam",
+    "exclusive_pal": "BluePlatypus"
+  },
+  {
+    "id": "Unique_BluePlatypus_Toboggan_Fire",
+    "name": "热浪滚滚",
+    "element": "Fire",
+    "power": 115,
+    "cool_time": 120,
+    "en_name": "Fire Tackle",
+    "exclusive_pal": "BluePlatypus"
+  },
+  {
+    "id": "Unique_BlueSkyDragon_DrainStorm",
+    "name": "天变之涡",
+    "element": "Water",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Celestial Vortex",
+    "exclusive_pal": "BlueSkyDragon"
+  },
+  {
+    "id": "Unique_BlueSkyDragon_SweepBreath",
+    "name": "苍龙炎",
+    "element": "Dragon",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Azure Dracoflare",
+    "exclusive_pal": "BlueSkyDragon"
+  },
+  {
+    "id": "Unique_BlueSkyDragon_Tossin",
+    "name": "水龙突进",
+    "element": "Water",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Hydra Charge",
+    "exclusive_pal": "BlueSkyDragon"
+  },
+  {
+    "id": "Unique_BlueThunderHorse_FlashDash",
+    "name": "风驰电掣",
+    "element": "Electricity",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Bolt Blink",
+    "exclusive_pal": "BlueThunderHorse"
+  },
+  {
+    "id": "Unique_BlueThunderHorse_Tossin",
+    "name": "闪雷冲锋",
+    "element": "Electricity",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Flash Charge",
+    "exclusive_pal": "BlueThunderHorse"
+  },
+  {
+    "id": "Unique_Boar_Tackle",
+    "name": "猪突猛进",
+    "element": "Earth",
+    "power": 60,
+    "cool_time": 4,
+    "en_name": "Reckless Charge",
+    "exclusive_pal": "Boar"
+  },
+  {
+    "id": "Unique_CaptainPenguin_Black_BodySlide_Electric",
+    "name": "王者闪击",
+    "element": "Electricity",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Thunderslide",
+    "exclusive_pal": "CaptainPenguin_Black"
+  },
+  {
+    "id": "Unique_CaptainPenguin_BodySlide",
+    "name": "王者滑击",
+    "element": "Ice",
+    "power": 140,
+    "cool_time": 8,
+    "en_name": "Emperor Slide",
+    "exclusive_pal": "CaptainPenguin"
+  },
+  {
+    "id": "Unique_ChickenPal_ChickenPeck",
+    "name": "皮皮冲鸡",
+    "element": "Normal",
+    "power": 30,
+    "cool_time": 2,
+    "en_name": "Chicken Rush",
+    "exclusive_pal": "ChickenPal"
+  },
+  {
+    "id": "Unique_ClownRabbit_TrickShow",
+    "name": "好戏上演",
+    "element": "Fire",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Trickster Show",
+    "exclusive_pal": "ClownRabbit"
+  },
+  {
+    "id": "Unique_CuteMole_DiggingAttack",
+    "name": "掘地潜行",
+    "element": "Earth",
+    "power": 60,
+    "cool_time": 4,
+    "en_name": "Fuddler Tunneler",
+    "exclusive_pal": "CuteMole"
+  },
+  {
+    "id": "Unique_DarkAlien_JumpScractch",
+    "name": "恶之爪",
+    "element": "Dark",
+    "power": 350,
+    "cool_time": 16,
+    "en_name": "Evil Slash",
+    "exclusive_pal": "DarkAlien"
+  },
+  {
+    "id": "Unique_DarkCrow_TelePoke",
+    "name": "幻影突袭",
+    "element": "Dark",
+    "power": 70,
+    "cool_time": 4,
+    "en_name": "Phantom Peck",
+    "exclusive_pal": "DarkCrow"
+  },
+  {
+    "id": "Unique_DarkMechaDragon_BeamSlash",
+    "name": "光连斩",
+    "element": "Dragon",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Beam Slash",
+    "exclusive_pal": "DarkMechaDragon"
+  },
+  {
+    "id": "Unique_DarkMechaDragon_ConvergentBeam",
+    "name": "星幽炮",
+    "element": "Dark",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Astral Ray",
+    "exclusive_pal": "DarkMechaDragon"
+  },
+  {
+    "id": "Unique_DarkMechaDragon_FunnelLaser",
+    "name": "欧米伽雷射",
+    "element": "Dragon",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Omega Laser",
+    "exclusive_pal": "DarkMechaDragon"
+  },
+  {
+    "id": "Unique_DarkMechaDragon_SetFunnel",
+    "name": "唤星",
+    "element": "Dragon",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Satellite Bit",
+    "exclusive_pal": "DarkMechaDragon"
+  },
+  {
+    "id": "Unique_DarkMechaDragon_WarpComet",
+    "name": "苍穹落星",
+    "element": "Dragon",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Cosmic Meteor",
+    "exclusive_pal": "DarkMechaDragon"
+  },
+  {
+    "id": "Unique_DarkScorpion_Pierce",
+    "name": "跳跃重刺",
+    "element": "Earth",
+    "power": 350,
+    "cool_time": 16,
+    "en_name": "Jumping Stinger",
+    "exclusive_pal": "DarkScorpion"
+  },
+  {
+    "id": "Unique_Deer_Ground_DirtyHorn",
+    "name": "泥角顶击",
+    "element": "Earth",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Mud Horn",
+    "exclusive_pal": "Deer_Ground"
+  },
+  {
+    "id": "Unique_Deer_PushupHorn",
+    "name": "尖角顶击",
+    "element": "Normal",
+    "power": 90,
+    "cool_time": 4,
+    "en_name": "Antler Uppercut",
+    "exclusive_pal": "Deer"
+  },
+  {
+    "id": "Unique_DomeArmorDragon_ExplosiveMissile",
+    "name": "轰天之翼",
+    "element": "Earth",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Missile Burst",
+    "exclusive_pal": "DomeArmorDragon"
+  },
+  {
+    "id": "Unique_DrillGame_ShellAttack",
+    "name": "甲壳回旋",
+    "element": "Earth",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Shell Spin",
+    "exclusive_pal": "DrillGame"
+  },
+  {
+    "id": "Unique_Eagle_GlidingNail",
+    "name": "滑空爪",
+    "element": "Normal",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Gale Claw",
+    "exclusive_pal": "Eagle"
+  },
+  {
+    "id": "Unique_ElecPanda_ElecScratch",
+    "name": "霹雳连爪",
+    "element": "Electricity",
+    "power": 150,
+    "cool_time": 8,
+    "en_name": "Lightning Claw",
+    "exclusive_pal": "ElecPanda"
+  },
+  {
+    "id": "Unique_ElecPanda_GatlingAttack",
+    "name": "雷击的重型战车",
+    "element": "Electricity",
+    "power": 550,
+    "cool_time": 24,
+    "en_name": "Heavy Thunder Tank",
+    "exclusive_pal": "ElecPanda"
+  },
+  {
+    "id": "Unique_ElecPomeranian_Bite",
+    "name": "狂雷之牙",
+    "element": "Electricity",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Electric)",
+    "exclusive_pal": "ElecPomeranian"
+  },
+  {
+    "id": "Unique_ElecPomeranian_BiteV2",
+    "name": "狂雷双牙",
+    "element": "Electricity",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Electric)",
+    "exclusive_pal": "ElecPomeranian"
+  },
+  {
+    "id": "Unique_ElecSnail_ShellCharge",
+    "name": "涡壳充电",
+    "element": "Electricity",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Shell Charge",
+    "exclusive_pal": "ElecSnail"
+  },
+  {
+    "id": "Unique_FairyDragon_FairyTornado",
+    "name": "神秘旋风",
+    "element": "Dragon",
+    "power": 150,
+    "cool_time": 8,
+    "en_name": "Mystic Whirlwind",
+    "exclusive_pal": "FairyDragon"
+  },
+  {
+    "id": "Unique_FeatherOstrich_Tossin",
+    "name": "地之冲锋",
+    "element": "Earth",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Earth Dash",
+    "exclusive_pal": "FeatherOstrich"
+  },
+  {
+    "id": "Unique_FengyunDeeper_CloudTempest",
+    "name": "阴云之岚",
+    "element": "Normal",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Cloud Tempest",
+    "exclusive_pal": "FengyunDeeper"
+  },
+  {
+    "id": "Unique_FengyunDeeper_Electric_ThunderTempest",
+    "name": "雷云之岚",
+    "element": "Electricity",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Thunder Tempest",
+    "exclusive_pal": "FengyunDeeper_Electric"
+  },
+  {
+    "id": "Unique_FireKirin_Dark_DarkTossin",
+    "name": "暗焰冲撞",
+    "element": "Dark",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Dark Charge",
+    "exclusive_pal": "FireKirin_Dark"
+  },
+  {
+    "id": "Unique_FireKirin_Tackle",
+    "name": "烈焰冲撞",
+    "element": "Fire",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Ignis Charge",
+    "exclusive_pal": "FireKirin"
+  },
+  {
+    "id": "Unique_FlameBuffalo_FlameHorn",
+    "name": "炽热角击",
+    "element": "Fire",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Blazing Horn",
+    "exclusive_pal": "FlameBuffalo"
+  },
+  {
+    "id": "Unique_FlowerDinosaur_Electric_ThunderWhip",
+    "name": "雷龙摆尾",
+    "element": "Electricity",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Lightning Smash",
+    "exclusive_pal": "FlowerDinosaur_Electric"
+  },
+  {
+    "id": "Unique_FlowerDinosaur_Whip",
+    "name": "花龙摆尾",
+    "element": "Grass",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Botanical Smash",
+    "exclusive_pal": "FlowerDinosaur"
+  },
+  {
+    "id": "Unique_FlowerPrince_PoisonGasDance",
+    "name": "毒雾之舞",
+    "element": "Dark",
+    "power": 800,
+    "cool_time": 30,
+    "en_name": "Toxic Dance",
+    "exclusive_pal": "FlowerPrince"
+  },
+  {
+    "id": "Unique_FlowerPrince_PoisonGasTackle",
+    "name": "毒雾花滑",
+    "element": "Dark",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Poison Promenade",
+    "exclusive_pal": "FlowerPrince"
+  },
+  {
+    "id": "Unique_Garm_Bite",
+    "name": "狂野獠牙",
+    "element": "Normal",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang",
+    "exclusive_pal": "Garm"
+  },
+  {
+    "id": "Unique_Garm_BiteV2",
+    "name": "狂野双牙",
+    "element": "Normal",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang",
+    "exclusive_pal": "Garm"
+  },
+  {
+    "id": "Unique_GhostAnglerfish_Fire_SweepBait_Fire",
+    "name": "炽灯横扫",
+    "element": "Fire",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Scorching Lantern Sweep",
+    "exclusive_pal": "GhostAnglerfish_Fire"
+  },
+  {
+    "id": "Unique_GhostAnglerfish_SweepBait",
+    "name": "提灯横扫",
+    "element": "Water",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Lantern Sweep",
+    "exclusive_pal": "GhostAnglerfish"
+  },
+  {
+    "id": "Unique_GhostBeast_Tossin",
+    "name": "心灵冲刺",
+    "element": "Dark",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Spirit Dash",
+    "exclusive_pal": "GhostBeast"
+  },
+  {
+    "id": "Unique_GhostDragon_PhosphorousBeam",
+    "name": "火花射线",
+    "element": "Dragon",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Blazing Beam",
+    "exclusive_pal": "GhostDragon"
+  },
+  {
+    "id": "Unique_GhostDragon_TailSlash",
+    "name": "曳尾斩",
+    "element": "Dragon",
+    "power": 550,
+    "cool_time": 24,
+    "en_name": "Tail Slash",
+    "exclusive_pal": "GhostDragon"
+  },
+  {
+    "id": "Unique_GoldenHorse_Bite",
+    "name": "碎岩之牙",
+    "element": "Earth",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Ground)",
+    "exclusive_pal": "GoldenHorse"
+  },
+  {
+    "id": "Unique_GoldenHorse_BiteV2",
+    "name": "碎岩双牙",
+    "element": "Earth",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Ground)",
+    "exclusive_pal": "GoldenHorse"
+  },
+  {
+    "id": "Unique_GoldenHorse_StoneDash",
+    "name": "碎岩冲锋",
+    "element": "Earth",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Crash Dash",
+    "exclusive_pal": "GoldenHorse"
+  },
+  {
+    "id": "Unique_Gorilla_Ground_EarthPunch",
+    "name": "猩猩撼地击",
+    "element": "Earth",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Rumble Combo",
+    "exclusive_pal": "Gorilla_Ground"
+  },
+  {
+    "id": "Unique_Gorilla_GroundPunch",
+    "name": "猩猩连打",
+    "element": "Normal",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Ground Pound",
+    "exclusive_pal": "Gorilla"
+  },
+  {
+    "id": "Unique_GrassGolem_ArmCannon",
+    "name": "根须大炮",
+    "element": "Grass",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Root Cannon",
+    "exclusive_pal": "GrassGolem"
+  },
+  {
+    "id": "Unique_GrassGolem_Dark_DarkArmCannon",
+    "name": "枯须大炮",
+    "element": "Dark",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Dark Root",
+    "exclusive_pal": "GrassGolem_Dark"
+  },
+  {
+    "id": "Unique_GrassGolem_RocketPunch",
+    "name": "火箭飞拳",
+    "element": "Earth",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Rocket Arm",
+    "exclusive_pal": "GrassGolem"
+  },
+  {
+    "id": "Unique_Grassmammoth_Earthquake",
+    "name": "地震",
+    "element": "Earth",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Earth Impact",
+    "exclusive_pal": "Grassmammoth"
+  },
+  {
+    "id": "Unique_GrassMinotaur_BullRush",
+    "name": "狂牛奔袭",
+    "element": "Grass",
+    "power": 650,
+    "cool_time": 30,
+    "en_name": "Raging Bull Rush",
+    "exclusive_pal": "GrassMinotaur"
+  },
+  {
+    "id": "Unique_GrassMinotaur_BullRush_Lower",
+    "name": "蛮牛奔袭",
+    "element": "Grass",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Bull Rush",
+    "exclusive_pal": "GrassMinotaur"
+  },
+  {
+    "id": "Unique_GrassMinotaur_Ice_BullRush",
+    "name": "狂牛冰袭",
+    "element": "Ice",
+    "power": 650,
+    "cool_time": 30,
+    "en_name": "Raging Snow Rush",
+    "exclusive_pal": "GrassMinotaur_Ice"
+  },
+  {
+    "id": "Unique_GrassMinotaur_Ice_BullRush_Lower",
+    "name": "蛮牛冰袭",
+    "element": "Ice",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Snow Rush",
+    "exclusive_pal": "GrassMinotaur_Ice"
+  },
+  {
+    "id": "Unique_GrassPanda_Electric_ElectricPunch",
+    "name": "爆裂拳击",
+    "element": "Electricity",
+    "power": 180,
+    "cool_time": 8,
+    "en_name": "Blast Punch",
+    "exclusive_pal": "GrassPanda_Electric"
+  },
+  {
+    "id": "Unique_GrassPanda_MusclePunch",
+    "name": "筋肉重拳",
+    "element": "Grass",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Crushing Punch",
+    "exclusive_pal": "GrassPanda"
+  },
+  {
+    "id": "Unique_GrassRabbitMan_GrassRoundKick",
+    "name": "回旋猛踢",
+    "element": "Grass",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Leaping Roundhouse",
+    "exclusive_pal": "GrassRabbitMan"
+  },
+  {
+    "id": "Unique_GrimGirl_BrutalMachete",
+    "name": "怨念连击",
+    "element": "Dark",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Grudge Barrage",
+    "exclusive_pal": "GrimGirl"
+  },
+  {
+    "id": "Unique_GuardianDog_Bite",
+    "name": "狂野之牙",
+    "element": "Normal",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang",
+    "exclusive_pal": "GuardianDog"
+  },
+  {
+    "id": "Unique_GuardianDog_BiteV2",
+    "name": "狂野双牙",
+    "element": "Normal",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang",
+    "exclusive_pal": "GuardianDog"
+  },
+  {
+    "id": "Unique_HawkBird_Storm",
+    "name": "龙卷风",
+    "element": "Normal",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Tornado Attack",
+    "exclusive_pal": "HawkBird"
+  },
+  {
+    "id": "Unique_HerculesBeetle_BeetleTackle",
+    "name": "终极角击",
+    "element": "Earth",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Giga Horn",
+    "exclusive_pal": "HerculesBeetle"
+  },
+  {
+    "id": "Unique_Horus_FlareBird",
+    "name": "凤凰翔波",
+    "element": "Fire",
+    "power": 320,
+    "cool_time": 16,
+    "en_name": "Phoenix Flare",
+    "exclusive_pal": "Horus"
+  },
+  {
+    "id": "Unique_Horus_PerfectStorm",
+    "name": "炎凰烈波",
+    "element": "Fire",
+    "power": 650,
+    "cool_time": 30,
+    "en_name": "Raging Flame Wave",
+    "exclusive_pal": "Horus"
+  },
+  {
+    "id": "Unique_Horus_Water_AquaStorm",
+    "name": "凤凰浪涛",
+    "element": "Water",
+    "power": 320,
+    "cool_time": 16,
+    "en_name": "Phoenix Tide",
+    "exclusive_pal": "Horus_Water"
+  },
+  {
+    "id": "Unique_IceCrocodile_SpitAttack",
+    "name": "妙玉连珠",
+    "element": "Ice",
+    "power": 180,
+    "cool_time": 8,
+    "en_name": "Chaotic Spray",
+    "exclusive_pal": "IceCrocodile"
+  },
+  {
+    "id": "Unique_IceDeer_IceHorn",
+    "name": "霜角猛攻",
+    "element": "Ice",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Freezing Charge",
+    "exclusive_pal": "IceDeer"
+  },
+  {
+    "id": "Unique_IceHorse_Dark_DarkBladeAttack",
+    "name": "幽夜之翼",
+    "element": "Dark",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Dark Wing",
+    "exclusive_pal": "IceHorse_Dark"
+  },
+  {
+    "id": "Unique_IceHorse_IceBladeAttack",
+    "name": "冰晶之翼",
+    "element": "Ice",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Crystal Wing",
+    "exclusive_pal": "IceHorse"
+  },
+  {
+    "id": "Unique_IceNarwhal_JumpingHorn",
+    "name": "冰鲸跃",
+    "element": "Ice",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "High Breach",
+    "exclusive_pal": "IceNarwhal"
+  },
+  {
+    "id": "Unique_JetDragon_JumpBeam",
+    "name": "光束彗星",
+    "element": "Dragon",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Beam Comet",
+    "exclusive_pal": "JetDragon"
+  },
+  {
+    "id": "Unique_KingAlpaca_BodyPress",
+    "name": "泰山压顶",
+    "element": "Normal",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Kingly Slam",
+    "exclusive_pal": "KingAlpaca"
+  },
+  {
+    "id": "Unique_KingAlpaca_Ice_IcePress",
+    "name": "冰山压顶",
+    "element": "Ice",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Frozen Press",
+    "exclusive_pal": "KingAlpaca_Ice"
+  },
+  {
+    "id": "Unique_KingBahamut_AirCrash",
+    "name": "龙陨震击",
+    "element": "Dragon",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Magna Crush",
+    "exclusive_pal": "KingBahamut"
+  },
+  {
+    "id": "Unique_KingBahamut_ArmSmash",
+    "name": "焚天爆炎",
+    "element": "Fire",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Brawn Impact",
+    "exclusive_pal": "KingBahamut"
+  },
+  {
+    "id": "Unique_KingWhale_AquaBlade",
+    "name": "波涛万仞",
+    "element": "Water",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Aqua Blade",
+    "exclusive_pal": "KingWhale"
+  },
+  {
+    "id": "Unique_KingWhale_AquaTornado",
+    "name": "风暴召唤",
+    "element": "Water",
+    "power": 800,
+    "cool_time": 40,
+    "en_name": "Aqua Tornado",
+    "exclusive_pal": "KingWhale"
+  },
+  {
+    "id": "Unique_KingWhale_Breaching",
+    "name": "巨鲸跃",
+    "element": "Water",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Grand Breach",
+    "exclusive_pal": "KingWhale"
+  },
+  {
+    "id": "Unique_KingWhale_HomingBubble",
+    "name": "泡沫之雨",
+    "element": "Water",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Bubble Rain",
+    "exclusive_pal": "KingWhale"
+  },
+  {
+    "id": "Unique_KingWhale_Maelstrom",
+    "name": "漩涡风暴",
+    "element": "Water",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Maelstrom",
+    "exclusive_pal": "KingWhale"
+  },
+  {
+    "id": "Unique_KingWhale_WaveTackle",
+    "name": "潮涌袭浪",
+    "element": "Water",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Tidal Charge",
+    "exclusive_pal": "KingWhale"
+  },
+  {
+    "id": "Unique_Kirin_Ice_IceTackle",
+    "name": "疾风冰击",
+    "element": "Ice",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Ice Gale Strike",
+    "exclusive_pal": "Kirin_Ice"
+  },
+  {
+    "id": "Unique_Kirin_LightningTackle",
+    "name": "疾风雷击",
+    "element": "Electricity",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Lightning Gale",
+    "exclusive_pal": "Kirin"
+  },
+  {
+    "id": "Unique_LanternButler_LanternFlame",
+    "name": "提灯妖火",
+    "element": "Dark",
+    "power": 650,
+    "cool_time": 30,
+    "en_name": "Lantern Flame",
+    "exclusive_pal": "LanternButler"
+  },
+  {
+    "id": "Unique_LeafMomonga_SomerSault",
+    "name": "叶返",
+    "element": "Grass",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Konoha Flip",
+    "exclusive_pal": "LeafMomonga"
+  },
+  {
+    "id": "Unique_LegendDeer_RadiantPurge_Otomo",
+    "name": "神光尽灭",
+    "element": "Normal",
+    "power": 250,
+    "cool_time": 100,
+    "en_name": "Purifying Light",
+    "exclusive_pal": "LegendDeer"
+  },
+  {
+    "id": "Unique_LegendDeer_RadiantWingRush",
+    "name": "流光翼彩",
+    "element": "Normal",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Divine Wing",
+    "exclusive_pal": "LegendDeer"
+  },
+  {
+    "id": "Unique_LegendDeer_WarpPillarBurst",
+    "name": "光之雨",
+    "element": "Normal",
+    "power": 800,
+    "cool_time": 30,
+    "en_name": "Sacred Rain",
+    "exclusive_pal": "LegendDeer"
+  },
+  {
+    "id": "Unique_LilyQueen_LilyHealing",
+    "name": "丰饶加护",
+    "element": "Grass",
+    "power": 0,
+    "cool_time": 240,
+    "en_name": "Bountiful Protection",
+    "exclusive_pal": "LilyQueen"
+  },
+  {
+    "id": "Unique_LilyQueen_WindBarrier",
+    "name": "风之结界",
+    "element": "Grass",
+    "power": 60,
+    "cool_time": 4,
+    "en_name": "Wind Barrier",
+    "exclusive_pal": "LilyQueen"
+  },
+  {
+    "id": "Unique_LotusDragon_LotusBloom",
+    "name": "怒放莲华",
+    "element": "Grass",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Lotus Bloom",
+    "exclusive_pal": "LotusDragon"
+  },
+  {
+    "id": "Unique_Manticore_InfernoStrike",
+    "name": "火山獠牙",
+    "element": "Fire",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Volcanic Fang",
+    "exclusive_pal": "Manticore"
+  },
+  {
+    "id": "Unique_MonochromeQueen_BalletJump",
+    "name": "黑天鹅之舞",
+    "element": "Dark",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Black Quilled Ballet",
+    "exclusive_pal": "MonochromeQueen"
+  },
+  {
+    "id": "Unique_MoonQueen_IceMoonBlade",
+    "name": "青月闪",
+    "element": "Normal",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Seigetsu Flash",
+    "exclusive_pal": "MoonQueen"
+  },
+  {
+    "id": "Unique_MoonQueen_MoonBeam",
+    "name": "皎月射线",
+    "element": "Normal",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Moonlight Beam",
+    "exclusive_pal": "MoonQueen"
+  },
+  {
+    "id": "Unique_MoonQueen_MoonBlade",
+    "name": "青月刃",
+    "element": "Normal",
+    "power": 350,
+    "cool_time": 16,
+    "en_name": "Seigetsu Blade",
+    "exclusive_pal": "MoonQueen"
+  },
+  {
+    "id": "Unique_Mothman_GiantSpore",
+    "name": "巨大孢子",
+    "element": "Grass",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Giant Spore",
+    "exclusive_pal": "Mothman"
+  },
+  {
+    "id": "Unique_Mothman_SporeScatter",
+    "name": "孢子爆发",
+    "element": "Grass",
+    "power": 800,
+    "cool_time": 30,
+    "en_name": "Spore Burst",
+    "exclusive_pal": "Mothman"
+  },
+  {
+    "id": "Unique_MummyPal_MummyAttack",
+    "name": "突袭木乃伊",
+    "element": "Dark",
+    "power": 500,
+    "cool_time": 24,
+    "en_name": "Mummy Rush",
+    "exclusive_pal": "MummyPal"
+  },
+  {
+    "id": "Unique_MysteryMask_LifeSteal",
+    "name": "窃魂",
+    "element": "Dark",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Soul Drain",
+    "exclusive_pal": "MysteryMask"
+  },
+  {
+    "id": "Unique_NaughtyCat_CatPress",
+    "name": "喵咪扑击",
+    "element": "Normal",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Cat Press",
+    "exclusive_pal": "NaughtyCat"
+  },
+  {
+    "id": "Unique_NightBlueHorse_DeathStep",
+    "name": "致命舞步",
+    "element": "Dark",
+    "power": 550,
+    "cool_time": 24,
+    "en_name": "Lethal Step",
+    "exclusive_pal": "NightBlueHorse"
+  },
+  {
+    "id": "Unique_NightBlueHorse_Neutral_AirStep",
+    "name": "皇家舞步",
+    "element": "Normal",
+    "power": 800,
+    "cool_time": 30,
+    "en_name": "Royal Step",
+    "exclusive_pal": "NightBlueHorse_Neutral"
+  },
+  {
+    "id": "Unique_NightBlueHorse_Neutral_Tossin",
+    "name": "银影疾驰",
+    "element": "Normal",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Silver Steed",
+    "exclusive_pal": "NightBlueHorse_Neutral"
+  },
+  {
+    "id": "Unique_NightBlueHorse_Tossin",
+    "name": "幽影疾驰",
+    "element": "Dark",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Spectral Steed",
+    "exclusive_pal": "NightBlueHorse"
+  },
+  {
+    "id": "Unique_NightLady_FlameNightmare",
+    "name": "烈焰华尔兹",
+    "element": "Dark",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Flame Waltz",
+    "exclusive_pal": "NightLady"
+  },
+  {
+    "id": "Unique_NightLady_WarpBeam",
+    "name": "噩梦绽放",
+    "element": "Dark",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Nightmare Bloom",
+    "exclusive_pal": "NightLady"
+  },
+  {
+    "id": "Unique_NightLady_WarpBeam_Straight",
+    "name": "噩梦射线",
+    "element": "Dark",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Nightmare Ray",
+    "exclusive_pal": "NightLady"
+  },
+  {
+    "id": "Unique_OctopursGirl_InkJet",
+    "name": "墨沫头槌",
+    "element": "Water",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Smoke Jet"
+  },
+  {
+    "id": "Unique_PandaGirl_RapidKick",
+    "name": "连续回旋踢",
+    "element": "Grass",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Rapid Kick",
+    "exclusive_pal": "PandaGirl"
+  },
+  {
+    "id": "Unique_PinkCat_CatPunch",
+    "name": "喵喵拳",
+    "element": "Normal",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Punch Flurry",
+    "exclusive_pal": "PinkCat"
+  },
+  {
+    "id": "Unique_Plesiosaur_LongBreath",
+    "name": "花粉吐息",
+    "element": "Grass",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Deep Breath",
+    "exclusive_pal": "Plesiosaur"
+  },
+  {
+    "id": "Unique_PoseidonOrca_TorrentLaser",
+    "name": "风暴潮",
+    "element": "Water",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Thalassonic Laser",
+    "exclusive_pal": "PoseidonOrca"
+  },
+  {
+    "id": "Unique_PurpleSpider_SpiderRaid",
+    "name": "蜘蛛猛袭",
+    "element": "Dark",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Webstrike Impact",
+    "exclusive_pal": "PurpleSpider"
+  },
+  {
+    "id": "Unique_QueenBee_SpinLance",
+    "name": "回旋杖击",
+    "element": "Grass",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Spinning Staff",
+    "exclusive_pal": "QueenBee"
+  },
+  {
+    "id": "Unique_RedArmorBird_TriplePeck",
+    "name": "燧火连击",
+    "element": "Fire",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Rush Beak",
+    "exclusive_pal": "RedArmorBird"
+  },
+  {
+    "id": "Unique_RedFlowerBird_JumpKick",
+    "name": "落花踏",
+    "element": "Grass",
+    "power": 550,
+    "cool_time": 24,
+    "en_name": "Flower Stomp",
+    "exclusive_pal": "RedFlowerBird"
+  },
+  {
+    "id": "Unique_RobinHood_BowSnipe",
+    "name": "精准狙击",
+    "element": "Grass",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Focus Shot",
+    "exclusive_pal": "RobinHood"
+  },
+  {
+    "id": "Unique_RockBeast_Ice_IceHorn",
+    "name": "冰角爆",
+    "element": "Ice",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Ice Burst",
+    "exclusive_pal": "RockBeast_Ice"
+  },
+  {
+    "id": "Unique_RockBeast_RockHorn",
+    "name": "岩角爆",
+    "element": "Earth",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Horn Burst",
+    "exclusive_pal": "RockBeast"
+  },
+  {
+    "id": "Unique_Ronin_Iai",
+    "name": "居合斩",
+    "element": "Fire",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Iaigiri",
+    "exclusive_pal": "Ronin"
+  },
+  {
+    "id": "Unique_Ronin_Iai_PartnerSkill",
+    "name": "居合斩",
+    "element": "Fire",
+    "power": 160,
+    "cool_time": 12,
+    "en_name": "Iaigiri",
+    "exclusive_pal": "Ronin"
+  },
+  {
+    "id": "Unique_SaintCentaur_OneSpearRushes",
+    "name": "闪枪冲锋",
+    "element": "Normal",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Spear Thrust",
+    "exclusive_pal": "SaintCentaur"
+  },
+  {
+    "id": "Unique_SakuraSaurus_SideTackle",
+    "name": "铁山靠",
+    "element": "Grass",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Muscle Slam",
+    "exclusive_pal": "SakuraSaurus"
+  },
+  {
+    "id": "Unique_SakuraSaurus_Water_SplashTackle",
+    "name": "凌波铁山靠",
+    "element": "Water",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Splash Tackle",
+    "exclusive_pal": "SakuraSaurus_Water"
+  },
+  {
+    "id": "Unique_SamuraiDog_Bite",
+    "name": "碎岩之牙",
+    "element": "Earth",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Ground)",
+    "exclusive_pal": "SamuraiDog"
+  },
+  {
+    "id": "Unique_SamuraiDog_BiteV2",
+    "name": "碎岩双牙",
+    "element": "Earth",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Ground)",
+    "exclusive_pal": "SamuraiDog"
+  },
+  {
+    "id": "Unique_SamuraiDog_DashSlash",
+    "name": "汪汪连斩",
+    "element": "Earth",
+    "power": 90,
+    "cool_time": 4,
+    "en_name": "Persistent Slash",
+    "exclusive_pal": "SamuraiDog"
+  },
+  {
+    "id": "Unique_ScorpionMan_Erectric_UpperThunder",
+    "name": "升雷拳",
+    "element": "Electricity",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Thunder Uppercut",
+    "exclusive_pal": "ScorpionMan"
+  },
+  {
+    "id": "Unique_ScorpionMan_Uppercut",
+    "name": "升虫拳",
+    "element": "Dark",
+    "power": 350,
+    "cool_time": 16,
+    "en_name": "Upper Smash",
+    "exclusive_pal": "ScorpionMan"
+  },
+  {
+    "id": "Unique_Sekhmet_RollingScratch",
+    "name": "空翻爪袭",
+    "element": "Earth",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Rolling Scratch",
+    "exclusive_pal": "Sekhmet"
+  },
+  {
+    "id": "Unique_Sekhmet_SomersaultScratch",
+    "name": "空爪返",
+    "element": "Earth",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Somersault Scratch",
+    "exclusive_pal": "Sekhmet"
+  },
+  {
+    "id": "Unique_SheepBall_Roll",
+    "name": "滚滚毛球",
+    "element": "Normal",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Roly Poly",
+    "exclusive_pal": "SheepBall"
+  },
+  {
+    "id": "Unique_SifuDog_Counter",
+    "name": "气合返",
+    "element": "Normal",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Wholehearted Stance",
+    "exclusive_pal": "SifuDog"
+  },
+  {
+    "id": "Unique_SnakeGirl_SnakeShot",
+    "name": "毒液漫射",
+    "element": "Dark",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Poison Scatter",
+    "exclusive_pal": "SnakeGirl"
+  },
+  {
+    "id": "Unique_SnowTigerBeastman_SnowImpact",
+    "name": "冰川碎击",
+    "element": "Ice",
+    "power": 650,
+    "cool_time": 30,
+    "en_name": "Glacial Impact",
+    "exclusive_pal": "SnowTigerBeastman"
+  },
+  {
+    "id": "Unique_SnowTigerBeastman_TrampleSlash",
+    "name": "烈冻爪",
+    "element": "Ice",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Frost Talon",
+    "exclusive_pal": "SnowTigerBeastman"
+  },
+  {
+    "id": "Unique_SoldierBee_NeedleLance",
+    "name": "针刺长矛",
+    "element": "Grass",
+    "power": 120,
+    "cool_time": 8,
+    "en_name": "Needle Spear",
+    "exclusive_pal": "SoldierBee"
+  },
+  {
+    "id": "Unique_StuffedShark_HiddenWeapon",
+    "name": "午时已到",
+    "element": "Water",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Trigger Happy",
+    "exclusive_pal": "StuffedShark"
+  },
+  {
+    "id": "Unique_SumoDog_SumoStomp",
+    "name": "四股踏",
+    "element": "Earth",
+    "power": 550,
+    "cool_time": 24,
+    "en_name": "Sumo Stomp",
+    "exclusive_pal": "SumoDog"
+  },
+  {
+    "id": "Unique_TentacleTurtle_HydroSpin",
+    "name": "漩涡回旋",
+    "element": "Water",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Hydro Spin",
+    "exclusive_pal": "TentacleTurtle"
+  },
+  {
+    "id": "Unique_ThunderBird_Ice_SnowStrom",
+    "name": "冰锥俯冲",
+    "element": "Ice",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Glacial Plunge",
+    "exclusive_pal": "ThunderBird_Ice"
+  },
+  {
+    "id": "Unique_ThunderBird_ThunderStorm",
+    "name": "闪电俯冲",
+    "element": "Electricity",
+    "power": 180,
+    "cool_time": 8,
+    "en_name": "Lightning Dive",
+    "exclusive_pal": "ThunderBird"
+  },
+  {
+    "id": "Unique_ThunderDog_Bite",
+    "name": "狂雷之牙",
+    "element": "Electricity",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Electric)",
+    "exclusive_pal": "ThunderDog"
+  },
+  {
+    "id": "Unique_ThunderDog_BiteV2",
+    "name": "狂雷双牙",
+    "element": "Electricity",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Electric)",
+    "exclusive_pal": "ThunderDog"
+  },
+  {
+    "id": "Unique_ThunderDog_Ice_Bite",
+    "name": "寒冰之牙",
+    "element": "Ice",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Fierce Fang (Ice)",
+    "exclusive_pal": "ThunderDog_Ice"
+  },
+  {
+    "id": "Unique_ThunderDog_Ice_BiteV2",
+    "name": "寒冰双牙",
+    "element": "Ice",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Double Fang (Ice)",
+    "exclusive_pal": "ThunderDog_Ice"
+  },
+  {
+    "id": "Unique_ThunderDog_Ice_KoriShorai",
+    "name": "召雪",
+    "element": "Ice",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Frostcall",
+    "exclusive_pal": "ThunderDog_Ice"
+  },
+  {
+    "id": "Unique_ThunderDog_InazumaShorai",
+    "name": "召雷",
+    "element": "Electricity",
+    "power": 100,
+    "cool_time": 8,
+    "en_name": "Beckon Lightning",
+    "exclusive_pal": "ThunderDog"
+  },
+  {
+    "id": "Unique_ThunderDragonMan_NumerousSwordAttack",
+    "name": "雷神之怒",
+    "element": "Electricity",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Polykeraunos",
+    "exclusive_pal": "ThunderDragonMan"
+  },
+  {
+    "id": "Unique_ThunderDragonMan_ThunderSwordAttack",
+    "name": "雷神之枪",
+    "element": "Electricity",
+    "power": 250,
+    "cool_time": 12,
+    "en_name": "Kerauno",
+    "exclusive_pal": "ThunderDragonMan"
+  },
+  {
+    "id": "Unique_TropicalOstrich_DashKick",
+    "name": "冲锋踢",
+    "element": "Grass",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Dash Kick",
+    "exclusive_pal": "TropicalOstrich"
+  },
+  {
+    "id": "Unique_Umihebi_Fire_FireWindingTackle",
+    "name": "腾龙奔炎",
+    "element": "Fire",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Magma Serpent",
+    "exclusive_pal": "Umihebi_Fire"
+  },
+  {
+    "id": "Unique_Umihebi_WindingTackle",
+    "name": "断海覆潮",
+    "element": "Water",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Slither Slam",
+    "exclusive_pal": "Umihebi"
+  },
+  {
+    "id": "Unique_VolcanicMonster_Ice_IceAttack",
+    "name": "霜冻爆裂",
+    "element": "Ice",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Frost Burst",
+    "exclusive_pal": "VolcanicMonster_Ice"
+  },
+  {
+    "id": "Unique_VolcanicMonster_MagmaAttack",
+    "name": "火山爆发",
+    "element": "Fire",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Volcanic Burst",
+    "exclusive_pal": "VolcanicMonster"
+  },
+  {
+    "id": "Unique_VolcanoDragon_Ice_IceLaser",
+    "name": "急冻吐息",
+    "element": "Ice",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Ice Laser",
+    "exclusive_pal": "VolcanoDragon_Ice"
+  },
+  {
+    "id": "Unique_VolcanoDragon_Ice_IcicleSpit",
+    "name": "寒冰喷溅",
+    "element": "Ice",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Ice Spit",
+    "exclusive_pal": "VolcanoDragon_Ice"
+  },
+  {
+    "id": "Unique_VolcanoDragon_MagmaSpit",
+    "name": "熔岩喷溅",
+    "element": "Fire",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Magma Spit",
+    "exclusive_pal": "VolcanoDragon"
+  },
+  {
+    "id": "Unique_VolcanoDragon_VolcanicLaser",
+    "name": "岩浆吐息",
+    "element": "Fire",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Magma Laser",
+    "exclusive_pal": "VolcanoDragon"
+  },
+  {
+    "id": "Unique_WeaselDragon_FlyingTackle",
+    "name": "火箭冲撞",
+    "element": "Dragon",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Rocket Slam",
+    "exclusive_pal": "WeaselDragon"
+  },
+  {
+    "id": "Unique_Werewolf_Ice_SnowScratch",
+    "name": "吹雪爪击",
+    "element": "Ice",
+    "power": 160,
+    "cool_time": 8,
+    "en_name": "Snow Claw",
+    "exclusive_pal": "Werewolf_Ice"
+  },
+  {
+    "id": "Unique_Werewolf_Scratch",
+    "name": "飞跃爪击",
+    "element": "Dark",
+    "power": 80,
+    "cool_time": 4,
+    "en_name": "Jumping Claw",
+    "exclusive_pal": "Werewolf"
+  },
+  {
+    "id": "Unique_WhiteDeer_Dark_DarkPillar",
+    "name": "混沌新星",
+    "element": "Dark",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Dark Nova",
+    "exclusive_pal": "WhiteDeer_Dark"
+  },
+  {
+    "id": "Unique_WhiteDeer_HolyPillar",
+    "name": "神圣新星",
+    "element": "Normal",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Holy Nova",
+    "exclusive_pal": "WhiteDeer"
+  },
+  {
+    "id": "Unique_WhiteShieldDragon_ShieldTackle",
+    "name": "圣盾冲锋",
+    "element": "Dragon",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Aegis Charge",
+    "exclusive_pal": "WhiteShieldDragon"
+  },
+  {
+    "id": "Unique_WhiteTiger_Ground_IronScratch",
+    "name": "碎岩爪",
+    "element": "Earth",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Stone Claw",
+    "exclusive_pal": "WhiteTiger_Ground"
+  },
+  {
+    "id": "Unique_WhiteTiger_IceScratch",
+    "name": "暴雪爪",
+    "element": "Ice",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Blizzard Claw",
+    "exclusive_pal": "WhiteTiger"
+  },
+  {
+    "id": "Unique_WingGolem_Fire_FlameCutter",
+    "name": "回旋炎锯",
+    "element": "Fire",
+    "power": 700,
+    "cool_time": 30,
+    "en_name": "Flame Cutter",
+    "exclusive_pal": "WingGolem_Fire"
+  },
+  {
+    "id": "Unique_WingGolem_RoundCutter",
+    "name": "回旋岩锯",
+    "element": "Earth",
+    "power": 450,
+    "cool_time": 20,
+    "en_name": "Ground Cutter",
+    "exclusive_pal": "WingGolem"
+  },
+  {
+    "id": "Unique_Yakushima_EyeTossin",
+    "name": "凝视突击",
+    "element": "Dark",
+    "power": 300,
+    "cool_time": 15,
+    "en_name": "Lock-On Lunge"
+  },
+  {
+    "id": "Unique_Yakushima_MouthTossin",
+    "name": "高速突击",
+    "element": "Dark",
+    "power": 300,
+    "cool_time": 15,
+    "en_name": "Frenzied Charge"
+  },
+  {
+    "id": "Unique_Yakushima_SummonServant",
+    "name": "召唤仆从",
+    "element": "Dark",
+    "power": 300,
+    "cool_time": 10,
+    "en_name": "Servant Call"
+  },
+  {
+    "id": "Unique_YakushimaBoss001_Small_DemonEyeCharge",
+    "name": "眼球突击",
+    "element": "Dark",
+    "power": 60,
+    "cool_time": 1,
+    "en_name": "Ocular Rush",
+    "exclusive_pal": "YakushimaBoss001_Small"
+  },
+  {
+    "id": "Unique_YakushimaMonster001_SlimePress_Dark",
+    "name": "史莱姆重压（暗）",
+    "element": "Dark",
+    "power": 50,
+    "cool_time": 1,
+    "en_name": "Slime Press (Dark)",
+    "exclusive_pal": "YakushimaMonster001"
+  },
+  {
+    "id": "Unique_YakushimaMonster001_SlimePress_Fire",
+    "name": "史莱姆重压（火）",
+    "element": "Fire",
+    "power": 50,
+    "cool_time": 1,
+    "en_name": "Slime Press (Fire)",
+    "exclusive_pal": "YakushimaMonster001"
+  },
+  {
+    "id": "Unique_YakushimaMonster001_SlimePress_Leaf",
+    "name": "史莱姆重压（草）",
+    "element": "Grass",
+    "power": 50,
+    "cool_time": 1,
+    "en_name": "Slime Press (Grass)",
+    "exclusive_pal": "YakushimaMonster001"
+  },
+  {
+    "id": "Unique_YakushimaMonster001_SlimePress_Normal",
+    "name": "史莱姆重压（无）",
+    "element": "Normal",
+    "power": 50,
+    "cool_time": 1,
+    "en_name": "Slime Press (Neutral)",
+    "exclusive_pal": "YakushimaMonster001"
+  },
+  {
+    "id": "Unique_YakushimaMonster001_SlimePress_Rainbow",
+    "name": "史莱姆重压（彩虹）",
+    "element": "Normal",
+    "power": 100,
+    "cool_time": 1,
+    "en_name": "Slime Press (Rainbow)",
+    "exclusive_pal": "YakushimaMonster001"
+  },
+  {
+    "id": "Unique_YakushimaMonster001_SlimePress_Water",
+    "name": "史莱姆重压（水）",
+    "element": "Water",
+    "power": 50,
+    "cool_time": 1,
+    "en_name": "Slime Press (Water)",
+    "exclusive_pal": "YakushimaMonster001"
+  },
+  {
+    "id": "Unique_YakushimaMonster002_SwordCharge",
+    "name": "剑舞冲锋",
+    "element": "Normal",
+    "power": 80,
+    "cool_time": 1,
+    "en_name": "Sword Charge",
+    "exclusive_pal": "YakushimaMonster002"
+  },
+  {
+    "id": "Unique_YakushimaMonster003_BatCharge",
+    "name": "蝙蝠袭击",
+    "element": "Normal",
+    "power": 70,
+    "cool_time": 1,
+    "en_name": "Winged Assault",
+    "exclusive_pal": "YakushimaMonster003"
+  },
+  {
+    "id": "Unique_Yeti_Grass_GrassBall",
+    "name": "滚草球",
+    "element": "Grass",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Lawn Bowling",
+    "exclusive_pal": "Yeti_Grass"
+  },
+  {
+    "id": "Unique_Yeti_SnowBall",
+    "name": "滚雪球",
+    "element": "Ice",
+    "power": 400,
+    "cool_time": 20,
+    "en_name": "Snow Bowling",
+    "exclusive_pal": "Yeti"
+  },
+  {
+    "id": "WallSplash",
+    "name": "间隙潮",
+    "element": "Water",
+    "power": 300,
+    "cool_time": 16,
+    "en_name": "Curtain Splash"
+  },
+  {
+    "id": "WaterBall",
+    "name": "爆裂水球",
+    "element": "Water",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Aqua Burst"
+  },
+  {
+    "id": "WaterGun",
+    "name": "水枪",
+    "element": "Water",
+    "power": 50,
+    "cool_time": 2,
+    "en_name": "Aqua Gun"
+  },
+  {
+    "id": "Weapon_Use",
+    "name": "使用武器",
+    "element": "Normal",
+    "power": 50,
+    "cool_time": 5,
+    "en_name": "Use Weapon"
+  },
+  {
+    "id": "WindBurst",
+    "name": "翠耀罡风",
+    "element": "Grass",
+    "power": 600,
+    "cool_time": 30,
+    "en_name": "Wind Burst"
+  },
+  {
+    "id": "WindCutter",
+    "name": "风刃",
+    "element": "Grass",
+    "power": 40,
+    "cool_time": 2,
+    "en_name": "Wind Cutter"
+  },
+  {
+    "id": "WindEdge",
+    "name": "烈风切",
+    "element": "Grass",
+    "power": 200,
+    "cool_time": 12,
+    "en_name": "Wind Edge"
+  }
+]

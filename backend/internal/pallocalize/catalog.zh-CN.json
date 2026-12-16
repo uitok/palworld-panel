@@ -836,7 +836,9 @@
     "Yamishima_guide4": "岛民",
     "Yamishima_guide5": "护卫的佣兵",
     "Yeti": "白绒雪怪",
-    "Yeti_Grass": "绿苔绒怪"
+    "Yeti_Grass": "绿苔绒怪",
+    "WorldTreeDragon": "枯星龙",
+    "ChickenPal_Gold": "黄金皮皮鸡"
   },
   "items": {
     "Money": "金币",
@@ -3065,7 +3067,7 @@
     "PalSphere_Ancient_1": "烈阳帕鲁球",
     "PalSphere_Ancient_2": "远古帕鲁球",
     "BeamSword_NPC": "NPC_WEAPON",
-    "PalEgg_MutationPal": "Huge Mutated Egg",
+    "PalEgg_MutationPal": "巨大突变帕鲁蛋（特种）",
     "WingGlider": "飞翼背包",
     "WhaleWhistleFragment_01": "涛声响骨",
     "WhaleWhistleFragment_02": "静寂响骨",
@@ -3293,7 +3295,13 @@
     "PalPassiveSkillChange_Consumable_MutationPal_Mutant": "耗材植入体：特殊体质",
     "PalPassiveSkillChange_Consumable_MutationPal_Immortal": "耗材植入体：不死之身",
     "PalPassiveSkillChange_Consumable_MutationPal_ExplosionResist": "耗材植入体：重装甲",
-    "PalPassiveSkillChange_Consumable_RideJumpCount_Increase2": "耗材植入体：凌空微步"
+    "PalPassiveSkillChange_Consumable_RideJumpCount_Increase2": "耗材植入体：凌空微步",
+    "PalDopingShot_3": "强化枪",
+    "Potage": "zh-hans text",
+    "Premium_Processed_Wood": "神秘木板",
+    "SkyHeavyBullet": "zh Hans Text",
+    "SkyLightBullet": "zh Hans Text",
+    "Egg_Gold": "金蛋"
   },
   "passives": {
     "Alien": "未知生物细胞",
@@ -5867,6 +5875,7 @@
     "PalPassiveSkillChange_Consumable_MutationPal_Mutant": "palpassiveskillchange_consumable_mutationpal_mutant",
     "PalPassiveSkillChange_Consumable_MutationPal_Immortal": "palpassiveskillchange_consumable_mutationpal_immortal",
     "PalPassiveSkillChange_Consumable_MutationPal_ExplosionResist": "palpassiveskillchange_consumable_mutationpal_explosionresist",
-    "PalPassiveSkillChange_Consumable_RideJumpCount_Increase2": "palpassiveskillchange_consumable_ridejumpcount_increase2"
+    "PalPassiveSkillChange_Consumable_RideJumpCount_Increase2": "palpassiveskillchange_consumable_ridejumpcount_increase2",
+    "Egg_Gold": "egg"
   }
 }

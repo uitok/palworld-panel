@@ -12,6 +12,7 @@ export const palDefenderPanelPermissions = [
   'REST.Pals.Read',
   'REST.Pals.Give',
   'REST.PalTemplates.Give',
+  'REST.PalEggs.Give',
   'REST.Items.Read',
   'REST.Items.Give',
   'REST.Techs.Read',

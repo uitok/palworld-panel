@@ -91,6 +91,8 @@ export function CatalogSyncPanel({ setMessage }: { setMessage: (msg: string | nu
           <span>{zh ? '帕鲁' : 'Pals'}：<strong>{status.stats.pals}</strong></span>
           <span>{zh ? '物品' : 'Items'}：<strong>{status.stats.items}</strong></span>
           <span>{zh ? '科技' : 'Techs'}：<strong>{status.stats.technologies}</strong></span>
+          {status.stats.skills != null && <span>{zh ? '技能' : 'Skills'}：<strong>{status.stats.skills}</strong></span>}
+          {status.stats.skins != null && <span>{zh ? '装扮' : 'Skins'}：<strong>{status.stats.skins}</strong></span>}
           <span>{zh ? '云端覆盖图标' : 'Overlay icons'}：<strong>{status.asset_counts.pals + status.asset_counts.items + status.asset_counts.skins}</strong></span>
           {status.latest_release && <span className="text-sky-700">{zh ? '云端最新' : 'Latest'}：{status.latest_release.tag_name}</span>}
           {status.check_error && <span className="text-amber-700">{status.check_error}</span>}

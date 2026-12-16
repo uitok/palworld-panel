@@ -1,0 +1,799 @@
+{
+  "Alien": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Otherworldly Cells",
+    "description": "攻击力+10.0% 火属性伤害减免15.0% 雷属性伤害减免15.0%"
+  },
+  "AutoHPRegeneRate_Passive": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Healing Coach"
+  },
+  "CoolTimeReduction_Down_1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "other",
+    "en_name": "Easygoing",
+    "description": "主动技能的冷却时间延长-15.0%"
+  },
+  "CoolTimeReduction_Up_1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Serenity",
+    "description": "主动技能的冷却时间缩短30.0% 攻击+10.0%"
+  },
+  "CoolTimeReduction_Up_2": {
+    "rank": 1,
+    "tier": "common",
+    "category": "other",
+    "en_name": "Impatient",
+    "description": "主动技能的冷却时间缩短15.0%"
+  },
+  "CraftSpeed_down1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "work",
+    "en_name": "Clumsy"
+  },
+  "CraftSpeed_down2": {
+    "rank": -3,
+    "tier": "negative",
+    "category": "work",
+    "en_name": "Slacker"
+  },
+  "CraftSpeed_up1": {
+    "rank": 1,
+    "tier": "common",
+    "category": "work",
+    "en_name": "Serious"
+  },
+  "CraftSpeed_up2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "work",
+    "en_name": "Artisan"
+  },
+  "CraftSpeed_up3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "work",
+    "en_name": "Remarkable Craftsmanship",
+    "aliases": [
+      "卓越技艺"
+    ]
+  },
+  "Deffence_down1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "survival",
+    "en_name": "Downtrodden"
+  },
+  "Deffence_down2": {
+    "rank": -3,
+    "tier": "negative",
+    "category": "survival",
+    "en_name": "Brittle"
+  },
+  "Deffence_up1": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Hard Skin"
+  },
+  "Deffence_up2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "survival",
+    "en_name": "Burly Body",
+    "description": "防御力+20.0% 免疫硬直"
+  },
+  "Deffence_up2_2": {
+    "rank": 2,
+    "tier": "gold",
+    "category": "survival",
+    "en_name": "Heavyweight",
+    "description": "防御力+20.0% 免疫击退"
+  },
+  "Deffence_up3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "survival",
+    "en_name": "Diamond Body",
+    "description": "防御力+30.0% 免疫硬直 免疫击退",
+    "aliases": [
+      "金刚",
+      "钻石之躯"
+    ]
+  },
+  "ElementBoost_Aqua_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Hydromaniac",
+    "description": "水属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Aqua_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Lord of the Sea"
+  },
+  "ElementBoost_Dark_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Veil of Darkness",
+    "description": "暗属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Dark_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Lord of the Underworld"
+  },
+  "ElementBoost_Dragon_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Blood of the Dragon",
+    "description": "龙属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Dragon_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Divine Dragon"
+  },
+  "ElementBoost_Earth_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Power of Gaia",
+    "description": "地属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Earth_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Earth Emperor"
+  },
+  "ElementBoost_Fire_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Pyromaniac",
+    "description": "火属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Fire_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Flame Emperor"
+  },
+  "ElementBoost_Ice_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Coldblooded",
+    "description": "冰属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Ice_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Ice Emperor"
+  },
+  "ElementBoost_Leaf_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Fragrant Foliage",
+    "description": "草属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Leaf_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Spirit Emperor"
+  },
+  "ElementBoost_Normal_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Spirit of Zen",
+    "description": "无属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Normal_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Celestial Emperor"
+  },
+  "ElementBoost_Thunder_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Capacitor",
+    "description": "雷属性攻击伤害增加10.0%"
+  },
+  "ElementBoost_Thunder_2_PAL": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Lord of Lightning"
+  },
+  "ElementResist_Aqua_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Waterproof",
+    "description": "水属性伤害减少10.0%"
+  },
+  "ElementResist_Dark_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Cheery",
+    "description": "暗属性伤害减少10.0%"
+  },
+  "ElementResist_Dragon_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Dragonkiller",
+    "description": "龙属性伤害减少10.0%"
+  },
+  "ElementResist_Earth_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Earthquake Resistant",
+    "description": "地属性伤害减少10.0%"
+  },
+  "ElementResist_Fire_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Suntan Lover",
+    "description": "火属性伤害减少10.0%"
+  },
+  "ElementResist_Ice_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Heated Body",
+    "description": "冰属性伤害减少10.0%"
+  },
+  "ElementResist_Leaf_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Botanical Barrier",
+    "description": "草属性伤害减少10.0%"
+  },
+  "ElementResist_Normal_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Abnormal",
+    "description": "无属性伤害减少10.0%"
+  },
+  "ElementResist_Thunder_1_PAL": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Insulated Body",
+    "description": "雷属性伤害减少10.0%"
+  },
+  "EternalFlame": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Eternal Flame"
+  },
+  "Invader": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Invader"
+  },
+  "Legend": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "combat",
+    "en_name": "Legend",
+    "description": "攻击+20.0% 防御+20.0% 移动速度提升20.0%"
+  },
+  "MiniNushi": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Whopper"
+  },
+  "MoveSpeed_up_1": {
+    "rank": 1,
+    "tier": "common",
+    "category": "move",
+    "en_name": "Nimble",
+    "description": "移动速度提升10.0%"
+  },
+  "MoveSpeed_up_2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "move",
+    "en_name": "Runner",
+    "description": "移动速度提升20.0%"
+  },
+  "MoveSpeed_up_3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "move",
+    "en_name": "Swift",
+    "description": "移动速度提升30.0%"
+  },
+  "MutationPal_Babysitter": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "work",
+    "en_name": "Babysitter",
+    "description": "在据点内时，分派到配种牧场的帕鲁的 产蛋速度+30.0%，孵化速度+30.0%",
+    "aliases": [
+      "保姆",
+      "育儿"
+    ]
+  },
+  "MutationPal_ExplosionResist": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "survival",
+    "en_name": "Heavily Armored",
+    "description": "<Status_Up>免疫</>爆破伤害",
+    "aliases": [
+      "重甲"
+    ]
+  },
+  "MutationPal_Immortal": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "combat",
+    "en_name": "Immortality",
+    "description": "窃取生命+5.0% 帕鲁生命值自然恢复量+100.0% 攻击力+15.0%"
+  },
+  "MutationPal_Mutant": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Idiosyncratic",
+    "description": "帕鲁和玩家的生命值自然恢复量+50.0% 防御力+{EffectValue4}% <Status_Up>免疫</>中毒伤害 <Status_Up>免疫</>灼烧伤害",
+    "aliases": [
+      "特异体质"
+    ]
+  },
+  "NightOwl": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "other",
+    "en_name": "Night Owl",
+    "description": "因为总是熬夜，白天常常睡午觉。"
+  },
+  "Nocturnal": {
+    "rank": 1,
+    "tier": "common",
+    "category": "work",
+    "en_name": "Insomnia",
+    "description": "即使到夜晚也不会睡觉，会一直工作。"
+  },
+  "NonKilling": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "other",
+    "en_name": "Mercy Hit",
+    "description": "和平主义者。 使攻击目标的生命值不会小于1。"
+  },
+  "Noukin": {
+    "rank": 2,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Musclehead"
+  },
+  "Nushi": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Lunker",
+    "description": "水属性攻击伤害增加20.0% 冰属性攻击伤害增加20.0% 防御+20.0%",
+    "aliases": [
+      "大鱼"
+    ]
+  },
+  "PAL_ALLAttack_down1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "combat",
+    "en_name": "Coward"
+  },
+  "PAL_ALLAttack_down2": {
+    "rank": -3,
+    "tier": "negative",
+    "category": "combat",
+    "en_name": "Pacifist"
+  },
+  "PAL_ALLAttack_up1": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Brave"
+  },
+  "PAL_ALLAttack_up2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Ferocious"
+  },
+  "PAL_ALLAttack_up3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "combat",
+    "en_name": "Demon God",
+    "aliases": [
+      "鬼神"
+    ]
+  },
+  "PAL_CorporateSlave": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Work Slave"
+  },
+  "PAL_FullStomach_Down_1": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Dainty Eater",
+    "description": "减少饱腹度下降速度<NumBlue_13>+10.0%</>"
+  },
+  "PAL_FullStomach_Down_2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "survival",
+    "en_name": "Diet Lover",
+    "description": "减少饱腹度下降速度<NumBlue_13>+15.0%</>"
+  },
+  "PAL_FullStomach_Down_3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "survival",
+    "en_name": "Mastery of Fasting",
+    "description": "减少饱腹度下降速度<NumBlue_13>+20.0%</>"
+  },
+  "PAL_FullStomach_Up_1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "survival",
+    "en_name": "Glutton",
+    "description": "增加饱腹度下降速度<NumRed_13>+10.0%</>"
+  },
+  "PAL_FullStomach_Up_2": {
+    "rank": -2,
+    "tier": "negative",
+    "category": "survival",
+    "en_name": "Bottomless Stomach",
+    "description": "增加饱腹度下降速度<NumRed_13>+15.0%</>"
+  },
+  "PAL_Sanity_Down_1": {
+    "rank": 1,
+    "tier": "common",
+    "category": "survival",
+    "en_name": "Positive Thinker",
+    "description": "减少SAN值下降速度<NumBlue_13>+10.0%</>"
+  },
+  "PAL_Sanity_Down_2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "survival",
+    "en_name": "Workaholic",
+    "description": "减少SAN值下降速度<NumBlue_13>+15.0%</>"
+  },
+  "PAL_Sanity_Down_3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "survival",
+    "en_name": "Heart of the Immovable King",
+    "description": "减少SAN值下降速度<NumBlue_13>+20.0%</>",
+    "aliases": [
+      "不动王之心"
+    ]
+  },
+  "PAL_Sanity_Up_1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "survival",
+    "en_name": "Unstable",
+    "description": "增加SAN值下降速度<NumRed_13>+10.0%</>"
+  },
+  "PAL_Sanity_Up_2": {
+    "rank": -2,
+    "tier": "negative",
+    "category": "survival",
+    "en_name": "Destructive",
+    "description": "增加SAN值下降速度<NumRed_13>+15.0%</>"
+  },
+  "PAL_conceited": {
+    "rank": 1,
+    "tier": "common",
+    "category": "other",
+    "en_name": "Conceited"
+  },
+  "PAL_masochist": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Masochist"
+  },
+  "PAL_oraora": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Aggressive"
+  },
+  "PAL_rude": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Hooligan"
+  },
+  "PAL_sadist": {
+    "rank": 1,
+    "tier": "common",
+    "category": "combat",
+    "en_name": "Sadist"
+  },
+  "PlayerSP_DecreaseRate_Passive": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Wellness Watcher"
+  },
+  "Rare": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "combat",
+    "en_name": "Lucky"
+  },
+  "ReloadSpeedUp_Passive": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Reload Master"
+  },
+  "RideJumpCount_Increase1": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "move",
+    "en_name": "Lightfooted",
+    "description": "骑乘期间连续跳跃次数+1"
+  },
+  "RideJumpCount_Increase2": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "move",
+    "en_name": "Skymarcher",
+    "description": "骑乘期间连续跳跃次数+2"
+  },
+  "SalePrice_Down_1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "other",
+    "en_name": "Shabby",
+    "description": "交易价格恶化-10.0%"
+  },
+  "SalePrice_Up_1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Noble",
+    "description": "改善交易价格+5.0%"
+  },
+  "SalePrice_Up_2": {
+    "rank": 1,
+    "tier": "common",
+    "category": "other",
+    "en_name": "Fine Furs",
+    "description": "改善交易价格+3.0%"
+  },
+  "Salvation": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Savior"
+  },
+  "SelfDeathAddItemDrop_up_2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Service-Minded",
+    "description": "自身道具掉落量+50.0%"
+  },
+  "SelfDeathAddItemDrop_up_3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Lavish Hospitality",
+    "description": "自身道具掉落量+100.0%"
+  },
+  "Stamina_Down_1": {
+    "rank": -1,
+    "tier": "negative",
+    "category": "move",
+    "en_name": "Sickly",
+    "description": "最大耐力-25.0% ※此效果仅对可骑乘的帕鲁有效。"
+  },
+  "Stamina_Up_1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "move",
+    "en_name": "Infinite Stamina",
+    "description": "最大耐力+50.0% ※此效果仅对可骑乘的帕鲁有效。"
+  },
+  "Stamina_Up_2": {
+    "rank": 1,
+    "tier": "common",
+    "category": "move",
+    "en_name": "Fit as a Fiddle",
+    "description": "最大耐力+25.0% ※此效果仅对可骑乘的帕鲁有效。"
+  },
+  "Stamina_Up_3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "move",
+    "en_name": "Eternal Engine",
+    "description": "最大耐力+75.0% ※此效果仅对可骑乘的帕鲁有效。",
+    "aliases": [
+      "无限精力"
+    ]
+  },
+  "SwimSpeed_up_1": {
+    "rank": 1,
+    "tier": "common",
+    "category": "move",
+    "en_name": "Sleek Stroke",
+    "description": "水上移动速度提升30.0%"
+  },
+  "SwimSpeed_up_2": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "move",
+    "en_name": "Ace Swimmer"
+  },
+  "SwimSpeed_up_3": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "move",
+    "en_name": "King of the Waves",
+    "aliases": [
+      "海浪之王"
+    ]
+  },
+  "Test_PalEgg_HatchingSpeed_Up": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Philanthropist",
+    "description": "当分配到配种牧场时，产出蛋的速度将加快100.0%。"
+  },
+  "TrainerATK_UP_1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "combat",
+    "en_name": "Vanguard",
+    "description": "玩家的攻击提升10.0%"
+  },
+  "TrainerDEF_UP_1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "survival",
+    "en_name": "Stronghold Strategist",
+    "description": "玩家的防御提升10.0%"
+  },
+  "TrainerLogging_up1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Logging Foreman",
+    "description": "玩家的采伐速度提升25.0%"
+  },
+  "TrainerMining_up1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Mine Foreman",
+    "description": "玩家的挖掘速度提升25.0%"
+  },
+  "TrainerWorkSpeed_UP_1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Motivational Leader",
+    "description": "玩家的工作速度提升25.0%"
+  },
+  "Vampire": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "work",
+    "en_name": "Vampiric",
+    "description": "会吸收造成伤害的一部分恢复自身的HP。 即使到夜晚也不会睡觉，可以一直工作。"
+  },
+  "Witch": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Siren of the Void"
+  },
+  "WorkSuitabilityAddRank_MonsterFarm_1": {
+    "rank": 3,
+    "tier": "gold",
+    "category": "other",
+    "en_name": "Farmhand",
+    "description": "牧场的工作适应性+1"
+  },
+  "WorkSuitabilityAddRank_MonsterFarm_2": {
+    "rank": 4,
+    "tier": "rainbow",
+    "category": "other",
+    "en_name": "Ranch Master",
+    "description": "牧场的工作适应性+2"
+  },
+  "WorldTree_ATK": {
+    "rank": 5,
+    "tier": "rainbow",
+    "category": "combat",
+    "en_name": "Twin-Edged Holy Blade",
+    "description": "攻击<NumBlue_13>+</>50.0% 防御-30.0% 世界树区域的树木/矿石不会因接近而消失"
+  },
+  "WorldTree_ATK_DEF": {
+    "rank": 5,
+    "tier": "rainbow",
+    "category": "combat",
+    "en_name": "God of Destruction",
+    "description": "攻击<NumBlue_13>+</>40.0% 防御<NumBlue_13>+</>20.0% 最大HP-50.0% 世界树区域的树木/矿石不会因接近而消失"
+  },
+  "WorldTree_CraftSpeed": {
+    "rank": 5,
+    "tier": "rainbow",
+    "category": "work",
+    "en_name": "Demon’s Hand",
+    "description": "工作速度<NumBlue_13>+</>90.0<NumBlue_13>%</> SAN值下降速度加快<NumRed_13>+15.0%</> 世界树区域的树木/矿石不会因接近而消失"
+  },
+  "WorldTree_DEF": {
+    "rank": 5,
+    "tier": "rainbow",
+    "category": "combat",
+    "en_name": "Sanctified Meat Shield",
+    "description": "防御<NumBlue_13>+</>50.0% 攻击-30.0% 世界树区域的树木/矿石不会因接近而消失"
+  },
+  "WorldTree_FullStomach": {
+    "rank": 5,
+    "tier": "rainbow",
+    "category": "survival",
+    "en_name": "World Tree Seedbed",
+    "description": "减少饱腹度下降速度<NumBlue_13>+50.0%</> 生命值-20.0<NumRed_13>%</> 世界树区域的树木/矿石不会因接近而消失"
+  },
+  "WorldTree_MoveSpeed": {
+    "rank": 5,
+    "tier": "rainbow",
+    "category": "move",
+    "en_name": "Dimensional Leap",
+    "description": "移动速度提升<NumBlue_13>+</>50.0<NumBlue_13>%</> 饱腹度下降速度加快<NumRed_13>+15.0%</> 世界树区域的树木/矿石不会因接近而消失"
+  },
+  "WorldTree_Sanity": {
+    "rank": 5,
+    "tier": "rainbow",
+    "category": "survival",
+    "en_name": "Hermit Sage",
+    "description": "减少SAN值下降速度<NumBlue_13>+50.0%</> 工作速度-20.0<NumRed_13>%</> 世界树区域的树木/矿石不会因接近而消失"
+  }
+}

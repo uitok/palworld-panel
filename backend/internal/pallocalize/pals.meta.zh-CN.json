@@ -1,0 +1,2871 @@
+{
+  "Alpaca": {
+    "en_name": "Melpaca",
+    "max_work_suitability": {
+      "MonsterFarm": 2
+    }
+  },
+  "AmaterasuWolf": {
+    "en_name": "Kitsun",
+    "max_work_suitability": {
+      "EmitFlame": 3
+    }
+  },
+  "AmaterasuWolf_Dark": {
+    "en_name": "Kitsun Noct",
+    "max_work_suitability": {
+      "EmitFlame": 4
+    }
+  },
+  "Anubis": {
+    "en_name": "Anubis",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "Mining": 6,
+      "Transport": 4
+    }
+  },
+  "BadCatgirl": {
+    "en_name": "Nyafia",
+    "max_work_suitability": {
+      "Handcraft": 4,
+      "Collection": 4,
+      "Deforest": 2,
+      "Transport": 3
+    }
+  },
+  "Baphomet": {
+    "en_name": "Incineram",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Handcraft": 2,
+      "Mining": 3,
+      "Transport": 2
+    }
+  },
+  "Baphomet_Dark": {
+    "en_name": "Incineram Noct",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Mining": 4,
+      "Transport": 3
+    }
+  },
+  "Bastet": {
+    "en_name": "Mau",
+    "max_work_suitability": {
+      "Collection": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "Bastet_Ice": {
+    "en_name": "Mau Cryst",
+    "max_work_suitability": {
+      "Cool": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "BerryGoat": {
+    "en_name": "Caprity",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "MonsterFarm": 1
+    }
+  },
+  "BerryGoat_Dark": {
+    "en_name": "Caprity Noct",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "MonsterFarm": 1
+    }
+  },
+  "BirdDragon": {
+    "en_name": "Vanwyrm",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Transport": 3
+    }
+  },
+  "BirdDragon_Ice": {
+    "en_name": "Vanwyrm Cryst",
+    "max_work_suitability": {
+      "Cool": 2,
+      "Transport": 3
+    }
+  },
+  "BlackCentaur": {
+    "en_name": "Necromus",
+    "max_work_suitability": {
+      "Deforest": 6,
+      "Mining": 6
+    }
+  },
+  "BlackGriffon": {
+    "en_name": "Shadowbeak",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "BlackMetalDragon": {
+    "en_name": "Astegon",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Mining": 7
+    }
+  },
+  "BlackPuppy": {
+    "en_name": "Smokie",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "BlackPuppy_Ice": {
+    "en_name": "Smokie Cryst",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Cool": 2
+    }
+  },
+  "BlueberryFairy": {
+    "en_name": "Prunelia",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 1,
+      "Collection": 2,
+      "ProductMedicine": 3,
+      "Transport": 1
+    }
+  },
+  "BlueDragon": {
+    "en_name": "Azurobe",
+    "max_work_suitability": {
+      "Watering": 4
+    }
+  },
+  "BlueDragon_Ice": {
+    "en_name": "Azurobe Cryst",
+    "max_work_suitability": {
+      "Cool": 4
+    }
+  },
+  "BluePlatypus": {
+    "en_name": "Fuack",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Handcraft": 1,
+      "Transport": 1
+    }
+  },
+  "BluePlatypus_Fire": {
+    "en_name": "Fuack Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Watering": 2,
+      "Handcraft": 1,
+      "Transport": 1
+    }
+  },
+  "BlueSkyDragon": {
+    "en_name": "Shaolong",
+    "max_work_suitability": {
+      "Watering": 8,
+      "Collection": 5
+    }
+  },
+  "BlueThunderHorse": {
+    "en_name": "Azurmane",
+    "max_work_suitability": {
+      "GenerateElectricity": 5
+    }
+  },
+  "Boar": {
+    "en_name": "Rushoar",
+    "max_work_suitability": {
+      "Mining": 1
+    }
+  },
+  "BrownRabbit": {
+    "en_name": "Lapiron",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Collection": 4,
+      "Mining": 2,
+      "Transport": 1
+    }
+  },
+  "CactusDoll": {
+    "en_name": "Needoll",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Collection": 3,
+      "Transport": 1
+    }
+  },
+  "CactusDoll_Dark": {
+    "en_name": "Needoll Noct",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Collection": 3,
+      "Transport": 1
+    }
+  },
+  "CandleGhost": {
+    "en_name": "Sootseer",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Handcraft": 3,
+      "Collection": 2,
+      "Mining": 3,
+      "MonsterFarm": 2
+    }
+  },
+  "CaptainPenguin": {
+    "en_name": "Penking",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Handcraft": 2,
+      "Mining": 3,
+      "Cool": 2,
+      "Transport": 3
+    }
+  },
+  "CaptainPenguin_Black": {
+    "en_name": "Penking Lux",
+    "max_work_suitability": {
+      "Watering": 2,
+      "GenerateElectricity": 3,
+      "Handcraft": 2,
+      "Mining": 3,
+      "Transport": 3
+    }
+  },
+  "Carbunclo": {
+    "en_name": "Lifmunk",
+    "max_work_suitability": {
+      "Seeding": 1,
+      "Handcraft": 1,
+      "Collection": 1,
+      "Deforest": 1,
+      "ProductMedicine": 1
+    }
+  },
+  "CatBat": {
+    "en_name": "Tombat",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Mining": 3,
+      "Transport": 2
+    }
+  },
+  "CatMage": {
+    "en_name": "Katress",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "ProductMedicine": 3,
+      "Transport": 2
+    }
+  },
+  "CatMage_Fire": {
+    "en_name": "Katress Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Handcraft": 3,
+      "ProductMedicine": 3,
+      "Transport": 2
+    }
+  },
+  "CatVampire": {
+    "en_name": "Felbat",
+    "max_work_suitability": {
+      "ProductMedicine": 3
+    }
+  },
+  "ChickenPal": {
+    "en_name": "Chikipi",
+    "max_work_suitability": {
+      "Collection": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "ClioneTwins": {
+    "en_name": "Amione",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Handcraft": 2,
+      "Transport": 1
+    }
+  },
+  "CloverFairy": {
+    "en_name": "Clovee",
+    "max_work_suitability": {
+      "Seeding": 1,
+      "Collection": 1
+    }
+  },
+  "ClownRabbit": {
+    "en_name": "Dupin",
+    "max_work_suitability": {
+      "EmitFlame": 7,
+      "Handcraft": 5,
+      "ProductMedicine": 4,
+      "Transport": 2
+    }
+  },
+  "ColorfulBird": {
+    "en_name": "Tocotoco",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "CowPal": {
+    "en_name": "Mozzarina",
+    "max_work_suitability": {
+      "MonsterFarm": 2
+    }
+  },
+  "CubeTurtle": {
+    "en_name": "Tetroise",
+    "max_work_suitability": {
+      "Mining": 4
+    }
+  },
+  "CubeTurtle_Neutral": {
+    "en_name": "Tetroise Primo",
+    "max_work_suitability": {
+      "Mining": 6
+    }
+  },
+  "CuteButterfly": {
+    "en_name": "Cinnamoth",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "Collection": 2,
+      "ProductMedicine": 2
+    }
+  },
+  "CuteFox": {
+    "en_name": "Vixy",
+    "max_work_suitability": {
+      "Collection": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "CuteMole": {
+    "en_name": "Fuddler",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Mining": 1,
+      "Transport": 1
+    }
+  },
+  "DandelionGirl": {
+    "en_name": "Souffline",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "Transport": 2
+    }
+  },
+  "DarkAlien": {
+    "en_name": "Xenovader",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Transport": 2
+    }
+  },
+  "DarkCrow": {
+    "en_name": "Cawgnito",
+    "max_work_suitability": {
+      "Deforest": 2,
+      "MonsterFarm": 1
+    }
+  },
+  "DarkFlameFox": {
+    "en_name": "Majex",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Handcraft": 5,
+      "ProductMedicine": 3,
+      "Transport": 2
+    }
+  },
+  "DarkMechaDragon": {
+    "en_name": "Xenolord",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "DarkScorpion": {
+    "en_name": "Menasting",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Mining": 5
+    }
+  },
+  "DarkScorpion_Ground": {
+    "en_name": "Menasting Terra",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Mining": 6
+    }
+  },
+  "Deer": {
+    "en_name": "Eikthyrdeer",
+    "max_work_suitability": {
+      "Deforest": 2
+    }
+  },
+  "Deer_Ground": {
+    "en_name": "Eikthyrdeer Terra",
+    "max_work_suitability": {
+      "Deforest": 2
+    }
+  },
+  "DomeArmorDragon": {
+    "en_name": "Aegidron",
+    "max_work_suitability": {
+      "Mining": 8
+    }
+  },
+  "DreamDemon": {
+    "en_name": "Daedream",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Collection": 1,
+      "Transport": 1
+    }
+  },
+  "DrillGame": {
+    "en_name": "Digtoise",
+    "max_work_suitability": {
+      "Mining": 4
+    }
+  },
+  "Eagle": {
+    "en_name": "Galeclaw",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "ElecCat": {
+    "en_name": "Sparkit",
+    "max_work_suitability": {
+      "GenerateElectricity": 1,
+      "Handcraft": 1,
+      "Transport": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "ElecLizard": {
+    "en_name": "Slowatt",
+    "max_work_suitability": {
+      "GenerateElectricity": 3
+    }
+  },
+  "ElecPanda": {
+    "en_name": "Grizzbolt",
+    "max_work_suitability": {
+      "GenerateElectricity": 5,
+      "Handcraft": 4,
+      "Deforest": 3,
+      "Transport": 5
+    }
+  },
+  "ElecPomeranian": {
+    "en_name": "Puffolt",
+    "max_work_suitability": {
+      "GenerateElectricity": 2,
+      "Transport": 1
+    }
+  },
+  "ElecSnail": {
+    "en_name": "Snock",
+    "max_work_suitability": {
+      "GenerateElectricity": 4
+    }
+  },
+  "ElecSnail_Ground": {
+    "en_name": "Snock Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 4
+    }
+  },
+  "FairyDragon": {
+    "en_name": "Elphidran",
+    "max_work_suitability": {
+      "Deforest": 3
+    }
+  },
+  "FairyDragon_Water": {
+    "en_name": "Elphidran Aqua",
+    "max_work_suitability": {
+      "Watering": 4,
+      "Deforest": 3
+    }
+  },
+  "FeatherOstrich": {
+    "en_name": "Dazemu",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "FengyunDeeper": {
+    "en_name": "Fenglope",
+    "max_work_suitability": {
+      "Deforest": 3
+    }
+  },
+  "FengyunDeeper_Electric": {
+    "en_name": "Fenglope Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 5,
+      "Deforest": 4
+    }
+  },
+  "FireKirin": {
+    "en_name": "Pyrin",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Deforest": 2
+    }
+  },
+  "FireKirin_Dark": {
+    "en_name": "Pyrin Noct",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Deforest": 3
+    }
+  },
+  "FlameBambi": {
+    "en_name": "Rooby",
+    "max_work_suitability": {
+      "EmitFlame": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "FlameBuffalo": {
+    "en_name": "Arsox",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Deforest": 2
+    }
+  },
+  "FlowerDinosaur": {
+    "en_name": "Dinossom",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Deforest": 3
+    }
+  },
+  "FlowerDinosaur_Electric": {
+    "en_name": "Dinossom Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 3,
+      "Deforest": 4
+    }
+  },
+  "FlowerDoll": {
+    "en_name": "Petallia",
+    "max_work_suitability": {
+      "Seeding": 4,
+      "Handcraft": 3,
+      "Collection": 3,
+      "ProductMedicine": 4,
+      "Transport": 2
+    }
+  },
+  "FlowerDoll_Fire": {
+    "en_name": "Petallia Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Handcraft": 3,
+      "Collection": 3,
+      "ProductMedicine": 4,
+      "Transport": 2
+    }
+  },
+  "FlowerPrince": {
+    "en_name": "Dandilord",
+    "max_work_suitability": {
+      "Seeding": 8,
+      "Handcraft": 6,
+      "Collection": 5,
+      "ProductMedicine": 6,
+      "Transport": 3
+    }
+  },
+  "FlowerRabbit": {
+    "en_name": "Flopie",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "Handcraft": 2,
+      "Collection": 2,
+      "ProductMedicine": 1,
+      "Transport": 1
+    }
+  },
+  "FluffyBird": {
+    "en_name": "Muffly",
+    "max_work_suitability": {
+      "Cool": 2,
+      "Transport": 1
+    }
+  },
+  "FlyingManta": {
+    "en_name": "Celaray",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Transport": 1
+    }
+  },
+  "FlyingManta_Thunder": {
+    "en_name": "Celaray Lux",
+    "max_work_suitability": {
+      "Watering": 1,
+      "GenerateElectricity": 2,
+      "Transport": 1
+    }
+  },
+  "FoxExorcist": {
+    "en_name": "Flaracle",
+    "max_work_suitability": {
+      "EmitFlame": 7,
+      "Handcraft": 6,
+      "Transport": 2
+    }
+  },
+  "FoxMage": {
+    "en_name": "Wixen",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Handcraft": 3,
+      "Transport": 2
+    }
+  },
+  "FoxMage_Dark": {
+    "en_name": "Wixen Noct",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Handcraft": 4,
+      "Transport": 2
+    }
+  },
+  "Ganesha": {
+    "en_name": "Teafant",
+    "max_work_suitability": {
+      "Watering": 1
+    }
+  },
+  "Garm": {
+    "en_name": "Direhowl",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "GhostAnglerfish": {
+    "en_name": "Ghangler",
+    "max_work_suitability": {
+      "Watering": 5,
+      "Transport": 2
+    }
+  },
+  "GhostAnglerfish_Fire": {
+    "en_name": "Ghangler Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Watering": 5,
+      "Transport": 2
+    }
+  },
+  "GhostBeast": {
+    "en_name": "Maraith",
+    "max_work_suitability": {
+      "Collection": 4,
+      "Mining": 4
+    }
+  },
+  "GhostBlackCat": {
+    "en_name": "Wispaw",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Deforest": 1,
+      "ProductMedicine": 1,
+      "Transport": 1
+    }
+  },
+  "GhostDragon": {
+    "en_name": "Eidrolon",
+    "max_work_suitability": {
+      "Transport": 10
+    }
+  },
+  "GhostDragon_Fire": {
+    "en_name": "Eidrolon Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 6,
+      "Transport": 10
+    }
+  },
+  "GhostRabbit": {
+    "en_name": "Nitemary",
+    "max_work_suitability": {
+      "Handcraft": 4,
+      "Transport": 2
+    }
+  },
+  "GhostRabbit_Grass": {
+    "en_name": "Nitemary Botan",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 4,
+      "Transport": 2
+    }
+  },
+  "GoldenHorse": {
+    "en_name": "Gildane",
+    "max_work_suitability": {
+      "Collection": 5
+    }
+  },
+  "Gorilla": {
+    "en_name": "Gorirat",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Deforest": 3,
+      "Transport": 3
+    }
+  },
+  "Gorilla_Ground": {
+    "en_name": "Gorirat Terra",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Mining": 3,
+      "Transport": 3
+    }
+  },
+  "GrassGolem": {
+    "en_name": "Dualith",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Collection": 3,
+      "Deforest": 5,
+      "Mining": 6,
+      "Transport": 6
+    }
+  },
+  "GrassGolem_Dark": {
+    "en_name": "Dualith Noct",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Collection": 3,
+      "Deforest": 5,
+      "Mining": 6,
+      "Transport": 6
+    }
+  },
+  "GrassMammoth": {
+    "en_name": "Mammorest",
+    "max_work_suitability": {
+      "Seeding": 4,
+      "Deforest": 4,
+      "Mining": 4
+    }
+  },
+  "GrassMammoth_Ice": {
+    "en_name": "Mammorest Cryst",
+    "max_work_suitability": {
+      "Deforest": 5,
+      "Mining": 4,
+      "Cool": 5
+    }
+  },
+  "GrassMinotaur": {
+    "en_name": "Elgrove",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Collection": 2,
+      "Deforest": 3,
+      "Mining": 2,
+      "Transport": 3
+    }
+  },
+  "GrassMinotaur_Ice": {
+    "en_name": "Elgrove Cryst",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Mining": 3,
+      "Cool": 5,
+      "Transport": 3
+    }
+  },
+  "GrassPanda": {
+    "en_name": "Mossanda",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 2,
+      "Deforest": 4,
+      "Transport": 4
+    }
+  },
+  "GrassPanda_Electric": {
+    "en_name": "Mossanda Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 4,
+      "Handcraft": 3,
+      "Deforest": 4,
+      "Transport": 4
+    }
+  },
+  "GrassRabbitMan": {
+    "en_name": "Verdash",
+    "max_work_suitability": {
+      "Seeding": 4,
+      "Handcraft": 5,
+      "Collection": 5,
+      "Deforest": 3,
+      "Transport": 3
+    }
+  },
+  "GrimGirl": {
+    "en_name": "Splatterina",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "Deforest": 3,
+      "ProductMedicine": 5,
+      "Transport": 2
+    }
+  },
+  "GuardianDog": {
+    "en_name": "Yakumo",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "HadesBird": {
+    "en_name": "Helzephyr",
+    "max_work_suitability": {
+      "Transport": 4
+    }
+  },
+  "HadesBird_Electric": {
+    "en_name": "Helzephyr Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 4,
+      "Transport": 5
+    }
+  },
+  "HawkBird": {
+    "en_name": "Nitewing",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "Hedgehog": {
+    "en_name": "Jolthog",
+    "max_work_suitability": {
+      "GenerateElectricity": 1
+    }
+  },
+  "Hedgehog_Ice": {
+    "en_name": "Jolthog Cryst",
+    "max_work_suitability": {
+      "Cool": 1
+    }
+  },
+  "HerculesBeetle": {
+    "en_name": "Warsect",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 3,
+      "Deforest": 4,
+      "Transport": 5
+    }
+  },
+  "HerculesBeetle_Ground": {
+    "en_name": "Warsect Terra",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Mining": 5,
+      "Transport": 5
+    }
+  },
+  "HoodGhost": {
+    "en_name": "Hoodle",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Transport": 1
+    }
+  },
+  "Horus": {
+    "en_name": "Faleris",
+    "max_work_suitability": {
+      "EmitFlame": 6,
+      "Transport": 3
+    }
+  },
+  "Horus_Water": {
+    "en_name": "Faleris Aqua",
+    "max_work_suitability": {
+      "Watering": 6,
+      "Transport": 5
+    }
+  },
+  "IceCrocodile": {
+    "en_name": "Munchill",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Cool": 3,
+      "Transport": 1
+    }
+  },
+  "IceDeer": {
+    "en_name": "Reindrix",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Cool": 3
+    }
+  },
+  "IceFox": {
+    "en_name": "Foxcicle",
+    "max_work_suitability": {
+      "Cool": 4,
+      "MonsterFarm": 3
+    }
+  },
+  "IceHorse": {
+    "en_name": "Frostallion",
+    "max_work_suitability": {
+      "Cool": 7
+    }
+  },
+  "IceHorse_Dark": {
+    "en_name": "Frostallion Noct",
+    "max_work_suitability": {
+      "Collection": 7
+    }
+  },
+  "IceNarwhal": {
+    "en_name": "Whalaska",
+    "max_work_suitability": {
+      "Watering": 5,
+      "Cool": 6
+    }
+  },
+  "IceNarwhal_Fire": {
+    "en_name": "Whalaska Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Cool": 6
+    }
+  },
+  "IceSeal": {
+    "en_name": "Polapup",
+    "max_work_suitability": {
+      "Watering": 3,
+      "Cool": 4
+    }
+  },
+  "IceSeal_Ground": {
+    "en_name": "Polapup Terra",
+    "max_work_suitability": {
+      "Mining": 4,
+      "Cool": 4
+    }
+  },
+  "IceWitch": {
+    "en_name": "Icelyn",
+    "max_work_suitability": {
+      "Handcraft": 5,
+      "ProductMedicine": 4,
+      "Cool": 5,
+      "Transport": 2
+    }
+  },
+  "JellyfishFairy": {
+    "en_name": "Jelliette",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Handcraft": 1,
+      "Transport": 1
+    }
+  },
+  "JellyfishGhost": {
+    "en_name": "Jellroy",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Handcraft": 1,
+      "ProductMedicine": 1,
+      "Transport": 1
+    }
+  },
+  "JetDragon": {
+    "en_name": "Jetragon",
+    "max_work_suitability": {
+      "Collection": 8
+    }
+  },
+  "KabukiMan": {
+    "en_name": "Renjishi",
+    "max_work_suitability": {
+      "EmitFlame": 8,
+      "Handcraft": 6,
+      "Collection": 5,
+      "Transport": 5
+    }
+  },
+  "Kelpie": {
+    "en_name": "Kelpsea",
+    "max_work_suitability": {
+      "Watering": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "Kelpie_Fire": {
+    "en_name": "Kelpsea Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "KendoFrog": {
+    "en_name": "Croajiro",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Handcraft": 1,
+      "Collection": 1,
+      "Transport": 1
+    }
+  },
+  "KendoFrog_Dark": {
+    "en_name": "Croajiro Noct",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Handcraft": 2,
+      "Collection": 1,
+      "Transport": 1
+    }
+  },
+  "KingAlpaca": {
+    "en_name": "Kingpaca",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "KingAlpaca_Ice": {
+    "en_name": "Kingpaca Cryst",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Cool": 4
+    }
+  },
+  "KingBahamut": {
+    "en_name": "Blazamut",
+    "max_work_suitability": {
+      "EmitFlame": 6,
+      "Mining": 7
+    }
+  },
+  "KingBahamut_Dragon": {
+    "en_name": "Blazamut Ryu",
+    "max_work_suitability": {
+      "EmitFlame": 6,
+      "Mining": 7
+    }
+  },
+  "KingSunfish": {
+    "en_name": "Solmora",
+    "max_work_suitability": {
+      "Watering": 4
+    }
+  },
+  "KingSunfish_Thunder": {
+    "en_name": "Solmora Lux",
+    "max_work_suitability": {
+      "Watering": 4,
+      "GenerateElectricity": 6
+    }
+  },
+  "KingWhale": {
+    "en_name": "Panthalus"
+  },
+  "Kirin": {
+    "en_name": "Univolt",
+    "max_work_suitability": {
+      "GenerateElectricity": 3,
+      "Deforest": 1
+    }
+  },
+  "Kirin_Ice": {
+    "en_name": "Univolt Cryst",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Cool": 6
+    }
+  },
+  "Kitsunebi": {
+    "en_name": "Foxparks",
+    "max_work_suitability": {
+      "EmitFlame": 1
+    }
+  },
+  "Kitsunebi_Ice": {
+    "en_name": "Foxparks Cryst",
+    "max_work_suitability": {
+      "Cool": 2
+    }
+  },
+  "LanternButler": {
+    "en_name": "Loomen",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Handcraft": 4,
+      "ProductMedicine": 4
+    }
+  },
+  "LavaGirl": {
+    "en_name": "Flambelle",
+    "max_work_suitability": {
+      "EmitFlame": 1,
+      "Handcraft": 1,
+      "Transport": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "LazyCatfish": {
+    "en_name": "Dumud",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Mining": 2,
+      "Transport": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "LazyCatfish_Gold": {
+    "en_name": "Dumud Gild",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Mining": 2,
+      "Transport": 1,
+      "MonsterFarm": 4
+    }
+  },
+  "LazyDragon": {
+    "en_name": "Relaxaurus",
+    "max_work_suitability": {
+      "Watering": 3,
+      "Transport": 3
+    }
+  },
+  "LazyDragon_Electric": {
+    "en_name": "Relaxaurus Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 4,
+      "Transport": 3
+    }
+  },
+  "LeafMomonga": {
+    "en_name": "Herbil",
+    "max_work_suitability": {
+      "Seeding": 1,
+      "Collection": 1,
+      "Transport": 1
+    }
+  },
+  "LeafPrincess": {
+    "en_name": "Lullu",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 3,
+      "Collection": 2,
+      "ProductMedicine": 3
+    }
+  },
+  "LegendDeer": {
+    "en_name": "Hartalis",
+    "max_work_suitability": {
+      "Collection": 7,
+      "Deforest": 7
+    }
+  },
+  "LilyQueen": {
+    "en_name": "Lyleen",
+    "max_work_suitability": {
+      "Seeding": 7,
+      "Handcraft": 5,
+      "Collection": 6,
+      "ProductMedicine": 5
+    }
+  },
+  "LilyQueen_Dark": {
+    "en_name": "Lyleen Noct",
+    "max_work_suitability": {
+      "Handcraft": 5,
+      "Collection": 6,
+      "ProductMedicine": 7
+    }
+  },
+  "LittleBriarRose": {
+    "en_name": "Bristla",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "Handcraft": 2,
+      "Collection": 2,
+      "ProductMedicine": 2,
+      "Transport": 1
+    }
+  },
+  "LizardMan": {
+    "en_name": "Leezpunk",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Collection": 1,
+      "Transport": 1
+    }
+  },
+  "LizardMan_Fire": {
+    "en_name": "Leezpunk Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Handcraft": 2,
+      "Collection": 1,
+      "Transport": 1
+    }
+  },
+  "LongCat": {
+    "en_name": "Valentail",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "LotusDragon": {
+    "en_name": "Ophydia",
+    "max_work_suitability": {
+      "Watering": 5,
+      "Seeding": 7
+    }
+  },
+  "Manticore": {
+    "en_name": "Blazehowl",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Deforest": 3
+    }
+  },
+  "Manticore_Dark": {
+    "en_name": "Blazehowl Noct",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Deforest": 3
+    }
+  },
+  "MimicDog": {
+    "en_name": "Mimog",
+    "max_work_suitability": {
+      "Collection": 1,
+      "Transport": 2
+    }
+  },
+  "Monkey": {
+    "en_name": "Tanzee",
+    "max_work_suitability": {
+      "Seeding": 1,
+      "Handcraft": 1,
+      "Collection": 1,
+      "Deforest": 1,
+      "Transport": 1
+    }
+  },
+  "Monkey_Fire": {
+    "en_name": "Tanzee Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 1,
+      "Handcraft": 1,
+      "Deforest": 1,
+      "Transport": 1
+    }
+  },
+  "MonochromeQueen": {
+    "en_name": "Solenne",
+    "max_work_suitability": {
+      "Handcraft": 8,
+      "Collection": 4,
+      "Transport": 2
+    }
+  },
+  "MoonChild": {
+    "en_name": "Wistella",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "ProductMedicine": 6,
+      "Transport": 1
+    }
+  },
+  "MoonQueen": {
+    "en_name": "Selyne",
+    "max_work_suitability": {
+      "Handcraft": 7,
+      "ProductMedicine": 6,
+      "Transport": 3
+    }
+  },
+  "MopBaby": {
+    "en_name": "Swee",
+    "max_work_suitability": {
+      "Collection": 1,
+      "Cool": 1
+    }
+  },
+  "MopKing": {
+    "en_name": "Sweepa",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Cool": 3
+    }
+  },
+  "Mothman": {
+    "en_name": "Silvance",
+    "max_work_suitability": {
+      "Seeding": 6,
+      "Handcraft": 6,
+      "Collection": 4,
+      "ProductMedicine": 8,
+      "Transport": 2
+    }
+  },
+  "MummyPal": {
+    "en_name": "Gildra",
+    "max_work_suitability": {
+      "Handcraft": 5,
+      "ProductMedicine": 4,
+      "Transport": 2
+    }
+  },
+  "MushroomDragon": {
+    "en_name": "Shroomer",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 2,
+      "Collection": 3,
+      "Deforest": 2,
+      "MonsterFarm": 3
+    }
+  },
+  "MushroomDragon_Dark": {
+    "en_name": "Shroomer Noct",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 3,
+      "Collection": 3,
+      "Deforest": 2
+    }
+  },
+  "MushroomLady": {
+    "en_name": "Mycora",
+    "max_work_suitability": {
+      "Seeding": 6,
+      "Handcraft": 4,
+      "Collection": 4,
+      "ProductMedicine": 6
+    }
+  },
+  "Mutant": {
+    "en_name": "Lunaris",
+    "max_work_suitability": {
+      "Handcraft": 4,
+      "Collection": 2,
+      "Transport": 2
+    }
+  },
+  "MysteryMask": {
+    "en_name": "Omascul",
+    "max_work_suitability": {
+      "Collection": 5
+    }
+  },
+  "NaughtyCat": {
+    "en_name": "Grintale",
+    "max_work_suitability": {
+      "Collection": 3
+    }
+  },
+  "NegativeKoala": {
+    "en_name": "Depresso",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Mining": 1,
+      "Transport": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "NegativeOctopus": {
+    "en_name": "Killamari",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Collection": 1,
+      "Transport": 2
+    }
+  },
+  "NegativeOctopus_Neutral": {
+    "en_name": "Killamari Primo",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Collection": 1,
+      "Transport": 2
+    }
+  },
+  "NightBlueHorse": {
+    "en_name": "Starryon",
+    "max_work_suitability": {
+      "Collection": 5
+    }
+  },
+  "NightBlueHorse_Neutral": {
+    "en_name": "Starryon Primo",
+    "max_work_suitability": {
+      "Collection": 7
+    }
+  },
+  "NightFox": {
+    "en_name": "Nox",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "NightLady": {
+    "en_name": "Bellanoir",
+    "max_work_suitability": {
+      "Handcraft": 5,
+      "ProductMedicine": 5,
+      "Transport": 4
+    }
+  },
+  "NightLady_Dark": {
+    "en_name": "Bellanoir Libero",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "ProductMedicine": 7,
+      "Transport": 4
+    }
+  },
+  "OctopusGirl": {
+    "en_name": "Gloopie",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Handcraft": 2,
+      "Transport": 2
+    }
+  },
+  "OctopusGirl_Neutral": {
+    "en_name": "Gloopie Primo",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Handcraft": 2,
+      "Transport": 2
+    }
+  },
+  "OniGhostGirl": {
+    "en_name": "Bakemi",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "ProductMedicine": 4,
+      "Transport": 2
+    }
+  },
+  "PandaGirl": {
+    "en_name": "Leafan",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 3,
+      "Collection": 3,
+      "Transport": 2
+    }
+  },
+  "Penguin": {
+    "en_name": "Pengullet",
+    "max_work_suitability": {
+      "Watering": 1,
+      "Handcraft": 1,
+      "Cool": 1,
+      "Transport": 1
+    }
+  },
+  "Penguin_Electric": {
+    "en_name": "Pengullet Lux",
+    "max_work_suitability": {
+      "Watering": 1,
+      "GenerateElectricity": 2,
+      "Handcraft": 1,
+      "Transport": 1
+    }
+  },
+  "PinkCat": {
+    "en_name": "Cattiva",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Collection": 1,
+      "Mining": 1,
+      "Transport": 1
+    }
+  },
+  "PinkLizard": {
+    "en_name": "Lovander",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Mining": 2,
+      "ProductMedicine": 3,
+      "Transport": 2
+    }
+  },
+  "PinkRabbit": {
+    "en_name": "Ribbuny",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Collection": 1,
+      "Transport": 1
+    }
+  },
+  "PinkRabbit_Grass": {
+    "en_name": "Ribbuny Botan",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "Handcraft": 2,
+      "Collection": 2,
+      "Transport": 1
+    }
+  },
+  "PlantSlime": {
+    "en_name": "Gumoss",
+    "max_work_suitability": {
+      "Seeding": 1
+    }
+  },
+  "PlantSlime_Flower": {
+    "en_name": "Gumoss",
+    "max_work_suitability": {
+      "Seeding": 1
+    }
+  },
+  "Plesiosaur": {
+    "en_name": "Braloha",
+    "max_work_suitability": {
+      "Seeding": 5,
+      "Collection": 5,
+      "Mining": 3
+    }
+  },
+  "PoseidonOrca": {
+    "en_name": "Neptilius",
+    "max_work_suitability": {
+      "Watering": 7
+    }
+  },
+  "PurpleSpider": {
+    "en_name": "Tarantriss",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Collection": 3,
+      "ProductMedicine": 2,
+      "Transport": 2
+    }
+  },
+  "QueenBee": {
+    "en_name": "Elizabee",
+    "max_work_suitability": {
+      "Seeding": 4,
+      "Handcraft": 4,
+      "Collection": 4,
+      "Deforest": 3,
+      "ProductMedicine": 4
+    }
+  },
+  "RaijinDaughter": {
+    "en_name": "Dazzi",
+    "max_work_suitability": {
+      "GenerateElectricity": 3,
+      "Handcraft": 2,
+      "Transport": 2
+    }
+  },
+  "RaijinDaughter_Water": {
+    "en_name": "Dazzi Noct",
+    "max_work_suitability": {
+      "GenerateElectricity": 1,
+      "Handcraft": 1,
+      "ProductMedicine": 1,
+      "Transport": 2
+    }
+  },
+  "RedArmorBird": {
+    "en_name": "Ragnahawk",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Transport": 5
+    }
+  },
+  "RedFlowerBird": {
+    "en_name": "Tropicaw",
+    "max_work_suitability": {
+      "Seeding": 5,
+      "Collection": 5
+    }
+  },
+  "RobinHood": {
+    "en_name": "Robinquill",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "Handcraft": 3,
+      "Collection": 3,
+      "Deforest": 2,
+      "ProductMedicine": 1,
+      "Transport": 2
+    }
+  },
+  "RobinHood_Ground": {
+    "en_name": "Robinquill Terra",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Collection": 3,
+      "Deforest": 2,
+      "ProductMedicine": 2,
+      "Transport": 2
+    }
+  },
+  "RockBeast": {
+    "en_name": "Pierdon",
+    "max_work_suitability": {
+      "Mining": 5
+    }
+  },
+  "RockBeast_Ice": {
+    "en_name": "Pierdon Cryst",
+    "max_work_suitability": {
+      "Mining": 5,
+      "Cool": 6
+    }
+  },
+  "Ronin": {
+    "en_name": "Bushi",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Handcraft": 2,
+      "Collection": 1,
+      "Deforest": 3,
+      "Transport": 2
+    }
+  },
+  "Ronin_Dark": {
+    "en_name": "Bushi Noct",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Handcraft": 2,
+      "Collection": 1,
+      "Deforest": 5,
+      "Transport": 2
+    }
+  },
+  "SaintCentaur": {
+    "en_name": "Paladius",
+    "max_work_suitability": {
+      "Deforest": 6,
+      "Mining": 6
+    }
+  },
+  "SakuraSaurus": {
+    "en_name": "Broncherry",
+    "max_work_suitability": {
+      "Seeding": 5
+    }
+  },
+  "SakuraSaurus_Water": {
+    "en_name": "Broncherry Aqua",
+    "max_work_suitability": {
+      "Watering": 5
+    }
+  },
+  "SamuraiDog": {
+    "en_name": "Pupperai",
+    "max_work_suitability": {
+      "Collection": 1,
+      "Deforest": 1,
+      "Transport": 1
+    }
+  },
+  "ScorpionMan": {
+    "en_name": "Prixter",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Deforest": 4,
+      "ProductMedicine": 2
+    }
+  },
+  "ScorpionMan_Electric": {
+    "en_name": "Prixter Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 3,
+      "Collection": 2,
+      "Deforest": 4,
+      "ProductMedicine": 2
+    }
+  },
+  "Sekhmet": {
+    "en_name": "Sekhmet",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "Mining": 3,
+      "Transport": 2
+    }
+  },
+  "Serpent": {
+    "en_name": "Surfent",
+    "max_work_suitability": {
+      "Watering": 3,
+      "MonsterFarm": 2
+    }
+  },
+  "Serpent_Ground": {
+    "en_name": "Surfent Terra",
+    "max_work_suitability": {
+      "Collection": 3
+    }
+  },
+  "SharkKid": {
+    "en_name": "Gobfin",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Handcraft": 2,
+      "Transport": 1
+    }
+  },
+  "SharkKid_Fire": {
+    "en_name": "Gobfin Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Handcraft": 2,
+      "Transport": 1
+    }
+  },
+  "SheepBall": {
+    "en_name": "Lamball",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Transport": 1,
+      "MonsterFarm": 1
+    }
+  },
+  "SifuDog": {
+    "en_name": "Dogen",
+    "max_work_suitability": {
+      "Handcraft": 4,
+      "Collection": 3,
+      "Deforest": 3,
+      "ProductMedicine": 2,
+      "Transport": 3
+    }
+  },
+  "SkyDragon": {
+    "en_name": "Quivern",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Collection": 3,
+      "Mining": 4,
+      "Transport": 5
+    }
+  },
+  "SkyDragon_Grass": {
+    "en_name": "Quivern Botan",
+    "max_work_suitability": {
+      "Seeding": 5,
+      "Handcraft": 2,
+      "Collection": 4,
+      "Mining": 3,
+      "Transport": 4
+    }
+  },
+  "SleeveRabbit": {
+    "en_name": "Lapure",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "Collection": 5
+    }
+  },
+  "SmallArmadillo": {
+    "en_name": "Kikit",
+    "max_work_suitability": {
+      "Mining": 1
+    }
+  },
+  "SmallYeti": {
+    "en_name": "Snugloo",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Mining": 3,
+      "Cool": 3,
+      "Transport": 2
+    }
+  },
+  "SnakeGirl": {
+    "en_name": "Venusa",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "Collection": 6,
+      "ProductMedicine": 5,
+      "Transport": 2
+    }
+  },
+  "SnowPeafowl": {
+    "en_name": "Frostplume",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Cool": 4
+    }
+  },
+  "SnowTigerBeastman": {
+    "en_name": "Bastigor",
+    "max_work_suitability": {
+      "Deforest": 6,
+      "Mining": 5,
+      "Cool": 8
+    }
+  },
+  "SoldierBee": {
+    "en_name": "Beegarde",
+    "max_work_suitability": {
+      "Seeding": 2,
+      "Handcraft": 2,
+      "Collection": 3,
+      "Deforest": 2,
+      "ProductMedicine": 2,
+      "Transport": 2,
+      "MonsterFarm": 3
+    }
+  },
+  "StuffedShark": {
+    "en_name": "Finsider",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Transport": 1
+    }
+  },
+  "StuffedShark_Fire": {
+    "en_name": "Finsider Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Watering": 2,
+      "Transport": 1
+    }
+  },
+  "SumoDog": {
+    "en_name": "Bulldosu",
+    "max_work_suitability": {
+      "Mining": 4,
+      "Transport": 3
+    }
+  },
+  "Suzaku": {
+    "en_name": "Suzaku",
+    "max_work_suitability": {
+      "EmitFlame": 5
+    }
+  },
+  "Suzaku_Water": {
+    "en_name": "Suzaku Aqua",
+    "max_work_suitability": {
+      "Watering": 6
+    }
+  },
+  "SweetsSheep": {
+    "en_name": "Woolipop",
+    "max_work_suitability": {
+      "MonsterFarm": 1
+    }
+  },
+  "SweetsSheep_Ground": {
+    "en_name": "Woolipop Terra",
+    "max_work_suitability": {
+      "MonsterFarm": 1
+    }
+  },
+  "SwordCutlassfish": {
+    "en_name": "Skutlass",
+    "max_work_suitability": {
+      "Watering": 4,
+      "Collection": 1,
+      "Deforest": 4
+    }
+  },
+  "SwordCutlassfish_Fire": {
+    "en_name": "Skutlass Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Watering": 2,
+      "Collection": 2,
+      "Deforest": 3
+    }
+  },
+  "TentacleTurtle": {
+    "en_name": "Turtacle",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Mining": 1,
+      "Transport": 1
+    }
+  },
+  "TentacleTurtle_Ground": {
+    "en_name": "Turtacle Terra",
+    "max_work_suitability": {
+      "Watering": 2,
+      "Mining": 3,
+      "Transport": 1
+    }
+  },
+  "ThiefBird": {
+    "en_name": "Roujay",
+    "max_work_suitability": {
+      "Collection": 5,
+      "Transport": 5
+    }
+  },
+  "ThunderBird": {
+    "en_name": "Beakon",
+    "max_work_suitability": {
+      "GenerateElectricity": 4,
+      "Collection": 2,
+      "Transport": 5
+    }
+  },
+  "ThunderBird_Ice": {
+    "en_name": "Beakon Cryst",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Cool": 5,
+      "Transport": 5
+    }
+  },
+  "ThunderDog": {
+    "en_name": "Rayhound",
+    "max_work_suitability": {
+      "GenerateElectricity": 4
+    }
+  },
+  "ThunderDog_Ice": {
+    "en_name": "Rayhound Cryst",
+    "max_work_suitability": {
+      "Cool": 3
+    }
+  },
+  "ThunderDragonMan": {
+    "en_name": "Orserk",
+    "max_work_suitability": {
+      "GenerateElectricity": 8,
+      "Handcraft": 3,
+      "Transport": 4
+    }
+  },
+  "ThunderFluffyBird": {
+    "en_name": "Dynamoff",
+    "max_work_suitability": {
+      "GenerateElectricity": 6,
+      "Collection": 3,
+      "Transport": 3
+    }
+  },
+  "TropicalOstrich": {
+    "en_name": "Palumba",
+    "max_work_suitability": {
+      "Seeding": 4,
+      "Collection": 4,
+      "Mining": 5
+    }
+  },
+  "Umihebi": {
+    "en_name": "Jormuntide",
+    "max_work_suitability": {
+      "Watering": 7
+    }
+  },
+  "Umihebi_Fire": {
+    "en_name": "Jormuntide Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 7
+    }
+  },
+  "VenusFlytrap": {
+    "en_name": "Carnibora",
+    "max_work_suitability": {
+      "Seeding": 6,
+      "Handcraft": 4,
+      "Collection": 4,
+      "Transport": 2
+    }
+  },
+  "VioletFairy": {
+    "en_name": "Vaelet",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 3,
+      "Collection": 3,
+      "ProductMedicine": 3,
+      "Transport": 2,
+      "MonsterFarm": 2
+    }
+  },
+  "VolcanicMonster": {
+    "en_name": "Reptyro",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Mining": 5
+    }
+  },
+  "VolcanicMonster_Ice": {
+    "en_name": "Reptyro Cryst",
+    "max_work_suitability": {
+      "Mining": 5,
+      "Cool": 5
+    }
+  },
+  "VolcanoDragon": {
+    "en_name": "Moldron",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Mining": 5
+    }
+  },
+  "VolcanoDragon_Ice": {
+    "en_name": "Moldron Cryst",
+    "max_work_suitability": {
+      "Mining": 5,
+      "Cool": 5
+    }
+  },
+  "WeaselDragon": {
+    "en_name": "Chillet",
+    "max_work_suitability": {
+      "Collection": 1,
+      "Cool": 2
+    }
+  },
+  "WeaselDragon_Fire": {
+    "en_name": "Chillet Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Collection": 3
+    }
+  },
+  "Werewolf": {
+    "en_name": "Loupmoon",
+    "max_work_suitability": {
+      "Handcraft": 2
+    }
+  },
+  "Werewolf_Ice": {
+    "en_name": "Loupmoon Cryst",
+    "max_work_suitability": {
+      "Handcraft": 4,
+      "Cool": 4
+    }
+  },
+  "WhiteAlienDragon": {
+    "en_name": "Xenogard",
+    "max_work_suitability": {
+      "Mining": 4
+    }
+  },
+  "WhiteDeer": {
+    "en_name": "Celesdir",
+    "max_work_suitability": {
+      "Collection": 4,
+      "Deforest": 7
+    }
+  },
+  "WhiteDeer_Dark": {
+    "en_name": "Celesdir Noct",
+    "max_work_suitability": {
+      "Collection": 4,
+      "Deforest": 8
+    }
+  },
+  "WhiteMoth": {
+    "en_name": "Sibelyx",
+    "max_work_suitability": {
+      "ProductMedicine": 3,
+      "Cool": 3,
+      "MonsterFarm": 3
+    }
+  },
+  "WhiteMoth_Neutral": {
+    "en_name": "Sibelyx Primo",
+    "max_work_suitability": {
+      "ProductMedicine": 3,
+      "MonsterFarm": 4
+    }
+  },
+  "WhiteShieldDragon": {
+    "en_name": "Silvegis",
+    "max_work_suitability": {
+      "Deforest": 6
+    }
+  },
+  "WhiteTiger": {
+    "en_name": "Cryolinx",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Deforest": 4,
+      "Cool": 4,
+      "Transport": 4
+    }
+  },
+  "WhiteTiger_Ground": {
+    "en_name": "Cryolinx Terra",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Deforest": 6,
+      "Mining": 5,
+      "Transport": 4
+    }
+  },
+  "WindChimes": {
+    "en_name": "Hangyu",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Collection": 1,
+      "Transport": 2
+    }
+  },
+  "WindChimes_Ice": {
+    "en_name": "Hangyu Cryst",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Collection": 2,
+      "Cool": 2,
+      "Transport": 3
+    }
+  },
+  "WingGolem": {
+    "en_name": "Knocklem",
+    "max_work_suitability": {
+      "Collection": 4,
+      "Mining": 7,
+      "Transport": 7
+    }
+  },
+  "WingGolem_Fire": {
+    "en_name": "Knocklem Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Mining": 7,
+      "Transport": 7
+    }
+  },
+  "WizardOwl": {
+    "en_name": "Hoocrates",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "WoolFox": {
+    "en_name": "Cremis",
+    "max_work_suitability": {
+      "Collection": 1,
+      "MonsterFarm": 2
+    }
+  },
+  "YakushimaBoss001": {
+    "en_name": "Eye of Cthulhu",
+    "max_work_suitability": {
+      "Transport": 4
+    }
+  },
+  "YakushimaBoss001_Small": {
+    "en_name": "Demon Eye",
+    "max_work_suitability": {
+      "Transport": 1
+    }
+  },
+  "YakushimaMonster001": {
+    "en_name": "Green Slime",
+    "max_work_suitability": {
+      "Transport": 1
+    }
+  },
+  "YakushimaMonster001_Blue": {
+    "en_name": "Blue Slime",
+    "max_work_suitability": {
+      "Transport": 1
+    }
+  },
+  "YakushimaMonster001_Pink": {
+    "en_name": "Illuminant Slime",
+    "max_work_suitability": {
+      "Transport": 1
+    }
+  },
+  "YakushimaMonster001_Purple": {
+    "en_name": "Purple Slime",
+    "max_work_suitability": {
+      "Transport": 1
+    }
+  },
+  "YakushimaMonster001_Rainbow": {
+    "en_name": "Rainbow Slime",
+    "max_work_suitability": {
+      "Transport": 1
+    }
+  },
+  "YakushimaMonster001_Red": {
+    "en_name": "Red Slime",
+    "max_work_suitability": {
+      "Transport": 1
+    }
+  },
+  "YakushimaMonster002": {
+    "en_name": "Enchanted Sword",
+    "max_work_suitability": {
+      "Deforest": 1
+    }
+  },
+  "YakushimaMonster003": {
+    "en_name": "Cave Bat",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "YakushimaMonster003_Purple": {
+    "en_name": "Illuminant Bat",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "Yeti": {
+    "en_name": "Wumpo",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Deforest": 5,
+      "Cool": 5,
+      "Transport": 6
+    }
+  },
+  "Yeti_Grass": {
+    "en_name": "Wumpo Botan",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 3,
+      "Deforest": 5,
+      "Transport": 6
+    }
+  },
+  "BOSS_PlantSlime_Flower": {
+    "en_name": "Gumoss",
+    "max_work_suitability": {
+      "Seeding": 1
+    }
+  },
+  "BOSS_WorldTreeDragon": {
+    "en_name": "Astralym"
+  },
+  "BOSS_YakushimaBoss001": {
+    "en_name": "Eye of Cthulhu",
+    "max_work_suitability": {
+      "Transport": 4
+    }
+  },
+  "ChickenPal_Gold": {
+    "en_name": "Golden Chikipi",
+    "max_work_suitability": {
+      "MonsterFarm": 1
+    }
+  },
+  "GYM_BlackGriffon": {
+    "en_name": "Victor & Shadowbeak",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "GYM_BlackGriffon_2": {
+    "en_name": "Victor & Shadowbeak",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "GYM_BlueSkyDragon": {
+    "en_name": "Auri & Shaolong",
+    "max_work_suitability": {
+      "Watering": 8,
+      "Collection": 5
+    }
+  },
+  "GYM_BlueSkyDragon_2": {
+    "en_name": "Auri & Shaolong",
+    "max_work_suitability": {
+      "Watering": 8,
+      "Collection": 5
+    }
+  },
+  "GYM_ElecPanda": {
+    "en_name": "Zoe & Grizzbolt",
+    "max_work_suitability": {
+      "GenerateElectricity": 3,
+      "Handcraft": 2,
+      "Deforest": 2,
+      "Transport": 3,
+      "EmitFlame": 1
+    }
+  },
+  "GYM_ElecPanda_2": {
+    "en_name": "Zoe & Grizzbolt",
+    "max_work_suitability": {
+      "GenerateElectricity": 3,
+      "Handcraft": 2,
+      "Deforest": 2,
+      "Transport": 3,
+      "EmitFlame": 1
+    }
+  },
+  "GYM_ElecPanda_Otomo": {
+    "en_name": "Zoe & Grizzbolt",
+    "max_work_suitability": {
+      "GenerateElectricity": 5,
+      "Handcraft": 4,
+      "Deforest": 3,
+      "Transport": 5,
+      "EmitFlame": 1
+    }
+  },
+  "GYM_Horus": {
+    "en_name": "Marcus & Faleris",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Transport": 3
+    }
+  },
+  "GYM_Horus_2": {
+    "en_name": "Marcus & Faleris",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Transport": 3
+    }
+  },
+  "GYM_LilyQueen": {
+    "en_name": "Lily & Lyleen",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 2,
+      "Collection": 2,
+      "ProductMedicine": 3
+    }
+  },
+  "GYM_LilyQueen_2": {
+    "en_name": "Lily & Lyleen",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 2,
+      "Collection": 2,
+      "ProductMedicine": 3
+    }
+  },
+  "GYM_MoonQueen": {
+    "en_name": "Saya & Selyne",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Transport": 1
+    }
+  },
+  "GYM_MoonQueen_2": {
+    "en_name": "Saya & Selyne",
+    "max_work_suitability": {
+      "Handcraft": 1,
+      "Transport": 1
+    }
+  },
+  "GYM_SnowTigerBeastman": {
+    "en_name": "Bjorn & Bastigor",
+    "max_work_suitability": {
+      "Deforest": 2,
+      "Mining": 2,
+      "Cool": 8
+    }
+  },
+  "GYM_SnowTigerBeastman_2": {
+    "en_name": "Bjorn & Bastigor",
+    "max_work_suitability": {
+      "Deforest": 2,
+      "Mining": 2,
+      "Cool": 8
+    }
+  },
+  "GYM_ThunderDragonMan": {
+    "en_name": "Axel & Orserk",
+    "max_work_suitability": {
+      "GenerateElectricity": 8,
+      "Handcraft": 2,
+      "Transport": 3
+    }
+  },
+  "GYM_ThunderDragonMan_2": {
+    "en_name": "Axel & Orserk",
+    "max_work_suitability": {
+      "GenerateElectricity": 8,
+      "Handcraft": 2,
+      "Transport": 3
+    }
+  },
+  "GYM_WorldTreeDragon": {
+    "en_name": "Zenara & Astralym"
+  },
+  "GYM_WorldTreeDragon_2": {
+    "en_name": "Zenara & Astralym"
+  },
+  "PREDATOR_AmaterasuWolf": {
+    "en_name": "Kitsun",
+    "max_work_suitability": {
+      "EmitFlame": 3
+    }
+  },
+  "PREDATOR_Baphomet_Dark": {
+    "en_name": "Incineram Noct",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Mining": 1,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_BirdDragon": {
+    "en_name": "Vanwyrm",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Transport": 3
+    }
+  },
+  "PREDATOR_CandleGhost": {
+    "en_name": "Sootseer",
+    "max_work_suitability": {
+      "EmitFlame": 3,
+      "Handcraft": 3,
+      "Collection": 2,
+      "Mining": 3,
+      "MonsterFarm": 2
+    }
+  },
+  "PREDATOR_DarkScorpion": {
+    "en_name": "Menasting",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Mining": 5
+    }
+  },
+  "PREDATOR_DrillGame": {
+    "en_name": "Digtoise",
+    "max_work_suitability": {
+      "Mining": 4
+    }
+  },
+  "PREDATOR_FairyDragon": {
+    "en_name": "Elphidran",
+    "max_work_suitability": {
+      "Deforest": 3
+    }
+  },
+  "PREDATOR_FeatherOstrich": {
+    "en_name": "Dazemu",
+    "max_work_suitability": {
+      "Collection": 2
+    }
+  },
+  "PREDATOR_FlowerDinosaur": {
+    "en_name": "Dinossom",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Deforest": 3
+    }
+  },
+  "PREDATOR_FlowerRabbit_Quest": {
+    "en_name": "Flopie",
+    "max_work_suitability": {
+      "Seeding": 1,
+      "Handcraft": 1,
+      "Collection": 1,
+      "ProductMedicine": 1,
+      "Transport": 1
+    }
+  },
+  "PREDATOR_Garm": {
+    "en_name": "Direhowl",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "PREDATOR_Garm_Quest": {
+    "en_name": "Direhowl",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "PREDATOR_GhostBeast": {
+    "en_name": "Maraith",
+    "max_work_suitability": {
+      "Collection": 4,
+      "Mining": 4
+    }
+  },
+  "PREDATOR_GoldenHorse": {
+    "en_name": "Gildane",
+    "max_work_suitability": {
+      "Collection": 5
+    }
+  },
+  "PREDATOR_Gorilla": {
+    "en_name": "Gorirat",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Deforest": 3,
+      "Transport": 3
+    }
+  },
+  "PREDATOR_GrassMammoth_Ice": {
+    "en_name": "Mammorest Cryst",
+    "max_work_suitability": {
+      "Deforest": 5,
+      "Mining": 4,
+      "Cool": 5
+    }
+  },
+  "PREDATOR_GrassMinotaur_Ice": {
+    "en_name": "Elgrove Cryst",
+    "max_work_suitability": {
+      "Deforest": 3,
+      "Mining": 3,
+      "Cool": 5,
+      "Transport": 3
+    }
+  },
+  "PREDATOR_GrassPanda": {
+    "en_name": "Mossanda",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 2,
+      "Deforest": 4,
+      "Transport": 4
+    }
+  },
+  "PREDATOR_GrimGirl": {
+    "en_name": "Splatterina",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "Deforest": 3,
+      "ProductMedicine": 5,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_HadesBird_Electric": {
+    "en_name": "Helzephyr Lux",
+    "max_work_suitability": {
+      "GenerateElectricity": 3,
+      "Transport": 3
+    }
+  },
+  "PREDATOR_Horus_Water": {
+    "en_name": "Faleris Aqua",
+    "max_work_suitability": {
+      "Watering": 6,
+      "Transport": 5
+    }
+  },
+  "PREDATOR_LazyDragon": {
+    "en_name": "Relaxaurus",
+    "max_work_suitability": {
+      "Watering": 3,
+      "Transport": 3
+    }
+  },
+  "PREDATOR_Manticore_Dark": {
+    "en_name": "Blazehowl Noct",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Deforest": 3
+    }
+  },
+  "PREDATOR_MonochromeQueen": {
+    "en_name": "Solenne",
+    "max_work_suitability": {
+      "Handcraft": 8,
+      "Collection": 4,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_MummyPal": {
+    "en_name": "Gildra",
+    "max_work_suitability": {
+      "Handcraft": 5,
+      "ProductMedicine": 4,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_MushroomDragon": {
+    "en_name": "Shroomer",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 2,
+      "Collection": 3,
+      "Deforest": 2,
+      "MonsterFarm": 3
+    }
+  },
+  "PREDATOR_MysteryMask": {
+    "en_name": "Omascul",
+    "max_work_suitability": {
+      "Collection": 5
+    }
+  },
+  "PREDATOR_NightBlueHorse": {
+    "en_name": "Starryon",
+    "max_work_suitability": {
+      "Collection": 5
+    }
+  },
+  "PREDATOR_PandaGirl": {
+    "en_name": "Leafan",
+    "max_work_suitability": {
+      "Seeding": 3,
+      "Handcraft": 3,
+      "Collection": 3,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_PinkLizard": {
+    "en_name": "Lovander",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Mining": 2,
+      "ProductMedicine": 3,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_PinkLizard_Quest": {
+    "en_name": "Lovander",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Mining": 2,
+      "ProductMedicine": 3,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_PurpleSpider": {
+    "en_name": "Tarantriss",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Collection": 3,
+      "ProductMedicine": 2,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_RedArmorBird": {
+    "en_name": "Ragnahawk",
+    "max_work_suitability": {
+      "EmitFlame": 4,
+      "Transport": 5
+    }
+  },
+  "PREDATOR_RedFlowerBird": {
+    "en_name": "Tropicaw",
+    "max_work_suitability": {
+      "Seeding": 5,
+      "Collection": 5
+    }
+  },
+  "PREDATOR_Ronin_Dark": {
+    "en_name": "Bushi Noct",
+    "max_work_suitability": {
+      "EmitFlame": 2,
+      "Handcraft": 2,
+      "Collection": 1,
+      "Deforest": 5,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_ScorpionMan": {
+    "en_name": "Prixter",
+    "max_work_suitability": {
+      "Collection": 2,
+      "Deforest": 4,
+      "ProductMedicine": 2
+    }
+  },
+  "PREDATOR_SifuDog": {
+    "en_name": "Dogen",
+    "max_work_suitability": {
+      "Handcraft": 4,
+      "Collection": 3,
+      "Deforest": 3,
+      "ProductMedicine": 2,
+      "Transport": 3
+    }
+  },
+  "PREDATOR_SnakeGirl": {
+    "en_name": "Venusa",
+    "max_work_suitability": {
+      "Handcraft": 6,
+      "Collection": 6,
+      "ProductMedicine": 5,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_Suzaku": {
+    "en_name": "Suzaku",
+    "max_work_suitability": {
+      "EmitFlame": 5
+    }
+  },
+  "PREDATOR_ThunderDog": {
+    "en_name": "Rayhound",
+    "max_work_suitability": {
+      "GenerateElectricity": 4
+    }
+  },
+  "PREDATOR_Umihebi_Fire": {
+    "en_name": "Jormuntide Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 7
+    }
+  },
+  "PREDATOR_Umihebi_Fire_Quest": {
+    "en_name": "Jormuntide Ignis",
+    "max_work_suitability": {
+      "EmitFlame": 7
+    }
+  },
+  "PREDATOR_VolcanicMonster_Ice": {
+    "en_name": "Reptyro Cryst",
+    "max_work_suitability": {
+      "Mining": 5,
+      "Cool": 5
+    }
+  },
+  "PREDATOR_VolcanoDragon": {
+    "en_name": "Moldron",
+    "max_work_suitability": {
+      "EmitFlame": 5,
+      "Mining": 5
+    }
+  },
+  "PREDATOR_Werewolf_Ice": {
+    "en_name": "Loupmoon Cryst",
+    "max_work_suitability": {
+      "Handcraft": 4,
+      "Cool": 4
+    }
+  },
+  "PREDATOR_WhiteShieldDragon_Quest": {
+    "en_name": "Silvegis",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Mining": 1,
+      "Transport": 2
+    }
+  },
+  "PREDATOR_WhiteTiger_Ground": {
+    "en_name": "Cryolinx Terra",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Deforest": 6,
+      "Mining": 5,
+      "Transport": 4
+    }
+  },
+  "PREDATOR_Yeti": {
+    "en_name": "Wumpo",
+    "max_work_suitability": {
+      "Handcraft": 3,
+      "Deforest": 5,
+      "Cool": 5,
+      "Transport": 6
+    }
+  },
+  "RAID_DarkMechaDragon": {
+    "en_name": "Xenolord",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "RAID_DarkMechaDragon_2": {
+    "en_name": "Xenolord",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "RAID_KingBahamut_Dragon": {
+    "en_name": "Blazamut Ryu",
+    "max_work_suitability": {
+      "Mining": 4
+    }
+  },
+  "RAID_KingBahamut_Dragon_2": {
+    "en_name": "Blazamut Ryu",
+    "max_work_suitability": {
+      "Mining": 4
+    }
+  },
+  "RAID_LegendDeer": {
+    "en_name": "Hartalis",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "RAID_LegendDeer_2": {
+    "en_name": "Hartalis",
+    "max_work_suitability": {
+      "Collection": 1
+    }
+  },
+  "RAID_NightLady": {
+    "en_name": "Bellanoir",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Transport": 2
+    }
+  },
+  "RAID_NightLady_Dark": {
+    "en_name": "Bellanoir Libero",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Transport": 2
+    }
+  },
+  "RAID_NightLady_Dark_2": {
+    "en_name": "Bellanoir Libero",
+    "max_work_suitability": {
+      "Handcraft": 2,
+      "Transport": 2
+    }
+  },
+  "RAID_YakushimaBoss001_Green": {
+    "en_name": "True Eye of Cthulhu"
+  },
+  "RAID_YakushimaBoss001_Green_2": {
+    "en_name": "True Eye of Cthulhu"
+  },
+  "RAID_YakushimaBoss002": {
+    "en_name": "Moon Lord"
+  },
+  "RAID_YakushimaBoss002_2": {
+    "en_name": "Moon Lord"
+  },
+  "RAID_YakushimaBoss002_Hand_Left": {
+    "en_name": "Moon Lord"
+  },
+  "RAID_YakushimaBoss002_Hand_Left_2": {
+    "en_name": "Moon Lord"
+  },
+  "RAID_YakushimaBoss002_Hand_Right": {
+    "en_name": "Moon Lord"
+  },
+  "RAID_YakushimaBoss002_Hand_Right_2": {
+    "en_name": "Moon Lord"
+  },
+  "RAID_YakushimaBoss002_Head": {
+    "en_name": "Moon Lord"
+  },
+  "RAID_YakushimaBoss002_Head_2": {
+    "en_name": "Moon Lord"
+  },
+  "WorldTreeDragon": {
+    "en_name": "Astralym"
+  }
+}

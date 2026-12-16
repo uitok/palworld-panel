@@ -28,6 +28,8 @@ export interface CatalogSyncStatus {
     items: number;
     passives: number;
     technologies: number;
+    skills?: number;
+    skins?: number;
     overlay_active: boolean;
     overlay_version?: string;
   };

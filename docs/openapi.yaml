@@ -1435,6 +1435,12 @@ paths:
   /security/paldefender/gm/players/{id}/custom-pals:
     parameters: [*idParameter]
     post: {operationId: givePalDefenderGMCustomPals, tags: [security], x-palpanel-permission: 'players:write', parameters: [*idempotencyKey], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGiveCustomPalsRequest'}}}}, responses: *writeResponses}
+  /security/paldefender/gm/players/{id}/pal-eggs:
+    parameters: [*idParameter]
+    post: {operationId: givePalDefenderGMPalEggs, tags: [security], x-palpanel-permission: 'players:write', parameters: [*idempotencyKey], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGivePalEggsRequest'}}}}, responses: *writeResponses}
+  /security/paldefender/gm/players/{id}/custom-pal-eggs:
+    parameters: [*idParameter]
+    post: {operationId: givePalDefenderGMCustomPalEggs, tags: [security], x-palpanel-permission: 'players:write', parameters: [*idempotencyKey], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderGiveCustomPalEggsRequest'}}}}, responses: *writeResponses}
   /security/paldefender/gm/players/{id}/pals/release:
     parameters: [*idParameter]
     post: {operationId: releasePalDefenderGMPal, tags: [security], x-palpanel-permission: 'players:write', parameters: [*idempotencyKey], requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PalDefenderReleasePalRequest'}}}}, responses: *writeResponses}
@@ -1538,10 +1544,29 @@ paths:
         - {name: q, in: query, schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 100}}
       responses: *readResponses
+  /security/paldefender/gm/catalog/skills:
+    get:
+      operationId: searchPalDefenderSkillCatalog
+      tags: [security]
+      x-palpanel-permission: read
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: element, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 100}}
+      responses: *readResponses
   /security/paldefender/gm/catalog/skins:
-    get: {operationId: listPalDefenderSkinCatalog, tags: [security], x-palpanel-permission: read, responses: *readResponses}
+    get:
+      operationId: listPalDefenderSkinCatalog
+      tags: [security]
+      x-palpanel-permission: read
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 500}}
+      responses: *readResponses
   /security/paldefender/gm/catalog/references:
     get: {operationId: getPalDefenderCatalogReferences, tags: [security], x-palpanel-permission: read, responses: *readResponses}
+  /security/paldefender/gm/pal-rules:
+    get: {operationId: getPalDefenderPalRules, tags: [security], x-palpanel-permission: read, responses: *readResponses}
   /security/paldefender/gm/pal-templates:
     get: {operationId: listPalDefenderPalTemplates, tags: [security], x-palpanel-permission: read, responses: *readResponses}
   /security/paldefender/gm/pal-templates/{name}:
@@ -3310,8 +3335,17 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
+        en_name: {type: string}
+        aliases: {type: array, items: {type: string}}
+        rank: {type: integer}
+        tier: {type: string}
+        category: {type: string}
+        description: {type: string}
         kind: {type: string, enum: [standard, advanced]}
+        variant: {type: string}
+        version: {type: string}
         icon_url: {type: string}
+        max_work_suitability: {type: object, additionalProperties: {type: integer}}
     PalDefenderPalCatalog:
       type: object
       required: [items, returned]
@@ -3347,6 +3381,99 @@ components:
       properties:
         Template: {$ref: '#/components/schemas/PalDefenderPalTemplate'}
         Count: {type: integer, minimum: 1, maximum: 20}
+    PalDefenderPalEggGrant:
+      type: object
+      required: [EggID]
+      additionalProperties: false
+      properties:
+        EggID: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
+        PalID: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
+        Level: {type: integer, minimum: 1, maximum: 255}
+        PalTemplate: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.json)?$'}
+    PalDefenderGivePalEggsRequest:
+      type: object
+      required: [PalEggs]
+      additionalProperties: false
+      properties:
+        PalEggs: {type: array, minItems: 1, maxItems: 20, items: {$ref: '#/components/schemas/PalDefenderPalEggGrant'}}
+    PalDefenderGiveCustomPalEggsRequest:
+      type: object
+      required: [EggID, Template, Count]
+      additionalProperties: false
+      properties:
+        EggID: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
+        Template: {$ref: '#/components/schemas/PalDefenderPalTemplate'}
+        Count: {type: integer, minimum: 1, maximum: 20}
+    PalDefenderSkillCatalogEntry:
+      type: object
+      required: [id, name, element, power]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        en_name: {type: string}
+        element: {type: string}
+        power: {type: integer}
+        cool_time: {type: integer}
+        exclusive_pal: {type: string}
+    PalDefenderSkillCatalog:
+      type: object
+      required: [items, returned]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PalDefenderSkillCatalogEntry'}}
+        returned: {type: integer}
+    PalDefenderSkinCatalogEntry:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        en_name: {type: string}
+        pal_id: {type: string}
+        pal_name: {type: string}
+        version: {type: string}
+        icon_url: {type: string}
+        live_verified: {type: boolean}
+    PalDefenderPalImportRule:
+      type: object
+      properties:
+        Disabled: {type: boolean}
+        PalSelectionMode: {type: string}
+        AllowedPalIDs: {type: array, items: {type: string}}
+        BannedPalIDs: {type: array, items: {type: string}}
+        MaxValueLimitAction: {type: string}
+        DisallowedPassivesAction: {type: string}
+        DisallowedPassives: {type: array, items: {type: string}}
+        ConditionMode: {type: string}
+        RequiredCaptureCount: {type: integer}
+        BanIfPalIsImpossible: {type: boolean}
+        AllowGenderNone: {type: boolean}
+        MaxLevel: {type: integer}
+        MaxRank: {type: integer}
+        PalSouls: {type: object, additionalProperties: {type: integer}}
+        IVs: {type: object, additionalProperties: {type: integer}}
+    PalDefenderPalRulesReport:
+      type: object
+      required: [configured, safe_max_level, hard_max_level, max_passives, max_active_skills, max_normal_grant, max_custom_grant, max_egg_grant, anti_cheat, source_files]
+      properties:
+        configured: {type: boolean}
+        safe_max_level: {type: integer}
+        hard_max_level: {type: integer}
+        max_passives: {type: integer}
+        max_active_skills: {type: integer}
+        max_normal_grant: {type: integer}
+        max_custom_grant: {type: integer}
+        max_egg_grant: {type: integer}
+        anti_cheat:
+          type: object
+          required: [pal_stats_detection_enabled, do_action_upon_illegal_pal_stats, pal_stats_max_rank]
+          properties:
+            pal_stats_detection_enabled: {type: boolean}
+            do_action_upon_illegal_pal_stats: {type: string}
+            pal_stats_max_rank: {type: integer}
+        default_rule: {$ref: '#/components/schemas/PalDefenderPalImportRule'}
+        pal_overrides: {type: object, additionalProperties: {$ref: '#/components/schemas/PalDefenderPalImportRule'}}
+        source_files: {type: array, items: {type: string}}
+        warnings: {type: array, items: {type: string}}
     PalDefenderPalTemplate:
       type: object
       required: [PalID]

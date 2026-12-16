@@ -1,10 +1,645 @@
 [
-  {"id":"BOSS_PlantSlime_Flower","name":"突然变异的叶泥泥","kind":"advanced"},
-  {"id":"BOSS_YakushimaBoss001","name":"克苏鲁之眼","kind":"advanced"},
-  {"id":"RAID_YakushimaBoss001_Green","name":"克苏鲁真眼","kind":"advanced"},
-  {"id":"RAID_YakushimaBoss002","name":"月亮领主","kind":"advanced"},
-  {"id":"PREDATOR_Garm_Quest","name":"狂暴化的猎狼","kind":"advanced"},
-  {"id":"PREDATOR_PinkLizard_Quest","name":"狂暴化的博爱蜥","kind":"advanced"},
-  {"id":"PREDATOR_Umihebi_Fire_Quest","name":"狂暴化的腾炎龙","kind":"advanced"},
-  {"id":"PREDATOR_WhiteShieldDragon_Quest","name":"狂暴化的艾基鲁迦","kind":"advanced"}
+  {
+    "id": "BOSS_PlantSlime_Flower",
+    "name": "突然变异的叶泥泥",
+    "kind": "advanced"
+  },
+  {
+    "id": "BOSS_WorldTreeDragon",
+    "name": "枯星龙 (头目)",
+    "kind": "advanced",
+    "en_name": "Alpha Astralym",
+    "variant": "alpha",
+    "version": "1.1"
+  },
+  {
+    "id": "BOSS_YakushimaBoss001",
+    "name": "克苏鲁之眼",
+    "kind": "advanced"
+  },
+  {
+    "id": "ChickenPal_Gold",
+    "name": "黄金皮皮鸡",
+    "kind": "advanced",
+    "en_name": "Golden Chikipi",
+    "variant": "normal",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_BlackGriffon",
+    "name": "维克托 & 异构格里芬 (高塔)",
+    "kind": "advanced",
+    "en_name": "Victor & Shadowbeak",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_BlackGriffon_2",
+    "name": "维克托 & 异构格里芬 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Victor & Shadowbeak (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_BlueSkyDragon",
+    "name": "苍璃 & 霄龙 (高塔)",
+    "kind": "advanced",
+    "en_name": "Auri & Shaolong",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_BlueSkyDragon_2",
+    "name": "苍璃 & 霄龙 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Auri & Shaolong (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_ElecPanda",
+    "name": "佐伊 & 暴电熊 (高塔)",
+    "kind": "advanced",
+    "en_name": "Zoe & Grizzbolt",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_ElecPanda_2",
+    "name": "佐伊 & 暴电熊 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Zoe & Grizzbolt (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_ElecPanda_Otomo",
+    "name": "佐伊 & 暴电熊 (伙伴)",
+    "kind": "advanced",
+    "en_name": "Zoe & Grizzbolt (Ally)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_Horus",
+    "name": "马库斯 & 荷鲁斯 (高塔)",
+    "kind": "advanced",
+    "en_name": "Marcus & Faleris",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_Horus_2",
+    "name": "马库斯 & 荷鲁斯 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Marcus & Faleris (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_LilyQueen",
+    "name": "莉莉 & 百合女王 (高塔)",
+    "kind": "advanced",
+    "en_name": "Lily & Lyleen",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_LilyQueen_2",
+    "name": "莉莉 & 百合女王 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Lily & Lyleen (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_MoonQueen",
+    "name": "纱夜 & 辉月伊 (高塔)",
+    "kind": "advanced",
+    "en_name": "Saya & Selyne",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_MoonQueen_2",
+    "name": "纱夜 & 辉月伊 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Saya & Selyne (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_SnowTigerBeastman",
+    "name": "比约恩 & 霜牙王 (高塔)",
+    "kind": "advanced",
+    "en_name": "Bjorn & Bastigor",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_SnowTigerBeastman_2",
+    "name": "比约恩 & 霜牙王 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Bjorn & Bastigor (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_ThunderDragonMan",
+    "name": "阿克塞尔 & 波鲁杰克斯 (高塔)",
+    "kind": "advanced",
+    "en_name": "Axel & Orserk",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_ThunderDragonMan_2",
+    "name": "阿克塞尔 & 波鲁杰克斯 (世界树强化)",
+    "kind": "advanced",
+    "en_name": "Axel & Orserk (Hard/World Tree)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_WorldTreeDragon",
+    "name": "泽娜拉 & 枯星龙 (高塔)",
+    "kind": "advanced",
+    "en_name": "Zenara & Astralym",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "GYM_WorldTreeDragon_2",
+    "name": "泽娜拉 & 枯星龙 (极难/强化)",
+    "kind": "advanced",
+    "en_name": "Zenara & Astralym (Hard/Extreme)",
+    "variant": "tower",
+    "version": "1.1"
+  },
+  {
+    "id": "PREDATOR_AmaterasuWolf",
+    "name": "狂暴化的苍焰狼",
+    "kind": "advanced",
+    "en_name": "Rampaging Kitsun",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Baphomet_Dark",
+    "name": "狂暴化的暗魔羊",
+    "kind": "advanced",
+    "en_name": "Rampaging Incineram Noct",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_BirdDragon",
+    "name": "狂暴化的烽歌龙",
+    "kind": "advanced",
+    "en_name": "Rampaging Vanwyrm",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_CandleGhost",
+    "name": "狂暴化的恐炬灵",
+    "kind": "advanced",
+    "en_name": "Rampaging Sootseer",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_DarkScorpion",
+    "name": "狂暴化的冥铠蝎",
+    "kind": "advanced",
+    "en_name": "Rampaging Menasting",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_DrillGame",
+    "name": "狂暴化的碎岩龟",
+    "kind": "advanced",
+    "en_name": "Rampaging Digtoise",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_FairyDragon",
+    "name": "狂暴化的精灵龙",
+    "kind": "advanced",
+    "en_name": "Rampaging Elphidran",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_FeatherOstrich",
+    "name": "狂暴化的战冠雀",
+    "kind": "advanced",
+    "en_name": "Rampaging Dazemu",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_FlowerDinosaur",
+    "name": "狂暴化的花冠龙",
+    "kind": "advanced",
+    "en_name": "Rampaging Dinossom",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_FlowerRabbit_Quest",
+    "name": "狂暴化的波娜兔",
+    "kind": "advanced",
+    "en_name": "Rampaging Flopie",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Garm",
+    "name": "狂暴化的猎狼",
+    "kind": "advanced",
+    "en_name": "Rampaging Direhowl",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Garm_Quest",
+    "name": "狂暴化的猎狼",
+    "kind": "advanced"
+  },
+  {
+    "id": "PREDATOR_GhostBeast",
+    "name": "狂暴化的噬魂兽",
+    "kind": "advanced",
+    "en_name": "Rampaging Maraith",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_GoldenHorse",
+    "name": "狂暴化的金驰兽",
+    "kind": "advanced",
+    "en_name": "Rampaging Gildane",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Gorilla",
+    "name": "狂暴化的铁拳猿",
+    "kind": "advanced",
+    "en_name": "Rampaging Gorirat",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_GrassMammoth_Ice",
+    "name": "狂暴化的雪猛犸",
+    "kind": "advanced",
+    "en_name": "Rampaging Mammorest Cryst",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_GrassMinotaur_Ice",
+    "name": "狂暴化的冰峰陶洛斯",
+    "kind": "advanced",
+    "en_name": "Rampaging Elgrove Cryst",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_GrassPanda",
+    "name": "狂暴化的叶胖达",
+    "kind": "advanced",
+    "en_name": "Rampaging Mossanda",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_GrimGirl",
+    "name": "狂暴化的幽恋娜",
+    "kind": "advanced",
+    "en_name": "Rampaging Splatterina",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_HadesBird_Electric",
+    "name": "狂暴化的雷鸣鸟",
+    "kind": "advanced",
+    "en_name": "Rampaging Helzephyr Lux",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Horus_Water",
+    "name": "狂暴化的伊西斯",
+    "kind": "advanced",
+    "en_name": "Rampaging Faleris Aqua",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_LazyDragon",
+    "name": "狂暴化的佩克龙",
+    "kind": "advanced",
+    "en_name": "Rampaging Relaxaurus",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Manticore_Dark",
+    "name": "狂暴化的狱阎王",
+    "kind": "advanced",
+    "en_name": "Rampaging Blazehowl Noct",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_MonochromeQueen",
+    "name": "狂暴化的墨罗娜",
+    "kind": "advanced",
+    "en_name": "Rampaging Solenne",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_MummyPal",
+    "name": "狂暴化的缚乃伊",
+    "kind": "advanced",
+    "en_name": "Rampaging Gildra",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_MushroomDragon",
+    "name": "狂暴化的菇咚",
+    "kind": "advanced",
+    "en_name": "Rampaging Shroomer",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_MysteryMask",
+    "name": "狂暴化的面惧",
+    "kind": "advanced",
+    "en_name": "Rampaging Omascul",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_NightBlueHorse",
+    "name": "狂暴化的夜冥驹",
+    "kind": "advanced",
+    "en_name": "Rampaging Starryon",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_PandaGirl",
+    "name": "狂暴化的莉芳",
+    "kind": "advanced",
+    "en_name": "Rampaging Leafan",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_PinkLizard",
+    "name": "狂暴化的博爱蜥",
+    "kind": "advanced",
+    "en_name": "Rampaging Lovander",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_PinkLizard_Quest",
+    "name": "狂暴化的博爱蜥",
+    "kind": "advanced"
+  },
+  {
+    "id": "PREDATOR_PurpleSpider",
+    "name": "狂暴化的桃蛛娘",
+    "kind": "advanced",
+    "en_name": "Rampaging Tarantriss",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_RedArmorBird",
+    "name": "狂暴化的燧火鸟",
+    "kind": "advanced",
+    "en_name": "Rampaging Ragnahawk",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_RedFlowerBird",
+    "name": "狂暴化的大红呱",
+    "kind": "advanced",
+    "en_name": "Rampaging Tropicaw",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Ronin_Dark",
+    "name": "狂暴化的鬼刃武士",
+    "kind": "advanced",
+    "en_name": "Rampaging Bushi Noct",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_ScorpionMan",
+    "name": "狂暴化的蛊刺妖",
+    "kind": "advanced",
+    "en_name": "Rampaging Prixter",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_SifuDog",
+    "name": "狂暴化的汪宗师",
+    "kind": "advanced",
+    "en_name": "Rampaging Dogen",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_SnakeGirl",
+    "name": "狂暴化的梅杜娜",
+    "kind": "advanced",
+    "en_name": "Rampaging Venusa",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Suzaku",
+    "name": "狂暴化的朱雀",
+    "kind": "advanced",
+    "en_name": "Rampaging Suzaku",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_ThunderDog",
+    "name": "狂暴化的霹雳犬",
+    "kind": "advanced",
+    "en_name": "Rampaging Rayhound",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Umihebi_Fire",
+    "name": "狂暴化的腾炎龙",
+    "kind": "advanced",
+    "en_name": "Rampaging Jormuntide Ignis",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Umihebi_Fire_Quest",
+    "name": "狂暴化的腾炎龙",
+    "kind": "advanced"
+  },
+  {
+    "id": "PREDATOR_VolcanicMonster_Ice",
+    "name": "狂暴化的寒霜兽",
+    "kind": "advanced",
+    "en_name": "Rampaging Reptyro Cryst",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_VolcanoDragon",
+    "name": "狂暴化的流焰龙",
+    "kind": "advanced",
+    "en_name": "Rampaging Moldron",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Werewolf_Ice",
+    "name": "狂暴化的霜镰魔",
+    "kind": "advanced",
+    "en_name": "Rampaging Loupmoon Cryst",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_WhiteShieldDragon_Quest",
+    "name": "狂暴化的艾基鲁迦",
+    "kind": "advanced"
+  },
+  {
+    "id": "PREDATOR_WhiteTiger_Ground",
+    "name": "狂暴化的金棘兽",
+    "kind": "advanced",
+    "en_name": "Rampaging Cryolinx Terra",
+    "variant": "predator"
+  },
+  {
+    "id": "PREDATOR_Yeti",
+    "name": "狂暴化的白绒雪怪",
+    "kind": "advanced",
+    "en_name": "Rampaging Wumpo",
+    "variant": "predator"
+  },
+  {
+    "id": "RAID_DarkMechaDragon",
+    "name": "杰诺多兰 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Xenolord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_DarkMechaDragon_2",
+    "name": "杰诺多兰 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Xenolord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_KingBahamut_Dragon",
+    "name": "殁殃 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Blazamut Ryu",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_KingBahamut_Dragon_2",
+    "name": "殁殃 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Blazamut Ryu",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_LegendDeer",
+    "name": "默世鹿 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Hartalis",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_LegendDeer_2",
+    "name": "默世鹿 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Hartalis",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_NightLady",
+    "name": "贝菈诺娃 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Bellanoir",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_NightLady_Dark",
+    "name": "贝菈露洁 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Bellanoir Libero",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_NightLady_Dark_2",
+    "name": "贝菈露洁 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Bellanoir Libero",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss001_Green",
+    "name": "克苏鲁真眼",
+    "kind": "advanced"
+  },
+  {
+    "id": "RAID_YakushimaBoss001_Green_2",
+    "name": "克苏鲁真眼 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid True Eye of Cthulhu",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss002",
+    "name": "月亮领主",
+    "kind": "advanced"
+  },
+  {
+    "id": "RAID_YakushimaBoss002_2",
+    "name": "月亮领主 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Moon Lord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss002_Hand_Left",
+    "name": "月亮领主 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Moon Lord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss002_Hand_Left_2",
+    "name": "月亮领主 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Moon Lord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss002_Hand_Right",
+    "name": "月亮领主 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Moon Lord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss002_Hand_Right_2",
+    "name": "月亮领主 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Moon Lord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss002_Head",
+    "name": "月亮领主 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Moon Lord",
+    "variant": "raid"
+  },
+  {
+    "id": "RAID_YakushimaBoss002_Head_2",
+    "name": "月亮领主 (突袭)",
+    "kind": "advanced",
+    "en_name": "Raid Moon Lord",
+    "variant": "raid"
+  },
+  {
+    "id": "WorldTreeDragon",
+    "name": "枯星龙",
+    "kind": "advanced",
+    "en_name": "Astralym",
+    "variant": "normal",
+    "version": "1.1"
+  }
 ]

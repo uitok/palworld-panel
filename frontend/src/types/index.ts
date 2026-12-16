@@ -538,6 +538,14 @@ export type PalDefenderPalGrant = components['schemas']['PalDefenderPalGrant'];
 export type PalDefenderGivePalsRequest = components['schemas']['PalDefenderGivePalsRequest'];
 export type PalDefenderGivePalTemplatesRequest = components['schemas']['PalDefenderGivePalTemplatesRequest'];
 export type PalDefenderGiveCustomPalsRequest = components['schemas']['PalDefenderGiveCustomPalsRequest'];
+export type PalDefenderPalEggGrant = components['schemas']['PalDefenderPalEggGrant'];
+export type PalDefenderGivePalEggsRequest = components['schemas']['PalDefenderGivePalEggsRequest'];
+export type PalDefenderGiveCustomPalEggsRequest = components['schemas']['PalDefenderGiveCustomPalEggsRequest'];
+export type PalDefenderSkillCatalogEntry = components['schemas']['PalDefenderSkillCatalogEntry'];
+export type PalDefenderSkillCatalog = components['schemas']['PalDefenderSkillCatalog'];
+export type PalDefenderSkinCatalogEntry = components['schemas']['PalDefenderSkinCatalogEntry'];
+export type PalDefenderPalImportRule = components['schemas']['PalDefenderPalImportRule'];
+export type PalDefenderPalRulesReport = components['schemas']['PalDefenderPalRulesReport'];
 export type PalDefenderPalTemplate = components['schemas']['PalDefenderPalTemplate'];
 export type PalDefenderExportedPalTemplateInfo = components['schemas']['PalDefenderExportedPalTemplateInfo'];
 export type PalDefenderExportPalsResult = components['schemas']['PalDefenderExportPalsResult'];
@@ -589,6 +597,19 @@ export interface PalDefenderGivePalsResult {
 
 export interface PalDefenderGivePalTemplatesResult {
   Granted: { PalTemplates: number };
+}
+
+export interface PalDefenderGivePalEggsResult {
+  Granted: { PalEggs: number };
+}
+
+export interface PalDefenderSkinCatalogResult {
+  items: PalDefenderSkinCatalogEntry[];
+  returned: number;
+  live_available: boolean;
+  live_error?: string;
+  catalog: PalDefenderRCONResult;
+  reference_url: string;
 }
 
 export interface PalDefenderPalTemplateInfo {

@@ -16,7 +16,11 @@ var allowedRootJSON = map[string]bool{
 	"catalog.zh-CN.json":           true,
 	"pals.zh-CN.json":              true,
 	"pals.advanced.zh-CN.json":     true,
+	"pals.meta.zh-CN.json":         true,
+	"passives.meta.zh-CN.json":     true,
 	"technologies.zh-CN.json":      true,
+	"skills.zh-CN.json":            true,
+	"skins.zh-CN.json":             true,
 	"item-collaborations.zh-CN.json": true,
 }
 

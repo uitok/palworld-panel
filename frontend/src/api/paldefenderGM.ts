@@ -8,6 +8,9 @@ import type {
   PalDefenderExportedPalTemplateInfo,
   PalDefenderExportPalsResult,
   PalDefenderGiveCustomPalsRequest,
+  PalDefenderGiveCustomPalEggsRequest,
+  PalDefenderGivePalEggsRequest,
+  PalDefenderGivePalEggsResult,
   PalDefenderGivePalsRequest,
   PalDefenderGivePalsResult,
   PalDefenderGivePalTemplatesRequest,
@@ -38,6 +41,11 @@ import type {
   PalDefenderTechnologyRequest,
   PalDefenderTechnologyResult,
   PalDefenderTechnologyCatalog,
+  PalDefenderPalRulesReport,
+  PalDefenderSkinCatalogEntry,
+  PalDefenderSkinCatalogResult,
+  PalDefenderSkillCatalog,
+  PalDefenderSkillCatalogEntry,
   PalDefenderTechnologyCatalogEntry,
   PalDefenderTeleportRequest,
   PalDefenderTechs,
@@ -206,12 +214,103 @@ const mapPalCatalog = (raw: unknown): PalDefenderPalCatalog => {
         const item = asRecord(rawItem);
         const id = String(item.id || '').trim();
         const name = String(item.name || '').trim();
+        if (!id || !name) return [];
         const kind = item.kind === 'standard' || item.kind === 'advanced' ? item.kind : undefined;
-        return id && name ? [{ id, name, kind, icon_url: item.icon_url ? String(item.icon_url) : undefined }] : [];
+        const rawWS = asRecord(item.max_work_suitability);
+        const maxWorkSuitability: Record<string, number> = {};
+        for (const [k, v] of Object.entries(rawWS)) {
+          const num = Number(v);
+          if (Number.isFinite(num) && num > 0) maxWorkSuitability[k] = num;
+        }
+        return [{
+          id,
+          name,
+          kind,
+          ...(item.en_name ? { en_name: String(item.en_name) } : {}),
+          ...(Array.isArray(item.aliases) ? { aliases: item.aliases.map(String) } : {}),
+          ...(typeof item.rank === 'number' ? { rank: item.rank } : {}),
+          ...(item.tier ? { tier: String(item.tier) } : {}),
+          ...(item.category ? { category: String(item.category) } : {}),
+          ...(item.description ? { description: String(item.description) } : {}),
+          ...(item.variant ? { variant: String(item.variant) } : {}),
+          ...(item.version ? { version: String(item.version) } : {}),
+          ...(item.icon_url ? { icon_url: String(item.icon_url) } : {}),
+          ...(Object.keys(maxWorkSuitability).length > 0 ? { max_work_suitability: maxWorkSuitability } : {}),
+        }];
       })
     : [];
   return { items, returned: Number(data.returned ?? items.length) };
 };
+
+const mapSkillCatalog = (raw: unknown): PalDefenderSkillCatalog => {
+  const data = asRecord(raw);
+  const items: PalDefenderSkillCatalogEntry[] = Array.isArray(data.items)
+    ? data.items.flatMap((rawItem) => {
+        const item = asRecord(rawItem);
+        const id = String(item.id || '').trim();
+        const name = String(item.name || '').trim();
+        if (!id || !name) return [];
+        return [{
+          id,
+          name,
+          element: String(item.element || 'Normal'),
+          power: Number(item.power || 0),
+          ...(item.en_name ? { en_name: String(item.en_name) } : {}),
+          ...(item.cool_time != null ? { cool_time: Number(item.cool_time) } : {}),
+          ...(item.exclusive_pal ? { exclusive_pal: String(item.exclusive_pal) } : {}),
+        }];
+      })
+    : [];
+  return { items, returned: Number(data.returned ?? items.length) };
+};
+
+const mapSkinCatalog = (raw: unknown): PalDefenderSkinCatalogResult => {
+  const data = asRecord(raw);
+  const catalog = mapRCONResult(data.catalog);
+  const items: PalDefenderSkinCatalogEntry[] = Array.isArray(data.items)
+    ? data.items.flatMap((rawItem) => {
+        const item = asRecord(rawItem);
+        const id = String(item.id || '').trim();
+        const name = String(item.name || '').trim();
+        if (!id || !name) return [];
+        return [{
+          id,
+          name,
+          ...(item.en_name ? { en_name: String(item.en_name) } : {}),
+          ...(item.pal_id ? { pal_id: String(item.pal_id) } : {}),
+          ...(item.pal_name ? { pal_name: String(item.pal_name) } : {}),
+          ...(item.version ? { version: String(item.version) } : {}),
+          ...(item.icon_url ? { icon_url: String(item.icon_url) } : {}),
+          ...(item.live_verified != null ? { live_verified: Boolean(item.live_verified) } : {}),
+        }];
+      })
+    : catalog.entries.map((entry) => ({ id: entry, name: entry }));
+  return {
+    items,
+    returned: Number(data.returned ?? items.length),
+    live_available: Boolean(data.live_available),
+    ...(data.live_error ? { live_error: String(data.live_error) } : {}),
+    catalog,
+    reference_url: String(data.reference_url || ''),
+  };
+};
+
+const defaultPalRulesReport = (): PalDefenderPalRulesReport => ({
+  configured: false,
+  safe_max_level: 80,
+  hard_max_level: 255,
+  max_passives: 4,
+  max_active_skills: 3,
+  max_normal_grant: 100,
+  max_custom_grant: 20,
+  max_egg_grant: 20,
+  anti_cheat: {
+    pal_stats_detection_enabled: true,
+    do_action_upon_illegal_pal_stats: '',
+    pal_stats_max_rank: 4,
+  },
+  source_files: [],
+});
 
 const mapTechnologyCatalog = (raw: unknown): PalDefenderTechnologyCatalog => {
   const data = asRecord(raw);
@@ -491,6 +590,20 @@ export const palDefenderGMApi = {
       { quiet: true, fallbackOnError: false },
     ),
 
+  givePalEggs: (identifier: string, request: PalDefenderGivePalEggsRequest, idempotencyKey?: string) =>
+    handleRequest<unknown, PalDefenderGivePalEggsResult>(
+      () => apiClient.post(`${playerPath(identifier)}/pal-eggs`, request, idempotencyConfig(idempotencyKey)),
+      { Granted: { PalEggs: 0 } },
+      { quiet: true, fallbackOnError: false },
+    ),
+
+  giveCustomPalEggs: (identifier: string, request: PalDefenderGiveCustomPalEggsRequest, idempotencyKey?: string) =>
+    handleRequest<unknown, PalDefenderGivePalEggsResult>(
+      () => apiClient.post(`${playerPath(identifier)}/custom-pal-eggs`, request, idempotencyConfig(idempotencyKey)),
+      { Granted: { PalEggs: 0 } },
+      { quiet: true, fallbackOnError: false },
+    ),
+
   releasePal: (identifier: string, request: PalDefenderReleasePalRequest, idempotencyKey?: string) =>
     handleRequest<unknown, PalDefenderRCONResult>(
       () => apiClient.post(`${playerPath(identifier)}/pals/release`, request, idempotencyConfig(idempotencyKey)),
@@ -634,11 +747,34 @@ export const palDefenderGMApi = {
     );
   },
 
-  skinCatalog: () =>
-    handleRequest<unknown, { catalog: PalDefenderRCONResult; reference_url: string }>(
-      () => apiClient.get('/security/paldefender/gm/catalog/skins'),
-      { catalog: { command: '', output: '', entries: [] }, reference_url: '' },
-      { map: (raw) => { const data = asRecord(raw); return { catalog: mapRCONResult(data.catalog), reference_url: String(data.reference_url || '') }; }, quiet: true, fallbackOnError: false },
+  skillCatalog: (query = '', element = '', limit = 5000) => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    if (element.trim()) params.set('element', element.trim());
+    params.set('limit', String(limit));
+    return handleRequest<unknown, PalDefenderSkillCatalog>(
+      () => apiClient.get(`/security/paldefender/gm/catalog/skills?${params.toString()}`),
+      { items: [], returned: 0 },
+      { map: mapSkillCatalog, quiet: true, fallbackOnError: false },
+    );
+  },
+
+  skinCatalog: (query = '', limit = 500) => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    params.set('limit', String(limit));
+    return handleRequest<unknown, PalDefenderSkinCatalogResult>(
+      () => apiClient.get(`/security/paldefender/gm/catalog/skins?${params.toString()}`),
+      { items: [], returned: 0, live_available: false, catalog: { command: '/getskinids', output: '', entries: [] }, reference_url: '' },
+      { map: mapSkinCatalog, quiet: true, fallbackOnError: false },
+    );
+  },
+
+  palRules: () =>
+    handleRequest<unknown, PalDefenderPalRulesReport>(
+      () => apiClient.get('/security/paldefender/gm/pal-rules'),
+      defaultPalRulesReport(),
+      { quiet: true, fallbackOnError: false },
     ),
 
   references: () =>

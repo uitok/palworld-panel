@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -14,6 +13,8 @@ type CatalogStats struct {
 	Items          int    `json:"items"`
 	Passives       int    `json:"passives"`
 	Technologies   int    `json:"technologies"`
+	Skills         int    `json:"skills"`
+	Skins          int    `json:"skins"`
 	OverlayActive  bool   `json:"overlay_active"`
 	OverlayVersion string `json:"overlay_version,omitempty"`
 }
@@ -30,6 +31,8 @@ func Stats() CatalogStats {
 		Items:          len(names.itemList),
 		Passives:       len(names.passiveList),
 		Technologies:   len(names.techList),
+		Skills:         len(names.skillList),
+		Skins:          len(names.skinList),
 		OverlayActive:  overlayVersion != "",
 		OverlayVersion: overlayVersion,
 	}
@@ -89,16 +92,15 @@ func buildCatalogWithOverlay(dir string) (normalizedCatalog, string, error) {
 		base.Passives = map[string]string{}
 	}
 	var over catalog
-	hasOverlayCatalog, err := readOptionalJSON(filepath.Join(dir, "catalog.zh-CN.json"), &over)
-	if err != nil {
+	if ok, err := readOptionalJSON(filepath.Join(dir, "catalog.zh-CN.json"), &over); err != nil {
 		return normalizedCatalog{}, "", fmt.Errorf("catalog.zh-CN.json: %w", err)
-	}
-	if hasOverlayCatalog {
+	} else if ok {
 		mergeStringMap(base.Pals, over.Pals)
 		mergeStringMap(base.Items, over.Items)
 		mergeStringMap(base.ItemIcons, over.ItemIcons)
 		mergeStringMap(base.Passives, over.Passives)
 	}
+
 	var collabBase []collaborationItemEntry
 	if err := json.Unmarshal(itemCollaborationsJSON, &collabBase); err != nil {
 		return normalizedCatalog{}, "", err
@@ -109,12 +111,33 @@ func buildCatalogWithOverlay(dir string) (normalizedCatalog, string, error) {
 	} else if ok {
 		collabBase = append(collabBase, collabOver...)
 	}
-	collaborations := make(map[string]string, len(collabBase))
-	for _, item := range collabBase {
-		if key := normalize(item.ID); key != "" {
-			collaborations[key] = strings.TrimSpace(item.Collaboration)
+
+	var palMeta map[string]palMetaEntry
+	if err := json.Unmarshal(palMetaJSON, &palMeta); err != nil {
+		return normalizedCatalog{}, "", err
+	}
+	var palMetaOver map[string]palMetaEntry
+	if ok, err := readOptionalJSON(filepath.Join(dir, "pals.meta.zh-CN.json"), &palMetaOver); err != nil {
+		return normalizedCatalog{}, "", fmt.Errorf("pals.meta.zh-CN.json: %w", err)
+	} else if ok {
+		for k, v := range palMetaOver {
+			palMeta[k] = v
 		}
 	}
+
+	var passiveMeta map[string]passiveMetaEntry
+	if err := json.Unmarshal(passiveMetaJSON, &passiveMeta); err != nil {
+		return normalizedCatalog{}, "", err
+	}
+	var passiveMetaOver map[string]passiveMetaEntry
+	if ok, err := readOptionalJSON(filepath.Join(dir, "passives.meta.zh-CN.json"), &passiveMetaOver); err != nil {
+		return normalizedCatalog{}, "", fmt.Errorf("passives.meta.zh-CN.json: %w", err)
+	} else if ok {
+		for k, v := range passiveMetaOver {
+			passiveMeta[k] = v
+		}
+	}
+
 	var stdPals, advPals []PalEntry
 	if err := json.Unmarshal(palCatalogJSON, &stdPals); err != nil {
 		return normalizedCatalog{}, "", err
@@ -133,33 +156,7 @@ func buildCatalogWithOverlay(dir string) (normalizedCatalog, string, error) {
 	} else if ok {
 		advPals = mergePalEntries(advPals, overAdvPals)
 	}
-	return finalizeOverlayCatalog(dir, base, collaborations, stdPals, advPals)
-}
 
-func finalizeOverlayCatalog(dir string, source catalog, collaborations map[string]string, stdPals, advPals []PalEntry) (normalizedCatalog, string, error) {
-	itemList := make([]ItemEntry, 0, len(source.Items))
-	for id, name := range source.Items {
-		id = strings.TrimSpace(id)
-		name = strings.TrimSpace(name)
-		if id != "" && name != "" {
-			itemList = append(itemList, ItemEntry{
-				ID: id, Name: name, Icon: strings.TrimSpace(source.ItemIcons[id]), Collaboration: collaborations[normalize(id)],
-			})
-		}
-	}
-	palList := append(normalizePalEntries(stdPals, "standard"), normalizePalEntries(advPals, "advanced")...)
-	palNames := make(map[string]string, len(palList))
-	for _, pal := range palList {
-		palNames[pal.ID] = pal.Name
-	}
-	passiveList := make([]PassiveEntry, 0, len(source.Passives))
-	for id, name := range source.Passives {
-		id = strings.TrimSpace(id)
-		name = strings.TrimSpace(name)
-		if id != "" && name != "" {
-			passiveList = append(passiveList, PassiveEntry{ID: id, Name: name})
-		}
-	}
 	var techBase []TechnologyEntry
 	if err := json.Unmarshal(technologyCatalogJSON, &techBase); err != nil {
 		return normalizedCatalog{}, "", err
@@ -170,10 +167,28 @@ func finalizeOverlayCatalog(dir string, source catalog, collaborations map[strin
 	} else if ok {
 		techBase = mergeTechnologyEntries(techBase, techOver)
 	}
-	techList := normalizeTechnologyEntries(techBase)
-	sort.Slice(itemList, func(i, j int) bool { return strings.ToLower(itemList[i].ID) < strings.ToLower(itemList[j].ID) })
-	sort.Slice(palList, func(i, j int) bool { return strings.ToLower(palList[i].ID) < strings.ToLower(palList[j].ID) })
-	sort.Slice(passiveList, func(i, j int) bool { return strings.ToLower(passiveList[i].ID) < strings.ToLower(passiveList[j].ID) })
+
+	var skillBase []SkillEntry
+	if err := json.Unmarshal(skillCatalogJSON, &skillBase); err != nil {
+		return normalizedCatalog{}, "", err
+	}
+	var skillOver []SkillEntry
+	if ok, err := readOptionalJSON(filepath.Join(dir, "skills.zh-CN.json"), &skillOver); err != nil {
+		return normalizedCatalog{}, "", fmt.Errorf("skills.zh-CN.json: %w", err)
+	} else if ok {
+		skillBase = mergeSkillEntries(skillBase, skillOver)
+	}
+
+	var skinBase []SkinEntry
+	if err := json.Unmarshal(skinCatalogJSON, &skinBase); err != nil {
+		return normalizedCatalog{}, "", err
+	}
+	var skinOver []SkinEntry
+	if ok, err := readOptionalJSON(filepath.Join(dir, "skins.zh-CN.json"), &skinOver); err != nil {
+		return normalizedCatalog{}, "", fmt.Errorf("skins.zh-CN.json: %w", err)
+	} else if ok {
+		skinBase = mergeSkinEntries(skinBase, skinOver)
+	}
 
 	var manifest overlayManifest
 	_, _ = readOptionalJSON(filepath.Join(dir, "manifest.json"), &manifest)
@@ -181,11 +196,8 @@ func finalizeOverlayCatalog(dir string, source catalog, collaborations map[strin
 	if version == "" {
 		version = "custom"
 	}
-	return normalizedCatalog{
-		pals: normalizeKeys(palNames), breedingPals: normalizeKeys(source.Pals),
-		items: normalizeKeys(source.Items), passives: normalizeKeys(source.Passives),
-		itemList: itemList, palList: palList, passiveList: passiveList, techList: techList,
-	}, version, nil
+	merged := assembleNormalizedCatalog(base, collabBase, palMeta, passiveMeta, stdPals, advPals, techBase, skillBase, skinBase)
+	return merged, version, nil
 }
 
 func readOptionalJSON(path string, target any) (bool, error) {
@@ -236,6 +248,48 @@ func mergePalEntries(base, overlay []PalEntry) []PalEntry {
 func mergeTechnologyEntries(base, overlay []TechnologyEntry) []TechnologyEntry {
 	index := make(map[string]int, len(base))
 	out := append([]TechnologyEntry(nil), base...)
+	for i, item := range out {
+		index[normalize(item.ID)] = i
+	}
+	for _, item := range overlay {
+		key := normalize(item.ID)
+		if key == "" {
+			continue
+		}
+		if pos, ok := index[key]; ok {
+			out[pos] = item
+		} else {
+			index[key] = len(out)
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func mergeSkillEntries(base, overlay []SkillEntry) []SkillEntry {
+	index := make(map[string]int, len(base))
+	out := append([]SkillEntry(nil), base...)
+	for i, item := range out {
+		index[normalize(strings.TrimPrefix(item.ID, "EPalWazaID::"))] = i
+	}
+	for _, item := range overlay {
+		key := normalize(strings.TrimPrefix(item.ID, "EPalWazaID::"))
+		if key == "" {
+			continue
+		}
+		if pos, ok := index[key]; ok {
+			out[pos] = item
+		} else {
+			index[key] = len(out)
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func mergeSkinEntries(base, overlay []SkinEntry) []SkinEntry {
+	index := make(map[string]int, len(base))
+	out := append([]SkinEntry(nil), base...)
 	for i, item := range out {
 		index[normalize(item.ID)] = i
 	}

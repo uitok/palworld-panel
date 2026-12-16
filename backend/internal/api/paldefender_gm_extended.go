@@ -106,6 +106,28 @@ func (s *Server) palDefenderGMGiveCustomPals(c *gin.Context) {
 	})
 }
 
+func (s *Server) palDefenderGMGivePalEggs(c *gin.Context) {
+	var request paldefender.GivePalEggsRequest
+	if err := bindPalDefenderGMJSON(c, &request); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	s.runPalDefenderGMWrite(c, request, func(ctx context.Context) (any, error) {
+		return s.defender.RESTGivePalEggs(ctx, c.Param("id"), request)
+	})
+}
+
+func (s *Server) palDefenderGMGiveCustomPalEggs(c *gin.Context) {
+	var request paldefender.GiveCustomPalEggsRequest
+	if err := bindPalDefenderGMJSON(c, &request); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	s.runPalDefenderGMWrite(c, request, func(ctx context.Context) (any, error) {
+		return s.defender.RESTGiveCustomPalEggs(ctx, c.Param("id"), request)
+	})
+}
+
 func (s *Server) palDefenderGMReleasePal(c *gin.Context) {
 	var request paldefender.ReleasePalRequest
 	if err := bindPalDefenderGMJSON(c, &request); err != nil {
@@ -215,6 +237,16 @@ func (s *Server) palDefenderGMPassiveCatalog(c *gin.Context) {
 	ok(c, gin.H{"items": items, "returned": len(items)})
 }
 
+func (s *Server) palDefenderGMSkillCatalog(c *gin.Context) {
+	limit, err := parseGMCatalogLimit(c)
+	if err != nil {
+		fail(c, http.StatusBadRequest, "invalid_limit", err.Error())
+		return
+	}
+	items := pallocalize.SearchSkills(c.Query("q"), c.Query("element"), limit)
+	ok(c, gin.H{"items": items, "returned": len(items)})
+}
+
 func parseGMCatalogLimit(c *gin.Context) (int, error) {
 	limit, err := strconv.Atoi(c.DefaultQuery("limit", "100"))
 	if err != nil || limit < 1 || limit > 5000 {
@@ -224,12 +256,50 @@ func parseGMCatalogLimit(c *gin.Context) (int, error) {
 }
 
 func (s *Server) palDefenderGMSkinCatalog(c *gin.Context) {
-	response, err := s.defender.RCONSkinCatalog(c.Request.Context())
+	limit := 500
+	if rawLimit := c.Query("limit"); rawLimit != "" {
+		parsed, err := parseGMCatalogLimit(c)
+		if err != nil {
+			fail(c, http.StatusBadRequest, "invalid_limit", err.Error())
+			return
+		}
+		limit = parsed
+	}
+	rconResp, rconErr := s.defender.RCONSkinCatalog(c.Request.Context())
+	liveAvailable := rconErr == nil
+	liveError := ""
+	var liveEntries []string
+	if rconErr != nil {
+		liveError = rconErr.Error()
+		rconResp = paldefender.RCONResult{Command: "/getskinids", Output: "", Entries: []string{}}
+	} else {
+		liveEntries = rconResp.Entries
+	}
+	items := pallocalize.MergeLiveSkins(liveEntries, c.Query("q"), limit)
+	if len(rconResp.Entries) == 0 {
+		fallbackEntries := make([]string, 0, len(items))
+		for _, item := range items {
+			fallbackEntries = append(fallbackEntries, item.ID)
+		}
+		rconResp.Entries = fallbackEntries
+	}
+	ok(c, gin.H{
+		"items":          items,
+		"returned":       len(items),
+		"live_available": liveAvailable,
+		"live_error":     liveError,
+		"catalog":        rconResp,
+		"reference_url":  "https://paldb.cc/cn/Pal_Dressing_Facility",
+	})
+}
+
+func (s *Server) palDefenderGMPalRules(c *gin.Context) {
+	rules, err := s.defender.ReadPalRules()
 	if err != nil {
 		failPalDefenderGM(c, err)
 		return
 	}
-	ok(c, gin.H{"catalog": response, "reference_url": "https://paldeck.cc/pals"})
+	ok(c, rules)
 }
 
 func (s *Server) palDefenderGMReferences(c *gin.Context) {

@@ -1,0 +1,416 @@
+[
+  {
+    "id": "ClownRabbit_Skin001",
+    "name": "仙境拉比耶尔",
+    "en_name": "Dupin in Wonderland",
+    "pal_id": "ClownRabbit",
+    "pal_name": "拉比耶尔",
+    "version": "1.1",
+    "icon_url": "/assets/pals/clownrabbit.png"
+  },
+  {
+    "id": "DreamDemon_Skin001",
+    "name": "闪耀寐魔",
+    "en_name": "Sparkling Daedream",
+    "pal_id": "DreamDemon",
+    "pal_name": "寐魔",
+    "version": "1.1",
+    "icon_url": "/assets/pals/dreamdemon.png"
+  },
+  {
+    "id": "GhostBlackCat_Skin001",
+    "name": "甜梦念影喵",
+    "en_name": "Sweet Dreams Wispaw",
+    "pal_id": "GhostBlackCat",
+    "pal_name": "念影喵",
+    "version": "1.1",
+    "icon_url": "/assets/pals/ghostblackcat.png"
+  },
+  {
+    "id": "GhostDragon_Fire_Skin001",
+    "name": "绯翼夜皇狱熙龙",
+    "en_name": "Crimson-Winged Nightlord Eidrolon Ignis",
+    "pal_id": "GhostDragon_Fire",
+    "pal_name": "狱熙龙",
+    "version": "1.1",
+    "icon_url": "/assets/pals/ghostdragon_fire.png"
+  },
+  {
+    "id": "GhostDragon_Skin001",
+    "name": "苍翼天翔灵曦龙",
+    "en_name": "Azure-Winged Skyrunner Eidrolon",
+    "pal_id": "GhostDragon",
+    "pal_name": "灵曦龙",
+    "version": "1.1",
+    "icon_url": "/assets/pals/ghostdragon.png"
+  },
+  {
+    "id": "GrassGolem_Dark_Skin001",
+    "name": "暗黑合体咒心岩傀",
+    "en_name": "Dark Fusion Dualith Noct",
+    "pal_id": "GrassGolem_Dark",
+    "pal_name": "咒心岩傀",
+    "version": "1.1",
+    "icon_url": "/assets/pals/grassgolem_dark.png"
+  },
+  {
+    "id": "GrassGolem_Skin001",
+    "name": "力量合体双心岩傀",
+    "en_name": "Power Fusion Dualith",
+    "pal_id": "GrassGolem",
+    "pal_name": "双心岩傀",
+    "version": "1.1",
+    "icon_url": "/assets/pals/grassgolem.png"
+  },
+  {
+    "id": "IceHorse_Skin001",
+    "name": "贵族唤冬兽",
+    "en_name": "Noble Frostallion",
+    "pal_id": "IceHorse",
+    "pal_name": "唤冬兽",
+    "version": "1.1",
+    "icon_url": "/assets/pals/icehorse.png"
+  },
+  {
+    "id": "LeafMomonga_Skin001",
+    "name": "救援队达鼠泥",
+    "en_name": "Rescue Squad Herbil",
+    "pal_id": "LeafMomonga",
+    "pal_name": "达鼠泥",
+    "version": "1.1",
+    "icon_url": "/assets/pals/leafmomonga.png"
+  },
+  {
+    "id": "LilyQueen_Skin001",
+    "name": "下午茶百合女王",
+    "en_name": "Teatime Lyleen",
+    "pal_id": "LilyQueen",
+    "pal_name": "百合女王",
+    "version": "1.1",
+    "icon_url": "/assets/pals/lilyqueen.png"
+  },
+  {
+    "id": "Mutant_Skin001",
+    "name": "赛博秘斯媞雅",
+    "en_name": "Cyber Lunaris",
+    "pal_id": "Mutant",
+    "pal_name": "秘斯媞雅",
+    "version": "1.1",
+    "icon_url": "/assets/pals/mutant.png"
+  },
+  {
+    "id": "NegativeKoala_Skin002",
+    "name": "社畜瞅什魔",
+    "en_name": "Wage Slave Depresso",
+    "pal_id": "NegativeKoala",
+    "pal_name": "瞅什魔",
+    "version": "1.1",
+    "icon_url": "/assets/pals/negativekoala.png"
+  },
+  {
+    "id": "PandaGirl_Skin001",
+    "name": "功夫莉芳",
+    "en_name": "Kung Fu Leafan",
+    "pal_id": "PandaGirl",
+    "pal_name": "莉芳",
+    "version": "1.1",
+    "icon_url": "/assets/pals/pandagirl.png"
+  },
+  {
+    "id": "PinkCat_Skin002",
+    "name": "幼儿园捣蛋猫",
+    "en_name": "Kindergarten Cattiva",
+    "pal_id": "PinkCat",
+    "pal_name": "捣蛋猫",
+    "version": "1.1",
+    "icon_url": "/assets/pals/pinkcat.png"
+  },
+  {
+    "id": "PurpleSpider_Skin001",
+    "name": "朋克摇滚桃蛛娘",
+    "en_name": "Punk Rock Tarantriss",
+    "pal_id": "PurpleSpider",
+    "pal_name": "桃蛛娘",
+    "version": "1.1",
+    "icon_url": "/assets/pals/purplespider.png"
+  },
+  {
+    "id": "SamuraiDog_Skin001",
+    "name": "浪人宗铭丸",
+    "en_name": "Ronin Pupperai",
+    "pal_id": "SamuraiDog",
+    "pal_name": "宗铭丸",
+    "version": "1.1",
+    "icon_url": "/assets/pals/samuraidog.png"
+  },
+  {
+    "id": "Sekhmet_Skin001",
+    "name": "舞娘塞赫麦特",
+    "en_name": "Dancer Sekhmet",
+    "pal_id": "Sekhmet",
+    "pal_name": "塞赫麦特",
+    "version": "1.1",
+    "icon_url": "/assets/pals/sekhmet.png"
+  },
+  {
+    "id": "SheepBall_Skin001",
+    "name": "绅士棉悠悠",
+    "en_name": "Dapper Lamball",
+    "pal_id": "SheepBall",
+    "pal_name": "棉悠悠",
+    "version": "1.1",
+    "icon_url": "/assets/pals/sheepball.png"
+  },
+  {
+    "id": "ThunderDragonMan_Skin001",
+    "name": "过载波鲁杰克斯",
+    "en_name": "Overcharged Orserk",
+    "pal_id": "ThunderDragonMan",
+    "pal_name": "波鲁杰克斯",
+    "version": "1.1",
+    "icon_url": "/assets/pals/thunderdragonman.png"
+  },
+  {
+    "id": "ThunderFluffyBird_Skin001",
+    "name": "飞吧！雷云鹫",
+    "en_name": "Fly! Fly! Dynamoff",
+    "pal_id": "ThunderFluffyBird",
+    "pal_name": "雷云鹫",
+    "version": "1.1",
+    "icon_url": "/assets/pals/thunderfluffybird.png"
+  },
+  {
+    "id": "WingGolem_Fire_Skin001",
+    "name": "元帅丹烽",
+    "en_name": "Marshal Knocklem Ignis",
+    "pal_id": "WingGolem_Fire",
+    "pal_name": "丹烽",
+    "version": "1.1",
+    "icon_url": "/assets/pals/winggolem_fire.png"
+  },
+  {
+    "id": "WingGolem_Skin001",
+    "name": "指挥官泰锋",
+    "en_name": "Commander Knocklem",
+    "pal_id": "WingGolem",
+    "pal_name": "泰锋",
+    "version": "1.1",
+    "icon_url": "/assets/pals/winggolem.png"
+  },
+  {
+    "id": "Anubis_Skin001",
+    "name": "沙漠之王阿努比斯",
+    "en_name": "Desert King Anubis",
+    "pal_id": "Anubis",
+    "pal_name": "阿努比斯",
+    "version": "1.0",
+    "icon_url": "/assets/pals/anubis.png"
+  },
+  {
+    "id": "BlackGriffon_Skin001",
+    "name": "白羽异构格里芬",
+    "en_name": "White Shadowbeak",
+    "pal_id": "BlackGriffon",
+    "pal_name": "异构格里芬",
+    "version": "1.0",
+    "icon_url": "/assets/pals/blackgriffon.png"
+  },
+  {
+    "id": "CatMage_Skin001",
+    "name": "眼镜暗巫猫",
+    "en_name": "Spectacled Katress",
+    "pal_id": "CatMage",
+    "pal_name": "暗巫猫",
+    "version": "1.0",
+    "icon_url": "/assets/pals/catmage.png"
+  },
+  {
+    "id": "Human_GrassBoss_Skin001",
+    "name": "佐伊的万圣节服装",
+    "en_name": "Zoe's Halloween Costume",
+    "pal_id": "Human_GrassBoss",
+    "pal_name": "佐伊",
+    "version": "1.0",
+    "icon_url": "/assets/pals/human_grassboss.png"
+  },
+  {
+    "id": "Human_GYM_ElecPanda_Otomo_Skin001",
+    "name": "佐伊的万圣节服装 (佐伊 & 暴电熊)",
+    "en_name": "Zoe & Grizzbolt Halloween Costume",
+    "pal_id": "GYM_ElecPanda_Otomo",
+    "pal_name": "佐伊 & 暴电熊",
+    "version": "1.0",
+    "icon_url": "/assets/pals/gym_elecpanda_otomo.png"
+  },
+  {
+    "id": "IceHorse_Skin002",
+    "name": "皇家唤冬兽",
+    "en_name": "Royal Frostallion",
+    "pal_id": "IceHorse",
+    "pal_name": "唤冬兽",
+    "version": "1.0",
+    "icon_url": "/assets/pals/icehorse.png"
+  },
+  {
+    "id": "JetDragon_Skin001",
+    "name": "赛博风空涡龙",
+    "en_name": "Cyber Jetragon",
+    "pal_id": "JetDragon",
+    "pal_name": "空涡龙",
+    "version": "1.0",
+    "icon_url": "/assets/pals/jetdragon.png"
+  },
+  {
+    "id": "KendoFrog_Skin001",
+    "name": "万圣节武道蛙",
+    "en_name": "Halloween Croajiro",
+    "pal_id": "KendoFrog",
+    "pal_name": "武道蛙",
+    "version": "1.0",
+    "icon_url": "/assets/pals/kendofrog.png"
+  },
+  {
+    "id": "LazyDragon_Skin001",
+    "name": "土豪金佩克龙",
+    "en_name": "Golden Relaxaurus",
+    "pal_id": "LazyDragon",
+    "pal_name": "佩克龙",
+    "version": "1.0",
+    "icon_url": "/assets/pals/lazydragon.png"
+  },
+  {
+    "id": "LilyQueen_Dark_Skin002",
+    "name": "花开富贵黑月女王",
+    "en_name": "Fortune-Bringer Lyleen Noct",
+    "pal_id": "LilyQueen_Dark",
+    "pal_name": "黑月女王",
+    "version": "1.0",
+    "icon_url": "/assets/pals/lilyqueen_dark.png"
+  },
+  {
+    "id": "LilyQueen_Skin002",
+    "name": "福到迎春百合女王",
+    "en_name": "Fortune-Bringer Lyleen",
+    "pal_id": "LilyQueen",
+    "pal_name": "百合女王",
+    "version": "1.0",
+    "icon_url": "/assets/pals/lilyqueen.png"
+  },
+  {
+    "id": "NegativeKoala_Skin001",
+    "name": "彻夜狂欢瞅什魔",
+    "en_name": "Party Night Depresso",
+    "pal_id": "NegativeKoala",
+    "pal_name": "瞅什魔",
+    "version": "1.0",
+    "icon_url": "/assets/pals/negativekoala.png"
+  },
+  {
+    "id": "Penguin_Skin001",
+    "name": "海盗企丸丸",
+    "en_name": "Pirate Pengullet",
+    "pal_id": "Penguin",
+    "pal_name": "企丸丸",
+    "version": "1.0",
+    "icon_url": "/assets/pals/penguin.png"
+  },
+  {
+    "id": "PinkCat_Skin001",
+    "name": "墨镜捣蛋猫",
+    "en_name": "Sunglasses Cattiva",
+    "pal_id": "PinkCat",
+    "pal_name": "捣蛋猫",
+    "version": "1.0",
+    "icon_url": "/assets/pals/pinkcat.png"
+  },
+  {
+    "id": "PinkCat_Skin003",
+    "name": "万圣节捣蛋猫",
+    "en_name": "Halloween Cattiva",
+    "pal_id": "PinkCat",
+    "pal_name": "捣蛋猫",
+    "version": "1.0",
+    "icon_url": "/assets/pals/pinkcat.png"
+  },
+  {
+    "id": "PinkCat_Skin004",
+    "name": "招财捣蛋猫",
+    "en_name": "Lucky Cattiva",
+    "pal_id": "PinkCat",
+    "pal_name": "捣蛋猫",
+    "version": "1.0",
+    "icon_url": "/assets/pals/pinkcat.png"
+  },
+  {
+    "id": "PlantSlime_Skin001",
+    "name": "甜点叶泥泥",
+    "en_name": "Pudding à la Gumoss",
+    "pal_id": "PlantSlime",
+    "pal_name": "叶泥泥",
+    "version": "1.0",
+    "icon_url": "/assets/pals/plantslime.png"
+  },
+  {
+    "id": "SkyDragon_Skin001",
+    "name": "水手服天羽龙",
+    "en_name": "Sailor Quivern",
+    "pal_id": "SkyDragon",
+    "pal_name": "天羽龙",
+    "version": "1.0",
+    "icon_url": "/assets/pals/skydragon.png"
+  },
+  {
+    "id": "WeaselDragon_Fire_Skin002",
+    "name": "冬装桃旋鼬",
+    "en_name": "Winter Style Chillet Ignis",
+    "pal_id": "WeaselDragon_Fire",
+    "pal_name": "桃旋鼬",
+    "version": "1.0",
+    "icon_url": "/assets/pals/weaseldragon_fire.png"
+  },
+  {
+    "id": "WeaselDragon_Fire_Skin003",
+    "name": "舞狮桃旋鼬",
+    "en_name": "Lion-Dancer Chillet Ignis",
+    "pal_id": "WeaselDragon_Fire",
+    "pal_name": "桃旋鼬",
+    "version": "1.0",
+    "icon_url": "/assets/pals/weaseldragon_fire.png"
+  },
+  {
+    "id": "WeaselDragon_Skin001",
+    "name": "鼬鼬夏日",
+    "en_name": "Summer Chillet",
+    "pal_id": "WeaselDragon",
+    "pal_name": "疾旋鼬",
+    "version": "1.0",
+    "icon_url": "/assets/pals/weaseldragon.png"
+  },
+  {
+    "id": "WeaselDragon_Skin002",
+    "name": "冬装疾旋鼬",
+    "en_name": "Winter Style Chillet",
+    "pal_id": "WeaselDragon",
+    "pal_name": "疾旋鼬",
+    "version": "1.0",
+    "icon_url": "/assets/pals/weaseldragon.png"
+  },
+  {
+    "id": "WeaselDragon_Skin003",
+    "name": "舞狮疾旋鼬",
+    "en_name": "Lion-Dancer Chillet",
+    "pal_id": "WeaselDragon",
+    "pal_name": "疾旋鼬",
+    "version": "1.0",
+    "icon_url": "/assets/pals/weaseldragon.png"
+  },
+  {
+    "id": "WeaselDragon_Skin004",
+    "name": "王冠疾旋鼬",
+    "en_name": "Crown Chillet",
+    "pal_id": "WeaselDragon",
+    "pal_name": "疾旋鼬",
+    "version": "1.0",
+    "icon_url": "/assets/pals/weaseldragon.png"
+  }
+]

@@ -708,12 +708,20 @@ export interface components {
       "player_id"?: string;
     };
     "PalDefenderGMWorldResult": Record<string, unknown>;
+    "PalDefenderGiveCustomPalEggsRequest": {
+      "Count": number;
+      "EggID": string;
+      "Template": components["schemas"]["PalDefenderPalTemplate"];
+    };
     "PalDefenderGiveCustomPalsRequest": {
       "Count": number;
       "Template": components["schemas"]["PalDefenderPalTemplate"];
     };
     "PalDefenderGiveItemsRequest": {
       "Items": Array<components["schemas"]["PalDefenderItemGrant"]>;
+    };
+    "PalDefenderGivePalEggsRequest": {
+      "PalEggs": Array<components["schemas"]["PalDefenderPalEggGrant"]>;
     };
     "PalDefenderGivePalTemplatesRequest": {
       "PalTemplates": Array<string>;
@@ -786,14 +794,65 @@ export interface components {
       "returned": number;
     };
     "PalDefenderPalCatalogEntry": {
+      "aliases"?: Array<string>;
+      "category"?: string;
+      "description"?: string;
+      "en_name"?: string;
       "icon_url"?: string;
       "id": string;
       "kind"?: "standard" | "advanced";
+      "max_work_suitability"?: Record<string, number>;
       "name": string;
+      "rank"?: number;
+      "tier"?: string;
+      "variant"?: string;
+      "version"?: string;
+    };
+    "PalDefenderPalEggGrant": {
+      "EggID": string;
+      "Level"?: number;
+      "PalID"?: string;
+      "PalTemplate"?: string;
     };
     "PalDefenderPalGrant": {
       "Level": number;
       "PalID": string;
+    };
+    "PalDefenderPalImportRule": {
+      "AllowGenderNone"?: boolean;
+      "AllowedPalIDs"?: Array<string>;
+      "BanIfPalIsImpossible"?: boolean;
+      "BannedPalIDs"?: Array<string>;
+      "ConditionMode"?: string;
+      "Disabled"?: boolean;
+      "DisallowedPassives"?: Array<string>;
+      "DisallowedPassivesAction"?: string;
+      "IVs"?: Record<string, number>;
+      "MaxLevel"?: number;
+      "MaxRank"?: number;
+      "MaxValueLimitAction"?: string;
+      "PalSelectionMode"?: string;
+      "PalSouls"?: Record<string, number>;
+      "RequiredCaptureCount"?: number;
+    };
+    "PalDefenderPalRulesReport": {
+      "anti_cheat": {
+        "do_action_upon_illegal_pal_stats": string;
+        "pal_stats_detection_enabled": boolean;
+        "pal_stats_max_rank": number;
+      };
+      "configured": boolean;
+      "default_rule"?: components["schemas"]["PalDefenderPalImportRule"];
+      "hard_max_level": number;
+      "max_active_skills": number;
+      "max_custom_grant": number;
+      "max_egg_grant": number;
+      "max_normal_grant": number;
+      "max_passives": number;
+      "pal_overrides"?: Record<string, components["schemas"]["PalDefenderPalImportRule"]>;
+      "safe_max_level": number;
+      "source_files": Array<string>;
+      "warnings"?: Array<string>;
     };
     "PalDefenderPalTemplate": {
       "ActiveSkills"?: Array<string>;
@@ -865,6 +924,29 @@ export interface components {
     };
     "PalDefenderRemoveItemsRequest": {
       "Items": Array<components["schemas"]["PalDefenderItemGrant"]>;
+    };
+    "PalDefenderSkillCatalog": {
+      "items": Array<components["schemas"]["PalDefenderSkillCatalogEntry"]>;
+      "returned": number;
+    };
+    "PalDefenderSkillCatalogEntry": {
+      "cool_time"?: number;
+      "element": string;
+      "en_name"?: string;
+      "exclusive_pal"?: string;
+      "id": string;
+      "name": string;
+      "power": number;
+    };
+    "PalDefenderSkinCatalogEntry": {
+      "en_name"?: string;
+      "icon_url"?: string;
+      "id": string;
+      "live_verified"?: boolean;
+      "name": string;
+      "pal_id"?: string;
+      "pal_name"?: string;
+      "version"?: string;
     };
     "PalDefenderTechnologyCatalog": {
       "items": Array<components["schemas"]["PalDefenderTechnologyCatalogEntry"]>;
