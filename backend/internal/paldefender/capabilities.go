@@ -15,6 +15,10 @@ import (
 
 type CapabilitiesReport struct {
 	Installed       bool            `json:"installed"`
+	Disabled        bool            `json:"disabled"`
+	Degraded        bool            `json:"degraded"`
+	ScanErrors      []string        `json:"scan_errors,omitempty"`
+	IncompatibleReason string       `json:"incompatible_reason,omitempty"`
 	LoadVerified    bool            `json:"load_verified"`
 	RESTEnabled     bool            `json:"rest_enabled"`
 	RESTReachable   bool            `json:"rest_reachable"`
@@ -49,10 +53,10 @@ func (m Manager) Capabilities(ctx context.Context) (CapabilitiesReport, error) {
 		"base_delete_rest": reachable && hasRESTPermission(configuredPerms, "REST.Base.Delete"),
 		"summon_pal_rest":  reachable && hasRESTPermission(configuredPerms, "REST.Summon.Pal"),
 		"summon_npc_rest":  reachable && hasRESTPermission(configuredPerms, "REST.Summon.NPC"),
-		"templates":        status.Installed,
-		"whitelist":        status.Installed,
-		"teleport":         status.Installed,
-		"rcon_commands":    status.Installed,
+		"templates":        status.Installed && !status.Disabled && !status.Degraded,
+		"whitelist":        status.Installed && !status.Disabled && !status.Degraded,
+		"teleport":         status.Installed && !status.Disabled && !status.Degraded,
+		"rcon_commands":    status.Installed && !status.Disabled && !status.Degraded,
 	}
 	warnings := append([]string{}, status.Warnings...)
 	if gm.Error != "" {
@@ -61,8 +65,18 @@ func (m Manager) Capabilities(ctx context.Context) (CapabilitiesReport, error) {
 	if len(missingPerms) > 0 {
 		warnings = append(warnings, fmt.Sprintf("REST token is missing %d recommended permissions", len(missingPerms)))
 	}
+	if status.Disabled {
+		warnings = append(warnings, "PalDefender capabilities are disabled while DLLs are isolated")
+	}
+	if status.Degraded {
+		warnings = append(warnings, "PalDefender RCON and gameplay capabilities are unavailable while scan compatibility is degraded")
+	}
 	return CapabilitiesReport{
 		Installed:       status.Installed,
+		Disabled:        status.Disabled,
+		Degraded:        status.Degraded,
+		ScanErrors:      append([]string(nil), status.ScanErrors...),
+		IncompatibleReason: status.IncompatibleReason,
 		LoadVerified:    status.LoadVerified,
 		RESTEnabled:     status.RESTAPIEnabled,
 		RESTReachable:   reachable,

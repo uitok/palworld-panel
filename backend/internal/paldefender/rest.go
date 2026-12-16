@@ -30,6 +30,8 @@ var (
 	ErrRESTUnavailable          = errors.New("PalDefender REST is unavailable")
 	ErrRESTInvalidConfiguration = errors.New("PalDefender REST endpoint must be an HTTP loopback address")
 	ErrPalDefenderNotInstalled  = errors.New("PalDefender is not installed")
+	ErrPalDefenderDisabled      = errors.New("PalDefender is disabled in safe mode")
+	ErrPalDefenderDegraded      = errors.New("PalDefender is degraded and may be incompatible with the current Palworld version")
 	ErrPalDefenderNotLoaded     = errors.New("PalDefender startup loading has not been verified")
 	ErrPalDefenderRESTDisabled  = errors.New("PalDefender REST API is disabled")
 	ErrInvalidRESTRequest       = errors.New("invalid PalDefender REST request")
@@ -41,6 +43,8 @@ type GMState string
 
 const (
 	GMStateReady            GMState = "ready"
+	GMStateDisabled         GMState = "disabled"
+	GMStateDegraded         GMState = "degraded"
 	GMStateNotInstalled     GMState = "not_installed"
 	GMStateNotLoaded        GMState = "not_loaded"
 	GMStateNotConfigured    GMState = "not_configured"
@@ -76,14 +80,18 @@ type RESTVersion struct {
 }
 
 type GMStatus struct {
-	Configured   bool         `json:"configured"`
-	Available    bool         `json:"available"`
-	Installed    bool         `json:"installed"`
-	LoadVerified bool         `json:"load_verified"`
-	RESTEnabled  bool         `json:"rest_enabled"`
-	State        GMState      `json:"state"`
-	Version      *RESTVersion `json:"version,omitempty"`
-	Error        string       `json:"error,omitempty"`
+	Configured          bool         `json:"configured"`
+	Available           bool         `json:"available"`
+	Installed           bool         `json:"installed"`
+	Disabled            bool         `json:"disabled"`
+	Degraded            bool         `json:"degraded"`
+	ScanErrors          []string     `json:"scan_errors,omitempty"`
+	IncompatibleReason  string       `json:"incompatible_reason,omitempty"`
+	LoadVerified        bool         `json:"load_verified"`
+	RESTEnabled         bool         `json:"rest_enabled"`
+	State               GMState      `json:"state"`
+	Version             *RESTVersion `json:"version,omitempty"`
+	Error               string       `json:"error,omitempty"`
 }
 
 type RESTLocation struct {
@@ -196,6 +204,10 @@ func (m Manager) GMStatus(ctx context.Context) GMStatus {
 		return status
 	}
 	status.Installed = local.Installed
+	status.Disabled = local.Disabled
+	status.Degraded = local.Degraded
+	status.ScanErrors = append([]string(nil), local.ScanErrors...)
+	status.IncompatibleReason = local.IncompatibleReason
 	status.LoadVerified = local.LoadVerified
 	status.RESTEnabled = local.RESTAPIEnabled
 	token, found, err := m.store.GetKV(ctx, kvRESTToken)
@@ -204,6 +216,22 @@ func (m Manager) GMStatus(ctx context.Context) GMStatus {
 		return status
 	}
 	status.Configured = found && strings.TrimSpace(token) != ""
+	if local.Disabled {
+		status.State = GMStateDisabled
+		status.Error = ErrPalDefenderDisabled.Error()
+		return status
+	}
+	if local.Degraded {
+		status.State = GMStateDegraded
+		status.Error = local.IncompatibleReason
+		if status.Error == "" && len(local.ScanErrors) > 0 {
+			status.Error = strings.Join(local.ScanErrors, "; ")
+		}
+		if status.Error == "" {
+			status.Error = ErrPalDefenderDegraded.Error()
+		}
+		return status
+	}
 	if !status.Installed {
 		status.State = GMStateNotInstalled
 		return status
@@ -534,6 +562,12 @@ func (m Manager) validateGMPrerequisites(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if status.Disabled {
+		return ErrPalDefenderDisabled
+	}
+	if status.Degraded {
+		return ErrPalDefenderDegraded
+	}
 	if !status.Installed {
 		return ErrPalDefenderNotInstalled
 	}
@@ -608,6 +642,10 @@ func safeRESTStatusError(err error) string {
 		return ErrRESTInvalidConfiguration.Error()
 	case errors.Is(err, ErrPalDefenderNotInstalled):
 		return ErrPalDefenderNotInstalled.Error()
+	case errors.Is(err, ErrPalDefenderDisabled):
+		return ErrPalDefenderDisabled.Error()
+	case errors.Is(err, ErrPalDefenderDegraded):
+		return ErrPalDefenderDegraded.Error()
 	case errors.Is(err, ErrPalDefenderNotLoaded):
 		return ErrPalDefenderNotLoaded.Error()
 	case errors.Is(err, ErrPalDefenderRESTDisabled):

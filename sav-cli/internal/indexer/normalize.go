@@ -615,14 +615,20 @@ func getField(data any, key string) any {
 }
 
 func rawDataMap(value any, decode func([]byte) (map[string]any, error)) (map[string]any, error) {
+	if value == nil {
+		return nil, nil
+	}
 	if raw, ok := asMap(value); ok {
 		if _, encodedBytes := raw["values"]; !encodedBytes {
 			return raw, nil
 		}
 	}
 	rawBytes := bytesFromAny(value)
+	if rawBytes == nil {
+		return nil, fmt.Errorf("RawData has an unsupported shape")
+	}
 	if len(rawBytes) == 0 {
-		return nil, nil
+		return nil, fmt.Errorf("RawData is empty")
 	}
 	return decode(rawBytes)
 }

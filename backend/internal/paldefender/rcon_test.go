@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,5 +124,44 @@ func TestRCONRejectsLinuxContainerPortMismatch(t *testing.T) {
 	_, err := manager.RCONWhitelist(t.Context())
 	if !errors.Is(err, ErrRCONUnavailable) {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRCONUnknownCommandReturnsVersionCompatibilityError(t *testing.T) {
+	manager, cleanup := testManager(t)
+	defer cleanup()
+	prepareGMRESTFixture(t, manager)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := palconfig.Write(manager.cfg.PalWorldSettingsPath(), palconfig.Settings{
+		"RCONEnabled": "True", "RCONPort": strconv.Itoa(port), "AdminPassword": "secret",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		auth, err := readRCONPacket(conn)
+		if err != nil {
+			return
+		}
+		_ = writeRCONPacket(conn, rconPacket{ID: auth.ID, Type: rconPacketAuthReply})
+		command, err := readRCONPacket(conn)
+		if err != nil {
+			return
+		}
+		_ = writeRCONPacket(conn, rconPacket{ID: command.ID, Type: rconPacketExecReply, Body: "Unknown command: /whitelist_get"})
+		time.Sleep(250 * time.Millisecond)
+	}()
+	_, err = manager.RCONWhitelist(t.Context())
+	if !errors.Is(err, ErrRCONUnknownCommand) || !strings.Contains(strings.ToLower(err.Error()), "current game version") {
+		t.Fatalf("RCON unknown command error = %v", err)
 	}
 }

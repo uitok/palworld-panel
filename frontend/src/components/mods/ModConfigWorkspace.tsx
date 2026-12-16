@@ -629,7 +629,10 @@ const FieldEditor: React.FC<{
   const descriptionId = React.useId();
   const inputId = React.useId();
   const textValue = String(value ?? '');
-  const describedBy = field.description ? descriptionId : undefined;
+  const description = field.description || (field.path === 'blockTowerBossCapture'
+    ? 'Palworld v1.1 起支持正常招募高塔 Boss，如使用该玩法请按需关闭。'
+    : undefined);
+  const describedBy = description ? descriptionId : undefined;
   const controlClass = 'mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-sky-400';
   return (
     <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -647,7 +650,7 @@ const FieldEditor: React.FC<{
           step={field.type === 'integer' ? 1 : 'any'} disabled={disabled}
           onChange={(event) => onChange(event.target.value)} className={controlClass} />
       )}
-      {field.description && <p id={descriptionId} className="mt-2 whitespace-pre-line break-words text-[11px] leading-4 text-slate-500">{field.description}</p>}
+      {description && <p id={descriptionId} className="mt-2 whitespace-pre-line break-words text-[11px] leading-4 text-slate-500">{description}</p>}
     </div>
   );
 };

@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ type Settings map[string]string
 type Document struct {
 	Settings  Settings
 	RawValues map[string]string
+	KeyOrder  []string
 }
 
 type FormatIssue struct {
@@ -56,11 +58,11 @@ func Parse(content string) (Settings, error) {
 }
 
 func ParseDocument(content string) (Document, error) {
-	start := strings.Index(content, "OptionSettings=(")
-	if start == -1 {
+	match := optionSettingsPattern.FindStringIndex(content)
+	if match == nil {
 		return Document{Settings: Settings{}, RawValues: map[string]string{}}, nil
 	}
-	start += len("OptionSettings=(")
+	start := match[1]
 	end := findClosingParen(content, start-1)
 	if end == -1 {
 		return Document{}, fmt.Errorf("invalid OptionSettings: missing closing parenthesis")
@@ -69,6 +71,7 @@ func ParseDocument(content string) (Document, error) {
 	items := splitTopLevel(content[start:end])
 	out := Settings{}
 	rawValues := map[string]string{}
+	keyOrder := make([]string, 0, len(items))
 	for _, item := range items {
 		item = strings.TrimSpace(item)
 		if item == "" {
@@ -80,26 +83,44 @@ func ParseDocument(content string) (Document, error) {
 		}
 		key := strings.TrimSpace(k)
 		raw := strings.TrimSpace(v)
+		if _, exists := out[key]; !exists {
+			keyOrder = append(keyOrder, key)
+		}
 		out[key] = unquote(raw)
 		rawValues[key] = raw
 	}
-	return Document{Settings: out, RawValues: rawValues}, nil
+	return Document{Settings: out, RawValues: rawValues, KeyOrder: keyOrder}, nil
 }
 
 func Serialize(settings Settings) string {
-	return serialize(settings, nil, nil)
+	return serialize(settings, nil, nil, nil)
 }
 
 func SerializeDocument(document Document, modified map[string]bool) string {
-	return serialize(document.Settings, document.RawValues, modified)
+	return serialize(document.Settings, document.RawValues, modified, document.KeyOrder)
 }
 
-func serialize(settings Settings, rawValues map[string]string, modified map[string]bool) string {
+func serialize(settings Settings, rawValues map[string]string, modified map[string]bool, keyOrder []string) string {
 	keys := make([]string, 0, len(settings))
-	for k := range settings {
-		keys = append(keys, k)
+	seen := make(map[string]bool, len(settings))
+	for _, k := range keyOrder {
+		if _, ok := settings[k]; ok && !seen[k] {
+			keys = append(keys, k)
+			seen[k] = true
+		}
 	}
-	sort.Strings(keys)
+	newKeyStart := len(keys)
+	for k := range settings {
+		if !seen[k] {
+			keys = append(keys, k)
+		}
+	}
+	if len(keyOrder) == 0 {
+		sort.Strings(keys)
+	} else {
+		// Keep newly added keys deterministic after the source-order keys.
+		sort.Strings(keys[newKeyStart:])
+	}
 
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
@@ -129,6 +150,8 @@ func FormatIssues(document Document) []FormatIssue {
 	}
 	return issues
 }
+
+var optionSettingsPattern = regexp.MustCompile(`OptionSettings\s*=\s*\(`)
 
 func Merge(current Settings, updates map[string]any) Settings {
 	next := Settings{}

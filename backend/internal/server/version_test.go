@@ -160,6 +160,34 @@ func TestCompatibilityWarningsOmitRoutinePalDefenderAndSaveNotices(t *testing.T)
 	}
 }
 
+func TestCompatibilityWarningsIncludePendingBuildWhenPalDefenderInstalled(t *testing.T) {
+	m, cleanup := newVersionTestManager(t, "100")
+	defer cleanup()
+	writeFile(t, filepath.Join(m.cfg.Win64Dir(), "PalDefender.dll"), "test")
+	if err := m.store.SetKV(context.Background(), kvLatestBuildID, "200"); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := m.VersionInfo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.UpdateAvailable {
+		t.Fatal("expected pending build update")
+	}
+	found := false
+	for _, warning := range info.CompatibilityWarnings {
+		if strings.Contains(strings.ToLower(warning), "paldefender") &&
+			strings.Contains(strings.ToLower(warning), "disable") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected PalDefender pending-build warning, got %v", info.CompatibilityWarnings)
+	}
+}
+
 func TestWithGameVersionReportsMajorReleaseCompatibility(t *testing.T) {
 	m, cleanup := newVersionTestManager(t, "100")
 	defer cleanup()
@@ -176,6 +204,28 @@ func TestWithGameVersionReportsMajorReleaseCompatibility(t *testing.T) {
 	info = m.WithGameVersion(context.Background(), info, "v2.0.0")
 	if info.Compatible == nil || *info.Compatible || len(info.CompatibilityWarnings) == 0 {
 		t.Fatalf("expected a major-version compatibility warning, got %#v", info)
+	}
+}
+
+func TestWithGameVersionWarnsForPalDefenderOnNewMinor(t *testing.T) {
+	m, cleanup := newVersionTestManager(t, "100")
+	defer cleanup()
+	writeFile(t, filepath.Join(m.cfg.Win64Dir(), "PalDefender.dll"), "test")
+
+	info := m.WithGameVersion(context.Background(), VersionInfo{CompatibilityTarget: CompatibilityTarget}, "v1.1.0.100003")
+	if info.Compatible == nil || !*info.Compatible {
+		t.Fatalf("expected v1.1.0 to remain major-compatible, got %#v", info)
+	}
+	found := false
+	for _, warning := range info.CompatibilityWarnings {
+		if strings.Contains(strings.ToLower(warning), "paldefender") &&
+			strings.Contains(strings.ToLower(warning), "disable") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected PalDefender new-minor warning, got %v", info.CompatibilityWarnings)
 	}
 }
 

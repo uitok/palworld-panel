@@ -109,6 +109,76 @@ func TestNormalizeWarnsAndKeepsBaseWhenWorkerDataChanges(t *testing.T) {
 	}
 }
 
+func TestNormalizeContinuesAfterMalformedRawDataEntries(t *testing.T) {
+	world := map[string]any{
+		"GroupSaveDataMap": []any{
+			map[string]any{
+				"key": fixtureGuildID,
+				"value": map[string]any{
+					"GroupType": "EPalGroupType::Guild",
+					"RawData":   []byte{1},
+				},
+			},
+			map[string]any{
+				"key": fixtureGuildID + "-valid",
+				"value": map[string]any{
+					"GroupType": "EPalGroupType::Guild",
+					"RawData": map[string]any{
+						"group_id": fixtureGuildID + "-valid", "guild_name": "Valid Guild",
+					},
+				},
+			},
+		},
+		"CharacterSaveParameterMap": []any{
+			map[string]any{
+				"key":   map[string]any{"PlayerUId": fixturePlayerID, "InstanceId": fixturePalID},
+				"value": map[string]any{"RawData": []byte{2}},
+			},
+			characterEntry(fixturePlayerID, true),
+		},
+		"BaseCampSaveData": []any{
+			map[string]any{
+				"key":   fixtureBaseID,
+				"value": map[string]any{"RawData": []byte{3}},
+			},
+			map[string]any{
+				"key": fixtureBaseID + "-valid",
+				"value": map[string]any{"RawData": map[string]any{
+					"id": fixtureBaseID + "-valid", "name": "Valid Base",
+				}},
+			},
+		},
+	}
+
+	index := Normalize(&gvas.File{Properties: map[string]any{"worldSaveData": world}}, "fixture")
+
+	if len(index.Guilds) != 1 || index.Guilds[0].ID != fixtureGuildID+"-valid" {
+		t.Fatalf("valid guild was lost after malformed RawData: %#v", index.Guilds)
+	}
+	if len(index.Players) != 1 || index.Players[0].PlayerUID != fixturePlayerID {
+		t.Fatalf("valid character was lost after malformed RawData: %#v", index.Players)
+	}
+	if len(index.Bases) != 1 || index.Bases[0].ID != fixtureBaseID+"-valid" {
+		t.Fatalf("valid base was lost after malformed RawData: %#v", index.Bases)
+	}
+	assertWarningContains(t, index.Warnings, "group RawData decode failed")
+	assertWarningContains(t, index.Warnings, "character RawData decode failed")
+	assertWarningContains(t, index.Warnings, "base RawData decode failed")
+}
+
+func TestRawDataMapWarnsForUnsupportedAndEmptyShapes(t *testing.T) {
+	if _, err := rawDataMap(map[string]any{"values": "future-bytes"}, func([]byte) (map[string]any, error) {
+		return map[string]any{}, nil
+	}); err == nil {
+		t.Fatal("unsupported RawData shape should return a diagnostic error")
+	}
+	if _, err := rawDataMap([]byte{}, func([]byte) (map[string]any, error) {
+		return map[string]any{}, nil
+	}); err == nil {
+		t.Fatal("empty RawData should return a diagnostic error")
+	}
+}
+
 func characterEntry(id string, player bool) map[string]any {
 	save := map[string]any{
 		"IsPlayer": player, "NickName": "Fixture", "Level": 10,

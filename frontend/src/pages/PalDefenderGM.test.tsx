@@ -20,12 +20,14 @@ const mocks = vi.hoisted(() => ({
     whitelistRemove: vi.fn(), toggleAdmin: vi.fn(), giveItems: vi.fn(), sendMessage: vi.fn(),
     broadcast: vi.fn(), kick: vi.fn(), ban: vi.fn(), unban: vi.fn(),
   },
+  securityApi: { capabilities: vi.fn() },
 }));
 
 vi.mock('../api/auth', () => ({ authApi: mocks.authApi }));
 vi.mock('../api/players', () => ({ playersApi: mocks.playersApi }));
 vi.mock('../api/pals', () => ({ palsApi: mocks.palsApi }));
 vi.mock('../api/paldefenderGM', () => ({ palDefenderGMApi: mocks.gmApi }));
+vi.mock('../api/security', () => ({ securityApi: mocks.securityApi }));
 
 const saveStatus = { state: 'ready', ready: true };
 const builderSave = {
@@ -81,6 +83,7 @@ describe('PalDefender player center', () => {
       user: { name: 'admin', role: 'admin', permissions: ['read', 'players:write', 'security:write'] },
     });
     mocks.authApi.logout.mockResolvedValue({ logged_out: true });
+    mocks.securityApi.capabilities.mockResolvedValue({ rest_reachable: true, disabled: false, degraded: false });
     mocks.playersApi.getPlayersList.mockResolvedValue({ items: [builderSave, archivistSave, offlineSave], status: saveStatus, summary: { total: 3, returned: 3 } });
     mocks.playersApi.getPlayer.mockImplementation(async (identifier: string) => ({
       player: identifier === 'uid_save' ? archivistSave : identifier === 'uid_2' ? offlineSave : builderSave,
@@ -158,6 +161,24 @@ describe('PalDefender player center', () => {
     expect(mocks.playersApi.getPlayersList).toHaveBeenCalledWith({ limit: 5000 }, { source: 'server' });
     expect(mocks.playersApi.getPlayer).toHaveBeenCalledWith('uid_1', 'server');
     expect(mocks.playersApi.getInventory).toHaveBeenCalledWith('uid_1', 'server');
+  });
+
+  it('shows a shortcut when PalDefender capabilities are degraded', async () => {
+    mocks.securityApi.capabilities.mockResolvedValue({
+      rest_reachable: false,
+      degraded: true,
+      incompatible_reason: 'Palworld v1.1 is not supported yet',
+    });
+    renderPage();
+    expect(await screen.findByText(/异常\/未适配（降级）/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '前往安全中心' })).toHaveAttribute('href', '/security');
+  });
+
+  it('silently keeps the GM page usable when capabilities cannot be loaded', async () => {
+    mocks.securityApi.capabilities.mockRejectedValue(new Error('offline'));
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Builder' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '前往安全中心' })).not.toBeInTheDocument();
   });
 
   it('keeps save players available when PalDefender is not configured', async () => {

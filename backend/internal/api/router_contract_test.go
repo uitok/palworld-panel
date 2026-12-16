@@ -80,6 +80,8 @@ func TestNewContractRoutes(t *testing.T) {
 		"POST /api/server/world/reset",
 		"POST /api/server/version/check",
 		"POST /api/server/update-if-needed",
+		"POST /api/security/paldefender/disable",
+		"POST /api/security/paldefender/enable",
 		"GET /api/server/host",
 		"GET /api/server/docker/plan",
 		"POST /api/server/docker/install",

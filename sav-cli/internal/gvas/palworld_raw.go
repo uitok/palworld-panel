@@ -303,7 +303,10 @@ func decodeCurrentGuildRaw(data []byte, withRolePermissions bool) (map[string]an
 		out["trailing_bytes"] = intsFromBytes(trailing)
 	}
 	if !reader.EOF() {
-		return nil, fmt.Errorf("guild layout left %d unparsed bytes", reader.Remaining())
+		// v1.1 can append fields to the guild blob. The decoder has already
+		// consumed the known prefix and the RawData payload is length-bounded,
+		// so retain the bytes for diagnostics instead of rejecting the entry.
+		out["trailing_unparsed_data"] = intsFromBytes(mustReadRest(reader))
 	}
 	return out, nil
 }
@@ -318,11 +321,20 @@ func decodeCurrentOrganizationRaw(data []byte, groupType string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	if reader.Remaining() != 12 {
-		return nil, fmt.Errorf("organization layout has %d trailing bytes", reader.Remaining())
+	if reader.Remaining() < 12 {
+		return nil, fmt.Errorf("organization layout has %d trailing bytes, need at least 12", reader.Remaining())
 	}
 	out["org_type"] = int(orgType)
-	out["trailing_bytes"] = intsFromBytes(mustReadRest(reader))
+	// Keep the historical 12-byte tail under trailing_bytes and preserve any
+	// v1.1 extension bytes separately.
+	tail, err := reader.Read(12)
+	if err != nil {
+		return nil, err
+	}
+	out["trailing_bytes"] = intsFromBytes(tail)
+	if !reader.EOF() {
+		out["trailing_unparsed_data"] = intsFromBytes(mustReadRest(reader))
+	}
 	return out, nil
 }
 
@@ -365,7 +377,7 @@ func decodeCurrentIndependentGuildRaw(data []byte, groupType string) (map[string
 		return nil, err
 	}
 	if !reader.EOF() {
-		return nil, fmt.Errorf("independent guild layout left %d unparsed bytes", reader.Remaining())
+		out["trailing_unparsed_data"] = intsFromBytes(mustReadRest(reader))
 	}
 	out["org_type"] = int(orgType)
 	out["base_camp_level"] = int(baseLevel)

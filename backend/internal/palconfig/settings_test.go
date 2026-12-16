@@ -23,6 +23,36 @@ OptionSettings=(ServerName="My, Server",RESTAPIEnabled=True,DayTimeSpeedRate=1.5
 	}
 }
 
+func TestParseDocumentPreservesUnknownValuesAcrossTypesAndOrder(t *testing.T) {
+	input := SectionHeader + "\n" + `OptionSettings = (FutureString="a,b=quoted",FutureBool=False,FutureNegative=-42,FutureFloat=-0.125,FutureList=("one,two",(nested=kept)))` + "\n"
+	document, err := ParseDocument(input)
+	if err != nil {
+		t.Fatalf("ParseDocument returned error: %v", err)
+	}
+	if got, want := document.Settings["FutureString"], "a,b=quoted"; got != want {
+		t.Fatalf("FutureString = %q, want %q", got, want)
+	}
+	for key, want := range map[string]string{
+		"FutureBool":     "False",
+		"FutureNegative": "-42",
+		"FutureFloat":    "-0.125",
+		"FutureList":     `("one,two",(nested=kept))`,
+	} {
+		if document.Settings[key] != want {
+			t.Fatalf("%s = %q, want %q", key, document.Settings[key], want)
+		}
+	}
+	if got := SerializeDocument(document, nil); !strings.Contains(got, `OptionSettings=(FutureString="a,b=quoted",FutureBool=False,FutureNegative=-42,FutureFloat=-0.125,FutureList=("one,two",(nested=kept)))`) {
+		t.Fatalf("unknown values or source order changed: %s", got)
+	}
+	if issues := Validate(document.Settings); len(issues) != 0 {
+		t.Fatalf("unknown fields should not produce validation issues: %#v", issues)
+	}
+	if issues := FormatIssues(document); len(issues) != 0 {
+		t.Fatalf("unknown fields should not produce format issues: %#v", issues)
+	}
+}
+
 func TestSerializeSettingsQuotesStrings(t *testing.T) {
 	got := Serialize(Settings{"ServerName": "Pal Panel", "RESTAPIEnabled": "True", "PublicPort": "8211"})
 	if want := `RESTAPIEnabled=True`; !contains(got, want) {
@@ -122,9 +152,24 @@ func TestSerializeNormalizesStructuredLists(t *testing.T) {
 }
 
 func TestMergePreservesUnknownKeysAndDoesNotMaterializeMissingFields(t *testing.T) {
-	got := Merge(Settings{"FutureOfficialKey": "keep", "ServerName": "old"}, map[string]any{"ServerName": "new"})
-	if got["FutureOfficialKey"] != "keep" {
-		t.Fatalf("unknown key was not preserved: %#v", got)
+	got := Merge(Settings{
+		"FutureString": "keep,quoted",
+		"FutureBool":   "False",
+		"FutureNegative": "-42",
+		"FutureFloat":    "-0.125",
+		"FutureList":     `("one,two")`,
+		"ServerName":     "old",
+	}, map[string]any{"ServerName": "new"})
+	for key, want := range map[string]string{
+		"FutureString":   "keep,quoted",
+		"FutureBool":     "False",
+		"FutureNegative": "-42",
+		"FutureFloat":    "-0.125",
+		"FutureList":     `("one,two")`,
+	} {
+		if got[key] != want {
+			t.Fatalf("%s was not preserved: %#v", key, got)
+		}
 	}
 	if _, ok := got["bEnableVoiceChat"]; ok {
 		t.Fatalf("missing optional field was materialized: %#v", got)

@@ -541,13 +541,17 @@ export interface components {
       "message": string;
     };
     "PalDefenderCapabilities": {
+      "degraded": boolean;
+      "disabled": boolean;
       "features": Record<string, boolean>;
+      "incompatible_reason"?: string;
       "installed": boolean;
       "load_verified": boolean;
       "missing_permissions": Array<string>;
       "rest_enabled": boolean;
       "rest_permissions": Array<string>;
       "rest_reachable": boolean;
+      "scan_errors"?: Array<string>;
       "version"?: components["schemas"]["PalDefenderRESTVersion"];
       "warnings": Array<string>;
     };
@@ -718,7 +722,10 @@ export interface components {
       "Pals": Array<components["schemas"]["PalDefenderPalGrant"]>;
     };
     "PalDefenderInstallationStatus": {
+      "degraded": boolean;
+      "disabled": boolean;
       "files": Record<string, boolean>;
+      "incompatible_reason"?: string;
       "installed": boolean;
       "load_evidence"?: string;
       "load_verified": boolean;
@@ -726,6 +733,7 @@ export interface components {
       "paths": Record<string, string>;
       "release_source": string;
       "rest_api_enabled": boolean;
+      "scan_errors"?: Array<string>;
       "ue4ss": Record<string, unknown>;
       "version"?: string;
       "warnings": Array<string>;

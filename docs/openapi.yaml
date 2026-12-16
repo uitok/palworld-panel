@@ -1008,6 +1008,10 @@ paths:
     post: {operationId: updatePalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/rollback:
     post: {operationId: rollbackPalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
+  /security/paldefender/disable:
+    post: {operationId: disablePalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
+  /security/paldefender/enable:
+    post: {operationId: enablePalDefender, tags: [security], x-palpanel-permission: 'security:write', responses: *writeResponses}
   /security/paldefender/config:
     get: {operationId: getPalDefenderConfig, tags: [security], x-palpanel-permission: read, responses: *readResponses}
     put: {operationId: updatePalDefenderConfig, tags: [security], x-palpanel-permission: 'security:write', requestBody: *jsonRequest, responses: *writeResponses}
@@ -2915,9 +2919,11 @@ components:
         Beta: {type: boolean}
     PalDefenderCapabilities:
       type: object
-      required: [installed, load_verified, rest_enabled, rest_reachable, features, rest_permissions, missing_permissions, warnings]
+      required: [installed, disabled, degraded, load_verified, rest_enabled, rest_reachable, features, rest_permissions, missing_permissions, warnings]
       properties:
         installed: {type: boolean}
+        disabled: {type: boolean}
+        degraded: {type: boolean}
         load_verified: {type: boolean}
         rest_enabled: {type: boolean}
         rest_reachable: {type: boolean}
@@ -2926,11 +2932,15 @@ components:
         rest_permissions: {type: array, items: {type: string}}
         missing_permissions: {type: array, items: {type: string}}
         warnings: {type: array, items: {type: string}}
+        scan_errors: {type: array, items: {type: string}}
+        incompatible_reason: {type: string}
     PalDefenderInstallationStatus:
       type: object
-      required: [installed, release_source, needs_first_start, files, paths, rest_api_enabled, warnings, ue4ss, load_verified]
+      required: [installed, disabled, degraded, release_source, needs_first_start, files, paths, rest_api_enabled, warnings, ue4ss, load_verified]
       properties:
         installed: {type: boolean}
+        disabled: {type: boolean}
+        degraded: {type: boolean}
         version: {type: string}
         release_source: {type: string}
         needs_first_start: {type: boolean}
@@ -2941,6 +2951,8 @@ components:
         ue4ss: {type: object, additionalProperties: true}
         load_verified: {type: boolean}
         load_evidence: {type: string}
+        scan_errors: {type: array, items: {type: string}}
+        incompatible_reason: {type: string}
     PalDefenderRESTTokenRevokeRequest:
       type: object
       required: [name]

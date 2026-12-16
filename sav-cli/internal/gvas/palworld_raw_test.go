@@ -128,6 +128,115 @@ func TestDecodeCurrentGuildRawWithRoles(t *testing.T) {
 	}
 }
 
+func TestDecodeCharacterRawPreservesV11FieldsAndUnknownBytes(t *testing.T) {
+	var raw bytes.Buffer
+	writeBoundaryInt(&raw, "Level", 42)
+	writeBoundaryInt(&raw, "V11RecruitableTowerBoss", 1)
+	fstring(&raw, "None")
+	raw.Write([]byte{7, 8, 9, 10})
+	writeFixtureGUID(&raw, 121)
+	raw.Write([]byte{0xaa, 0xbb, 0xcc})
+
+	decoded, err := DecodeCharacterRaw(raw.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := decoded["object"].(map[string]any)
+	if boundaryPropertyValue(t, object, "Level") != 42 ||
+		boundaryPropertyValue(t, object, "V11RecruitableTowerBoss") != 1 {
+		t.Fatalf("new character fields were not decoded: %#v", decoded)
+	}
+	if got := decoded["unknown_bytes"].([]any); len(got) != 4 || got[0] != 7 || got[3] != 10 {
+		t.Fatalf("unexpected unknown bytes: %#v", decoded["unknown_bytes"])
+	}
+	if got := decoded["trailing_unparsed_data"].([]any); len(got) != 3 || got[0] != 0xaa {
+		t.Fatalf("unexpected character trailing bytes: %#v", decoded["trailing_unparsed_data"])
+	}
+}
+
+func TestDecodeBaseCampRawPreservesTrailingBytes(t *testing.T) {
+	var raw bytes.Buffer
+	writeZeroGUID(&raw)
+	fstring(&raw, "v11-base")
+	raw.WriteByte(1)
+	for range 10 {
+		writeF64(&raw, 0)
+	}
+	// Area range is float32, while the transforms above are float64.
+	var area [4]byte
+	binary.LittleEndian.PutUint32(area[:], 0x42c80000)
+	raw.Write(area[:])
+	writeZeroGUID(&raw)
+	for range 10 {
+		writeF64(&raw, 0)
+	}
+	writeZeroGUID(&raw)
+	raw.Write([]byte{0xde, 0xad, 0xbe, 0xef})
+
+	decoded, err := DecodeBaseCampRaw(raw.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded["name"] != "v11-base" {
+		t.Fatalf("unexpected base camp: %#v", decoded)
+	}
+	if got := decoded["trailing_unparsed_data"].([]any); len(got) != 4 || got[0] != 0xde {
+		t.Fatalf("unexpected base camp trailing bytes: %#v", decoded["trailing_unparsed_data"])
+	}
+}
+
+func TestDecodeCurrentOrganizationRawPreservesExtension(t *testing.T) {
+	var raw bytes.Buffer
+	writeZeroGUID(&raw)
+	fstring(&raw, "organization")
+	u32(&raw, 0) // individual character handles
+	raw.WriteByte(2)
+	raw.Write(make([]byte, 12))
+	raw.Write([]byte{1, 2, 3, 4})
+
+	decoded, err := DecodeGroupRaw(raw.Bytes(), "EPalGroupType::Organization")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded["org_type"] != 2 {
+		t.Fatalf("unexpected organization type: %#v", decoded)
+	}
+	if got := decoded["trailing_unparsed_data"].([]any); len(got) != 4 || got[0] != 1 {
+		t.Fatalf("unexpected organization extension: %#v", decoded)
+	}
+}
+
+func TestDecodeCurrentGuildRawPreservesExtension(t *testing.T) {
+	var body bytes.Buffer
+	writeZeroGUID(&body)
+	fstring(&body, "guild")
+	u32(&body, 0)
+	body.WriteByte(0)
+	body.Write(make([]byte, 4))
+	u32(&body, 0)
+	i32(&body, 0)
+	i32(&body, 1)
+	u32(&body, 0)
+	fstring(&body, "Guild")
+	writeZeroGUID(&body)
+	u32(&body, 0)
+	u32(&body, 0)
+	i32(&body, 0)
+	writeZeroGUID(&body)
+	u32(&body, 0)
+	u32(&body, 0)
+	body.Write(make([]byte, 4))
+	body.Write([]byte{0xf1, 0xf2})
+
+	decoded, err := DecodeGroupRaw(body.Bytes(), "EPalGroupType::Guild")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decoded["trailing_unparsed_data"].([]any); len(got) != 2 || got[0] != 0xf1 {
+		t.Fatalf("unexpected guild extension: %#v", decoded)
+	}
+}
+
 func TestDecodeOneDotZeroContainerSlots(t *testing.T) {
 	var character bytes.Buffer
 	writeZeroGUID(&character)

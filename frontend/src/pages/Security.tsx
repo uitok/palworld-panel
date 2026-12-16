@@ -104,6 +104,19 @@ export const Security: React.FC = () => {
     await load();
   });
 
+  const togglePalDefender = (action: 'disable' | 'enable') => mutate(async () => {
+    const disabling = action === 'disable';
+    const confirmed = await confirm({
+      message: disabling
+        ? (zh ? '停用 PalDefender 前请先停服。配置与 REST Token 会保留，GM 扩展暂不可用，是否继续？' : 'Stop the game server before disabling PalDefender. Config and REST tokens are preserved, while GM extensions remain unavailable. Continue?')
+        : (zh ? '恢复启用 PalDefender 前请先停服。现有配置与 REST Token 会保留，是否继续？' : 'Stop the game server before re-enabling PalDefender. Existing config and REST tokens are preserved. Continue?'),
+    });
+    if (!confirmed) return;
+    setStatus(await (disabling ? securityApi.disable() : securityApi.enable()));
+    setMessage(disabling ? (zh ? 'PalDefender 已停用，基础功能仍可用。' : 'PalDefender disabled. Core server features remain available.') : (zh ? 'PalDefender 已恢复启用。' : 'PalDefender re-enabled.'));
+    await load();
+  });
+
   const applyPreset = () => mutate(async () => {
     if (!await confirm({ message: zh ? '保存 Balanced 预设并替换当前草稿？' : 'Save the Balanced preset and replace the current draft?' })) return;
     commitConfig(await securityApi.applyPreset('balanced'));
@@ -178,6 +191,14 @@ export const Security: React.FC = () => {
             <p className="text-xs font-semibold text-slate-400">正在读取状态...</p>
           ) : (
             <div className="flex flex-col gap-3">
+              {(status.disabled || status.degraded) && (
+                <div role="status" className={`rounded-2xl border p-3 text-xs font-bold ${status.disabled ? 'border-slate-200 bg-slate-100 text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                  <p>{status.disabled ? '已停用（安全模式）' : '异常/未适配（降级）'}</p>
+                  <p className="mt-1 font-semibold">基础功能（启停、备份、官方 REST API 玩家/踢封/公告）仍可正常使用，GM 扩展待卫士更新后恢复。</p>
+                </div>
+              )}
+              {status.incompatible_reason && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">{status.incompatible_reason}</div>}
+              {status.scan_errors?.length ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700"><p>扫描错误摘要</p><ul className="mt-1 list-disc pl-4">{status.scan_errors.slice(0, 3).map((error) => <li key={error}>{error}</li>)}</ul></div> : null}
               <InfoRow label="安装状态" value={status.installed ? '已安装' : '未安装'} ok={status.installed} />
               <InfoRow label="版本" value={status.version || '未知'} ok={Boolean(status.version)} />
               <InfoRow label="更新来源" value={status.release_source === 'github_latest' ? 'GitHub 最新稳定版' : status.release_source} ok={status.release_source === 'github_latest'} />
@@ -243,6 +264,10 @@ export const Security: React.FC = () => {
               <RotateCcw size={14} />
               回滚最近备份
             </button>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" disabled={busy || !status?.installed || status.disabled} onClick={() => togglePalDefender('disable')} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">停用（安全模式）</button>
+            <button type="button" disabled={busy || !status?.disabled} onClick={() => togglePalDefender('enable')} className="rounded-xl border border-emerald-200 px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">恢复启用</button>
           </div>
           <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-3">
             <label className="text-xs font-bold text-slate-700">
@@ -350,6 +375,8 @@ function CapabilitiesSummary({ report, zh }: { report: PalDefenderCapabilities; 
   const version = report.version?.VersionLong || report.version?.Version;
   return (
     <div className="flex flex-col gap-3">
+      {(report.disabled || report.degraded) && <div role="status" className={`rounded-xl border p-3 text-xs font-bold ${report.disabled ? 'border-slate-200 bg-slate-100 text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{report.disabled ? '已停用（安全模式）' : '异常/未适配（降级）'}{report.incompatible_reason && <p className="mt-1 font-semibold">{report.incompatible_reason}</p>}</div>}
+      {report.scan_errors?.length ? <ul className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{report.scan_errors.slice(0, 3).map((error) => <li key={error}>{error}</li>)}</ul> : null}
       <InfoRow label={zh ? 'REST API 连通性' : 'REST API reachability'} ok={report.rest_reachable}
         value={report.rest_reachable ? (version || (zh ? '可连接' : 'Reachable')) : (zh ? '无法连接' : 'Unreachable')} />
       <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

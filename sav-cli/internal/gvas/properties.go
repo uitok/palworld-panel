@@ -285,7 +285,12 @@ func (r *Reader) structValue(structType string, path string, bounded bool) (any,
 		// only within the containing property's slice.
 		value, err := r.PropertiesUntilEnd(path)
 		if err == nil && bounded && !r.EOF() {
-			err = fmt.Errorf("%d bytes after the struct terminator", r.Remaining())
+			// UE may append fields to a game-defined struct without changing
+			// the tagged-property terminator. The containing property already
+			// bounds this reader, so preserve those bytes instead of making
+			// the whole GVAS unreadable. Primitive properties continue to
+			// enforce their exact payload sizes.
+			value["trailing_unparsed_data"] = intsFromBytes(mustReadRest(r))
 		}
 		if err != nil && structType != "" && structType != "StructProperty" &&
 			path != ".worldSaveData" && path != ".SaveData" {

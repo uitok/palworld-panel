@@ -125,6 +125,10 @@ type Asset struct {
 
 type Status struct {
 	Installed       bool                  `json:"installed"`
+	Disabled        bool                  `json:"disabled"`
+	Degraded        bool                  `json:"degraded"`
+	ScanErrors      []string              `json:"scan_errors,omitempty"`
+	IncompatibleReason string             `json:"incompatible_reason,omitempty"`
 	Version         string                `json:"version,omitempty"`
 	ReleaseSource   string                `json:"release_source"`
 	NeedsFirstStart bool                  `json:"needs_first_start"`
@@ -208,7 +212,25 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 		"RESTConfig.json": fileExists(m.restConfigPath()),
 	}
 	installed := files["PalDefender.dll"] && files["d3d9.dll"]
+	disabledFiles := map[string]bool{
+		"PalDefender.dll": fileExists(filepath.Join(m.disabledDir(), "PalDefender.dll")),
+		"d3d9.dll":        fileExists(filepath.Join(m.disabledDir(), "d3d9.dll")),
+	}
+	disabled := disabledFiles["PalDefender.dll"] || disabledFiles["d3d9.dll"]
+	scanErrors := m.palDefenderScanErrors()
+	degraded := len(scanErrors) > 0
 	var warnings []string
+	incompatibleReason := ""
+	if degraded {
+		incompatibleReason = "PalDefender log reports scan failures and may be incompatible with the current Palworld version"
+		warnings = append(warnings, incompatibleReason)
+		for _, scanError := range scanErrors {
+			warnings = append(warnings, "PalDefender scan error: "+scanError)
+		}
+	}
+	if disabled {
+		warnings = append(warnings, "PalDefender is disabled and its DLLs are isolated in the .disabled directory")
+	}
 	if installed && !dirExists(m.cfg.PalDefenderDir()) {
 		warnings = append(warnings, "PalDefender directory has not been generated yet; start the server once")
 	}
@@ -222,6 +244,10 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 	}
 	return Status{
 		Installed:       installed,
+		Disabled:        disabled,
+		Degraded:        degraded,
+		ScanErrors:      scanErrors,
+		IncompatibleReason: incompatibleReason,
 		Version:         version,
 		ReleaseSource:   "github_latest",
 		NeedsFirstStart: installed && !dirExists(m.cfg.PalDefenderDir()),
@@ -233,6 +259,7 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 			"rest_config": m.restConfigPath(),
 			"tokens":      m.tokensDir(),
 			"rest_api":    m.restBaseURL,
+			"disabled":    m.disabledDir(),
 		},
 		RESTAPIEnabled: m.restEnabled(),
 		Warnings:       warnings,
@@ -240,6 +267,79 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 		LoadVerified:   loadVerified,
 		LoadEvidence:   loadEvidence,
 	}, nil
+}
+
+func (m Manager) disabledDir() string {
+	return filepath.Join(m.cfg.PalDefenderDir(), ".disabled")
+}
+
+// Disable safely isolates the PalDefender loader and plugin DLLs while
+// preserving PalDefender configuration, REST configuration and tokens.
+func (m Manager) Disable(ctx context.Context) (Status, error) {
+	if err := m.ensureGameStopped(ctx); err != nil {
+		return Status{}, err
+	}
+	if err := m.cfg.ValidateManagedPath(m.disabledDir(), false); err != nil {
+		return Status{}, err
+	}
+	if err := os.MkdirAll(m.disabledDir(), 0o755); err != nil {
+		return Status{}, err
+	}
+	paths := []string{"d3d9.dll", "PalDefender.dll"}
+	moved := make([]string, 0, len(paths))
+	for _, name := range paths {
+		source := filepath.Join(m.cfg.Win64Dir(), name)
+		destination := filepath.Join(m.disabledDir(), name)
+		if !fileExists(source) {
+			continue
+		}
+		if fileExists(destination) {
+			if err := os.Remove(destination); err != nil {
+				return Status{}, err
+			}
+		}
+		if err := os.Rename(source, destination); err != nil {
+			for _, movedName := range moved {
+				_ = os.Rename(filepath.Join(m.disabledDir(), movedName), filepath.Join(m.cfg.Win64Dir(), movedName))
+			}
+			return Status{}, fmt.Errorf("disable PalDefender: move %s: %w", name, err)
+		}
+		moved = append(moved, name)
+	}
+	return m.Status(ctx)
+}
+
+// Enable restores the isolated DLLs after the game server has stopped.
+func (m Manager) Enable(ctx context.Context) (Status, error) {
+	if err := m.ensureGameStopped(ctx); err != nil {
+		return Status{}, err
+	}
+	if err := m.cfg.ValidateManagedPath(m.disabledDir(), false); err != nil {
+		return Status{}, err
+	}
+	paths := []string{"d3d9.dll", "PalDefender.dll"}
+	moved := make([]string, 0, len(paths))
+	for _, name := range paths {
+		source := filepath.Join(m.disabledDir(), name)
+		destination := filepath.Join(m.cfg.Win64Dir(), name)
+		if !fileExists(source) {
+			continue
+		}
+		if fileExists(destination) {
+			return Status{}, fmt.Errorf("enable PalDefender: destination already exists: %s", destination)
+		}
+		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+			return Status{}, err
+		}
+		if err := os.Rename(source, destination); err != nil {
+			for _, movedName := range moved {
+				_ = os.Rename(filepath.Join(m.cfg.Win64Dir(), movedName), filepath.Join(m.disabledDir(), movedName))
+			}
+			return Status{}, fmt.Errorf("enable PalDefender: restore %s: %w", name, err)
+		}
+		moved = append(moved, name)
+	}
+	return m.Status(ctx)
 }
 
 func (m Manager) palDefenderLoadEvidence() (bool, string) {
@@ -275,6 +375,53 @@ func (m Manager) palDefenderLoadEvidence() (bool, string) {
 		return true, "palserver_log"
 	}
 	return false, ""
+}
+
+func (m Manager) palDefenderScanErrors() []string {
+	type logCandidate struct {
+		path    string
+		modTime time.Time
+	}
+	logDir := filepath.Join(m.cfg.PalDefenderDir(), "Logs")
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		return nil
+	}
+	candidates := make([]logCandidate, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".log") {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		candidates = append(candidates, logCandidate{path: filepath.Join(logDir, entry.Name()), modTime: info.ModTime()})
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].modTime.After(candidates[j].modTime) })
+	body, err := os.ReadFile(candidates[0].path)
+	if err != nil {
+		return nil
+	}
+	var errors []string
+	for _, raw := range strings.Split(string(body), "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		lower := strings.ToLower(line)
+		if line == "" {
+			continue
+		}
+		if strings.Contains(lower, "signature scan failed") ||
+			(strings.Contains(lower, "[scan]") && strings.Contains(lower, "= n/a")) {
+			errors = append(errors, line)
+			if len(errors) >= 20 {
+				break
+			}
+		}
+	}
+	return errors
 }
 
 func (m Manager) Install(ctx context.Context) (db.Job, error) {

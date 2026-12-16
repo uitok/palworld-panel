@@ -102,6 +102,14 @@ func (m Manager) WithGameVersion(ctx context.Context, info VersionInfo, gameVers
 			fmt.Sprintf("运行中的服务端版本 %s 与面板兼容目标 %s 不一致", gameVersion, CompatibilityTarget),
 		)
 	}
+	if fileExists(filepath.Join(m.cfg.Win64Dir(), "PalDefender.dll")) {
+		if minor, ok := semanticVersionMinor(gameVersion); ok && minor > 0 {
+			info.CompatibilityWarnings = appendUniqueString(
+				info.CompatibilityWarnings,
+				fmt.Sprintf("PalDefender.dll is installed while the server is running game version %s. Confirm PalDefender supports this game minor version or disable PalDefender first.", gameVersion),
+			)
+		}
+	}
 	return info
 }
 
@@ -118,7 +126,33 @@ func (m Manager) compatibilityWarnings(ctx context.Context) []string {
 			warnings = append(warnings, fmt.Sprintf("已启用 %d 个 Workshop Mod；Build 变化后请确认作者已适配", enabledWorkshop))
 		}
 	}
+	if fileExists(filepath.Join(m.cfg.Win64Dir(), "PalDefender.dll")) {
+		currentBuildID, currentErr := readAppManifestBuildID(m.appManifestPath())
+		latestBuildID, _, latestErr := m.store.GetKV(ctx, kvLatestBuildID)
+		if currentErr == nil && latestErr == nil && buildIDsDiffer(currentBuildID, latestBuildID) {
+			warnings = appendUniqueString(
+				warnings,
+				"PalDefender.dll is installed while a server build update is pending. Confirm PalDefender supports the target build or disable PalDefender before updating.",
+			)
+		}
+	}
 	return warnings
+}
+
+func semanticVersionMinor(version string) (int, bool) {
+	version = strings.TrimSpace(strings.TrimPrefix(strings.ToLower(version), "v"))
+	if index := strings.IndexAny(version, "+-"); index >= 0 {
+		version = version[:index]
+	}
+	parts := strings.Split(version, ".")
+	if len(parts) < 2 {
+		return 0, false
+	}
+	minor, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, false
+	}
+	return minor, true
 }
 
 func semanticVersionMatches(version, target string) bool {

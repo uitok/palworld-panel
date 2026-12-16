@@ -1,9 +1,9 @@
 import { apiClient, handleRequest } from './client';
-import type { Job, PalDefenderRelease, PalDefenderStatus, TokenResult, UE4SSDependencyStatus, UE4SSDependencyState } from '../types';
+import type { Job, PalDefenderCapabilities, PalDefenderRelease, PalDefenderStatus, TokenResult, UE4SSDependencyStatus, UE4SSDependencyState } from '../types';
 import { createFallbackJob, mapJob } from './tasks';
 import type { components } from './generated/contracts';
 
-export type PalDefenderCapabilities = components['schemas']['PalDefenderCapabilities'];
+export type { PalDefenderCapabilities } from '../types';
 export type PalDefenderRESTTokenRevocation = components['schemas']['PalDefenderRESTTokenRevocation'];
 
 export const palDefenderPanelPermissions = [
@@ -94,6 +94,10 @@ const mapStatus = (raw: unknown): PalDefenderStatus => {
   const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
     installed: Boolean(data.installed),
+    disabled: data.disabled === true,
+    degraded: data.degraded === true,
+    scan_errors: Array.isArray(data.scan_errors) ? data.scan_errors.map(String) : undefined,
+    incompatible_reason: data.incompatible_reason ? String(data.incompatible_reason) : undefined,
     version: data.version ? String(data.version) : undefined,
     release_source: String(data.release_source || 'github_latest'),
     needs_first_start: Boolean(data.needs_first_start),
@@ -148,6 +152,20 @@ export const securityApi = {
       () => apiClient.get('/security/paldefender/capabilities'),
       null,
       { quiet: true, fallbackOnError: false },
+    ),
+
+  disable: () =>
+    handleRequest<unknown, PalDefenderStatus>(
+      () => apiClient.post('/security/paldefender/disable'),
+      fallbackStatus,
+      { map: mapStatus, quiet: true, fallbackOnError: false },
+    ),
+
+  enable: () =>
+    handleRequest<unknown, PalDefenderStatus>(
+      () => apiClient.post('/security/paldefender/enable'),
+      fallbackStatus,
+      { map: mapStatus, quiet: true, fallbackOnError: false },
     ),
 
   install: () =>

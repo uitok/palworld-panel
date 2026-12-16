@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { securityApi } from '../api/security';
 import { I18nProvider } from '../i18n';
+import type { PalDefenderStatus } from '../types';
 import { Security } from './Security';
 
 const confirm = vi.hoisted(() => vi.fn(async () => true));
@@ -17,14 +18,16 @@ vi.mock('../api/security', () => ({
     capabilities: vi.fn(),
     installArchive: vi.fn(),
     revokeToken: vi.fn(),
+    disable: vi.fn(),
+    enable: vi.fn(),
   },
 }));
 
-const status = {
+const status: PalDefenderStatus = {
   installed: true, needs_first_start: false, release_source: 'github_latest',
   rest_api_enabled: true, load_verified: true, warnings: [], files: {}, paths: {},
   ue4ss: { state: 'installed', compatible: true, installed: true, load_verified: true, files: {}, path: '', message: '' },
-} as const;
+};
 
 describe('PalDefender security center', () => {
   beforeEach(() => {
@@ -35,7 +38,7 @@ describe('PalDefender security center', () => {
     vi.mocked(securityApi.getConfig).mockResolvedValue({ shouldWarnCheaters: true, extension: { count: 7 } });
     vi.mocked(securityApi.putConfig).mockImplementation(async (config) => config);
     vi.mocked(securityApi.capabilities).mockResolvedValue({
-      installed: true, load_verified: true, rest_enabled: true, rest_reachable: true,
+      installed: true, disabled: false, degraded: false, load_verified: true, rest_enabled: true, rest_reachable: true,
       features: { items: true }, rest_permissions: ['REST.Items.Give'], missing_permissions: [], warnings: [],
     });
   });
@@ -86,5 +89,22 @@ describe('PalDefender security center', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install ZIP' }));
     expect(await screen.findByText('Select a non-empty ZIP file up to 64 MiB.')).toBeInTheDocument();
     expect(securityApi.installArchive).not.toHaveBeenCalled();
+  });
+
+  it('shows safe-mode status and confirms disabling and re-enabling PalDefender', async () => {
+    vi.mocked(securityApi.status)
+      .mockResolvedValueOnce({ ...status, disabled: false, degraded: true, scan_errors: ['PalCaptureSuccess = N/A'] })
+      .mockResolvedValue({ ...status, disabled: true, degraded: false });
+    vi.mocked(securityApi.disable).mockResolvedValue({ ...status, disabled: true });
+    vi.mocked(securityApi.enable).mockResolvedValue({ ...status, disabled: false });
+    renderSecurity();
+    expect(await screen.findByText('异常/未适配（降级）')).toBeInTheDocument();
+    expect(screen.getByText('PalCaptureSuccess = N/A')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '停用（安全模式）' }));
+    await waitFor(() => expect(securityApi.disable).toHaveBeenCalled());
+    expect(confirm).toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: '恢复启用' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '恢复启用' }));
+    await waitFor(() => expect(securityApi.enable).toHaveBeenCalled());
   });
 });

@@ -178,6 +178,8 @@ func (s *Server) registerSecurityRoutes(api *gin.RouterGroup) {
 	api.POST("/security/paldefender/install-archive", Require(PermSecurityWrite), s.palDefenderInstallArchive)
 	api.POST("/security/paldefender/update", Require(PermSecurityWrite), s.palDefenderUpdate)
 	api.POST("/security/paldefender/rollback", Require(PermSecurityWrite), s.palDefenderRollback)
+	api.POST("/security/paldefender/disable", Require(PermSecurityWrite), s.palDefenderDisable)
+	api.POST("/security/paldefender/enable", Require(PermSecurityWrite), s.palDefenderEnable)
 	api.GET("/security/paldefender/config", s.palDefenderGetConfig)
 	api.PUT("/security/paldefender/config", Require(PermSecurityWrite), s.palDefenderPutConfig)
 	api.POST("/security/paldefender/apply-preset", Require(PermSecurityWrite), s.palDefenderApplyPreset)

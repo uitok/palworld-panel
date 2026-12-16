@@ -496,6 +496,10 @@ export interface UE4SSDependencyStatus {
 
 export interface PalDefenderStatus {
   installed: boolean;
+  disabled?: boolean;
+  degraded?: boolean;
+  scan_errors?: string[];
+  incompatible_reason?: string;
   version?: string;
   release_source: string;
   needs_first_start: boolean;
@@ -507,6 +511,13 @@ export interface PalDefenderStatus {
   load_verified: boolean;
   load_evidence?: string;
 }
+
+export type PalDefenderCapabilities = Schema['PalDefenderCapabilities'] & {
+  disabled?: boolean;
+  degraded?: boolean;
+  scan_errors?: string[];
+  incompatible_reason?: string;
+};
 
 export type PalDefenderGMStatus = components['schemas']['PalDefenderGMStatus'];
 export type PalDefenderGMPlayer = components['schemas']['PalDefenderGMPlayer'];

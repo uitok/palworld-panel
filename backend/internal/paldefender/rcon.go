@@ -35,6 +35,7 @@ var (
 	ErrRCONAuthentication    = errors.New("Palworld RCON authentication failed")
 	ErrRCONInvalidResponse   = errors.New("Palworld RCON returned an invalid response")
 	ErrRCONBase64Unsupported = errors.New("PalDefender RCONbase64 must be disabled for panel-managed commands")
+	ErrRCONUnknownCommand    = errors.New("PalDefender command was not effective; the command may be unsupported by the current game version")
 	whitelistUserPattern     = regexp.MustCompile(`(?i)(?:steam|gdk|ps5)_[A-Za-z0-9_-]+`)
 	adminIPPattern           = regexp.MustCompile(`^(?:\d{1,3}|\*)(?:\.(?:\d{1,3}|\*)){3}$`)
 )
@@ -231,7 +232,11 @@ func (m Manager) executeRCON(ctx context.Context, command string) (string, error
 	if !received {
 		return "", ErrRCONInvalidResponse
 	}
-	return strings.TrimSpace(strings.ReplaceAll(response.String(), "\x00", "")), nil
+	output := strings.TrimSpace(strings.ReplaceAll(response.String(), "\x00", ""))
+	if strings.Contains(strings.ToLower(output), "unknown command") {
+		return "", fmt.Errorf("%w: %s", ErrRCONUnknownCommand, output)
+	}
+	return output, nil
 }
 
 func rconLoopbackHost(host string) bool {

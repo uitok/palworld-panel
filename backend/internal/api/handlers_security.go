@@ -236,6 +236,24 @@ func (s *Server) palDefenderRollback(c *gin.Context) {
 	ok(c, status)
 }
 
+func (s *Server) palDefenderDisable(c *gin.Context) {
+	status, err := s.defender.Disable(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusBadRequest, "paldefender_disable_failed", err.Error())
+		return
+	}
+	ok(c, status)
+}
+
+func (s *Server) palDefenderEnable(c *gin.Context) {
+	status, err := s.defender.Enable(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusBadRequest, "paldefender_enable_failed", err.Error())
+		return
+	}
+	ok(c, status)
+}
+
 func (s *Server) palDefenderGetConfig(c *gin.Context) {
 	cfg, err := s.defender.ReadConfig()
 	if err != nil {
