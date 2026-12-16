@@ -65,13 +65,9 @@ export interface ServerMetrics {
   days?: number;
 }
 
-export interface ServerLogResponse {
-  logs: string;
-  source: 'file' | 'docker' | 'paldefender-game' | 'paldefender-rest' | 'none';
-  available: boolean;
-  reason?: string;
-  updated_at?: string;
-}
+export type ServerLogChannel = Schema['ServerLogChannel'];
+export type ServerLogSource = Schema['ServerLogSource'];
+export type ServerLogResponse = Schema['ServerLogResult'];
 
 export interface WorldInfo {
   active_world_id: string;

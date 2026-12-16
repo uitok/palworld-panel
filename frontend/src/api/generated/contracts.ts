@@ -1234,6 +1234,15 @@ export interface components {
       "started_at"?: string;
       "status": string;
     };
+    "ServerLogChannel": "game" | "launcher" | "paldefender-rest" | "paldefender-summon-damage" | "paldefender-damage";
+    "ServerLogResult": {
+      "available": boolean;
+      "logs": string;
+      "reason"?: string;
+      "source": components["schemas"]["ServerLogSource"];
+      "updated_at"?: string;
+    };
+    "ServerLogSource": "file" | "docker" | "paldefender-game" | "paldefender-rest" | "paldefender-summon-damage" | "paldefender-damage" | "none";
     "ServerStatus": {
       "config_exists": boolean;
       "container": components["schemas"]["ServerContainerStatus"];

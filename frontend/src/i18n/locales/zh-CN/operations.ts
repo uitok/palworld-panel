@@ -66,6 +66,8 @@ export default {
   'ops.dashboard.noSource': "无采集源",
   'ops.dashboard.logSource': "日志来源",
   'ops.dashboard.launcherOutput': "启动器输出",
+  'ops.dashboard.paldefenderSummonDamage': "召唤帕鲁伤害 (PalDefender)",
+  'ops.dashboard.paldefenderDamage': "全量伤害日志 (PalDefender)",
   'ops.dashboard.searchLogs': "搜索日志关键字",
   'ops.dashboard.allLogLevels': "全部级别",
   'ops.dashboard.resetTitle': "重置当前世界",

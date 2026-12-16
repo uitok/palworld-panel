@@ -361,6 +361,11 @@ export const Security: React.FC = () => {
             </button>
           </div>
         </div>
+        <div className="mb-4 rounded-2xl border border-amber-100 bg-amber-50/80 px-4 py-3 text-xs font-semibold leading-5 text-amber-900">
+          {zh
+            ? 'PalDefender v1.10.0 跨服导入规则说明：新生成的 Pals/ImportRules/Default.json 默认不再封禁 8 只神兽/Boss 帕鲁导入（同目录会生成 ExampleDefault.json 供参考）；旧服升级后沿用原有 Default.json，如需放开请从 BannedPalIDs 中移除对应帕鲁 ID。'
+            : 'PalDefender v1.10.0 import rules note: newly generated Pals/ImportRules/Default.json no longer bans the 8 legendary/Boss Pals from importing by default (see ExampleDefault.json for a sample); existing servers retain their current Default.json unless edited manually.'}
+        </div>
         <SecurityConfigEditor mode={configMode} setMode={setConfigMode} text={configText} setText={setConfigText}
           saved={savedConfig} draft={draft} zh={zh} />
       </section>

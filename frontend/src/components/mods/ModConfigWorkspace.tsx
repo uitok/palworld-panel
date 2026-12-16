@@ -629,9 +629,16 @@ const FieldEditor: React.FC<{
   const descriptionId = React.useId();
   const inputId = React.useId();
   const textValue = String(value ?? '');
-  const description = field.description || (field.path === 'blockTowerBossCapture'
-    ? 'Palworld v1.1 起支持正常招募高塔 Boss，如使用该玩法请按需关闭。'
-    : undefined);
+  const fallbackDescriptions: Record<string, string> = {
+    blockTowerBossCapture: 'Palworld v1.1 起支持正常招募高塔 Boss，如使用该玩法请按需关闭。',
+    logAllDamage: '高负载服务器慎开，日志量极大（输出到 Logs/Damage）。',
+    logSummonDamage: '记录召唤帕鲁受击、造成伤害与击杀榜单（输出到 Logs/SummonDamage）。',
+    logFleaMarket: '记录跳蚤市场上架、改价、下架与交易行为。',
+    staminaCheatDetectionThresholdSeconds: '无耐力持续冲刺/滑翔触发告警的秒数阈值（默认 5 秒，最小 1.0）。',
+    damageCheatDetectionTolerancePercent: '伤害反作弊允许超出理论最大伤害的容差百分比（v1.9.4+ 默认 25%）。',
+    damageCheatDetectionWeaponBasePowerMultiplier: '允许的最大武器基础威力倍率（v1.9.4+ 默认 3.0）。',
+  };
+  const description = field.description || fallbackDescriptions[field.path];
   const describedBy = description ? descriptionId : undefined;
   const controlClass = 'mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-sky-400';
   return (
@@ -720,6 +727,9 @@ const palDefenderBalancedPreset = {
   logPlayerCaptures: true,
   logCraftings: true,
   logTechUnlocks: true,
+  logFleaMarket: true,
+  logSummonDamage: true,
+  logAllDamage: false,
   useAdminWhitelist: false,
   adminAutoLogin: false,
   adminIPs: [],
@@ -739,6 +749,28 @@ const palDefenderBalancedPreset = {
   doActionUponIllegalPalStats: true,
   palStatsMaxRank: -1,
   bannedTechnologies: [],
+  staminaCheatDetectionEnabled: true,
+  staminaCheatDetectionThresholdSeconds: 5,
+  damageCheatDetectionEnabled: true,
+  damageCheatDetectionTolerancePercent: 25,
+  damageCheatDetectionWeaponBasePowerMultiplier: 3.0,
+  itemSpawnDetectionEnabled: true,
+  flyDetectionEnabled: true,
+  interactionDistanceDetectionEnabled: true,
+  lockedRecipeDetectionEnabled: true,
+  techPointDetectionEnabled: true,
+  palSphereDetectionEnabled: true,
+  palStatsDetectionEnabled: true,
+  debugFunctionDetectionEnabled: true,
+  forgedDamageDetectionEnabled: true,
+  pvpDetectionEnabled: true,
+  liftDetectionEnabled: true,
+  dismantleDetectionEnabled: true,
+  renameDetectionEnabled: true,
+  containerAccessDetectionEnabled: true,
+  itemDupeDetectionEnabled: true,
+  inventoryProtectionEnabled: true,
+  fleaMarketDetectionEnabled: true,
 };
 
 const applyPalDefenderPreset = (content: string) => {

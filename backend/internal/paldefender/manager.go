@@ -579,45 +579,70 @@ func (m Manager) reloadConfigWithToken(ctx context.Context, token string) error 
 
 func BalancedPreset() map[string]any {
 	return map[string]any{
-		"version":                      "1.0.0",
-		"MOTD":                         []string{"Welcome to {ServerName}", "PvP: {IsPvP} | Death penalty: {DeathPenalty}"},
-		"exitServerOnStartupFailure":   false,
-		"preventAdminPasswordInChat":   true,
-		"shouldWarnCheaters":           true,
-		"shouldWarnCheatersReason":     true,
-		"shouldKickCheaters":           true,
-		"shouldBanCheaters":            false,
-		"shouldIPBanCheaters":          false,
-		"logChat":                      true,
-		"logRCON":                      true,
-		"logPlayerUID":                 true,
-		"logPlayerIP":                  true,
-		"logPlayerDeaths":              true,
-		"logPlayerLogins":              true,
-		"logPlayerBuildings":           true,
-		"logPlayerSummons":             true,
-		"logPlayerCaptures":            true,
-		"logCraftings":                 true,
-		"logTechUnlocks":               true,
-		"useAdminWhitelist":            false,
-		"adminAutoLogin":               false,
-		"adminIPs":                     []string{},
-		"bannedChatWords":              []string{},
-		"bannedNames":                  []string{},
-		"announceConnections":          true,
-		"dontAnnounceAdminConnections": true,
-		"announcePunishments":          true,
-		"useWhitelist":                 false,
-		"whitelistMessage":             "This server uses a whitelist.",
-		"steamidProtection":            true,
-		"blockTowerBossCapture":        true,
-		"disableIllegalItemProtection": false,
-		"disableButchering":            false,
-		"disableRenaming":              false,
-		"disablePalRenaming":           false,
-		"doActionUponIllegalPalStats":  true,
-		"palStatsMaxRank":              -1,
-		"bannedTechnologies":           []string{},
+		"version":                                       "1.0.0",
+		"MOTD":                                          []string{"Welcome to {ServerName}", "PvP: {IsPvP} | Death penalty: {DeathPenalty}"},
+		"exitServerOnStartupFailure":                    false,
+		"preventAdminPasswordInChat":                    true,
+		"shouldWarnCheaters":                            true,
+		"shouldWarnCheatersReason":                      true,
+		"shouldKickCheaters":                            true,
+		"shouldBanCheaters":                             false,
+		"shouldIPBanCheaters":                           false,
+		"logChat":                                       true,
+		"logRCON":                                       true,
+		"logPlayerUID":                                  true,
+		"logPlayerIP":                                   true,
+		"logPlayerDeaths":                               true,
+		"logPlayerLogins":                               true,
+		"logPlayerBuildings":                            true,
+		"logPlayerSummons":                              true,
+		"logPlayerCaptures":                             true,
+		"logCraftings":                                  true,
+		"logTechUnlocks":                                true,
+		"logFleaMarket":                                 true,
+		"logSummonDamage":                               true,
+		"logAllDamage":                                  false,
+		"useAdminWhitelist":                             false,
+		"adminAutoLogin":                                false,
+		"adminIPs":                                      []string{},
+		"bannedChatWords":                               []string{},
+		"bannedNames":                                   []string{},
+		"announceConnections":                           true,
+		"dontAnnounceAdminConnections":                  true,
+		"announcePunishments":                           true,
+		"useWhitelist":                                  false,
+		"whitelistMessage":                              "This server uses a whitelist.",
+		"steamidProtection":                             true,
+		"blockTowerBossCapture":                         true,
+		"disableIllegalItemProtection":                  false,
+		"disableButchering":                             false,
+		"disableRenaming":                               false,
+		"disablePalRenaming":                            false,
+		"doActionUponIllegalPalStats":                   true,
+		"palStatsMaxRank":                               -1,
+		"bannedTechnologies":                            []string{},
+		"staminaCheatDetectionEnabled":                  true,
+		"staminaCheatDetectionThresholdSeconds":         5,
+		"damageCheatDetectionEnabled":                   true,
+		"damageCheatDetectionTolerancePercent":          25,
+		"damageCheatDetectionWeaponBasePowerMultiplier": 3.0,
+		"itemSpawnDetectionEnabled":                     true,
+		"flyDetectionEnabled":                           true,
+		"interactionDistanceDetectionEnabled":           true,
+		"lockedRecipeDetectionEnabled":                  true,
+		"techPointDetectionEnabled":                     true,
+		"palSphereDetectionEnabled":                     true,
+		"palStatsDetectionEnabled":                      true,
+		"debugFunctionDetectionEnabled":                 true,
+		"forgedDamageDetectionEnabled":                  true,
+		"pvpDetectionEnabled":                           true,
+		"liftDetectionEnabled":                          true,
+		"dismantleDetectionEnabled":                     true,
+		"renameDetectionEnabled":                        true,
+		"containerAccessDetectionEnabled":               true,
+		"itemDupeDetectionEnabled":                      true,
+		"inventoryProtectionEnabled":                    true,
+		"fleaMarketDetectionEnabled":                    true,
 	}
 }
 
@@ -680,18 +705,16 @@ func (m Manager) installRelease(ctx context.Context, release Release) error {
 			return err
 		}
 	} else {
-		zipAsset := findAsset(release.Assets, "PalDefender.zip")
-		if zipAsset.BrowserDownloadURL == "" {
-			for _, candidate := range release.Assets {
-				lower := strings.ToLower(strings.TrimSpace(candidate.Name))
-				if strings.HasSuffix(lower, ".zip") && strings.Contains(lower, "paldefender") {
-					zipAsset = candidate
-					break
+		zipAsset, ok := selectWindowsReleaseZip(release.Assets)
+		if !ok || strings.TrimSpace(zipAsset.BrowserDownloadURL) == "" {
+			if hasLinuxOnlyReleaseAsset(release.Assets) {
+				tag := strings.TrimSpace(release.TagName)
+				if tag == "" {
+					tag = "latest"
 				}
+				return fmt.Errorf("PalDefender release %s only provides Linux packages and has no Windows asset (expected PalDefender_Windows.zip)", tag)
 			}
-		}
-		if zipAsset.BrowserDownloadURL == "" {
-			return fmt.Errorf("latest release must provide d3d9.dll and PalDefender.dll, or a PalDefender*.zip fallback")
+			return fmt.Errorf("latest release must provide d3d9.dll and PalDefender.dll, or a Windows PalDefender*.zip fallback")
 		}
 		zipPath := filepath.Join(stage, "PalDefender.zip")
 		if err := m.downloadAsset(ctx, zipAsset, zipPath); err != nil {
@@ -1040,11 +1063,62 @@ func (m Manager) restAddress(ctx context.Context) (string, error) {
 
 func findAsset(assets []Asset, name string) Asset {
 	for _, asset := range assets {
-		if strings.EqualFold(asset.Name, name) {
+		if strings.EqualFold(strings.TrimSpace(asset.Name), name) {
 			return asset
 		}
 	}
 	return Asset{}
+}
+
+func selectWindowsReleaseZip(assets []Asset) (Asset, bool) {
+	match := func(predicate func(trimmed, lower string) bool) (Asset, bool) {
+		for _, candidate := range assets {
+			trimmed := strings.TrimSpace(candidate.Name)
+			lower := strings.ToLower(trimmed)
+			if !strings.HasSuffix(lower, ".zip") {
+				continue
+			}
+			if predicate(trimmed, lower) {
+				return candidate, true
+			}
+		}
+		return Asset{}, false
+	}
+	// Priority 1: exact match PalDefender_Windows.zip (case-insensitive).
+	if asset, ok := match(func(trimmed, _ string) bool {
+		return strings.EqualFold(trimmed, "PalDefender_Windows.zip")
+	}); ok {
+		return asset, true
+	}
+	// Priority 2: contains "paldefender" and "win" (e.g. windows/win64) and not "linux".
+	if asset, ok := match(func(_, lower string) bool {
+		return strings.Contains(lower, "paldefender") && strings.Contains(lower, "win") && !strings.Contains(lower, "linux")
+	}); ok {
+		return asset, true
+	}
+	// Priority 3: exact match legacy PalDefender.zip (case-insensitive).
+	if asset, ok := match(func(trimmed, _ string) bool {
+		return strings.EqualFold(trimmed, "PalDefender.zip")
+	}); ok {
+		return asset, true
+	}
+	// Priority 4: contains "paldefender" and does not contain "linux".
+	if asset, ok := match(func(_, lower string) bool {
+		return strings.Contains(lower, "paldefender") && !strings.Contains(lower, "linux")
+	}); ok {
+		return asset, true
+	}
+	return Asset{}, false
+}
+
+func hasLinuxOnlyReleaseAsset(assets []Asset) bool {
+	for _, candidate := range assets {
+		lower := strings.ToLower(strings.TrimSpace(candidate.Name))
+		if strings.Contains(lower, "linux") || strings.HasSuffix(lower, ".so") {
+			return true
+		}
+	}
+	return false
 }
 
 func findFile(root, name string) (string, error) {

@@ -510,7 +510,7 @@ paths:
       tags: [server]
       x-palpanel-permission: read
       parameters:
-        - {name: channel, in: query, required: false, schema: {type: string, enum: [game, launcher, paldefender-rest]}}
+        - {name: channel, in: query, required: false, schema: {$ref: '#/components/schemas/ServerLogChannel'}}
         - {name: tail, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 5000, default: 200}}
         - {name: search, in: query, required: false, schema: {type: string}}
         - {name: level, in: query, required: false, schema: {type: string}}
@@ -1827,6 +1827,21 @@ components:
       bearerFormat: ppk_...
       description: 'Revocable development key supplied as Authorization: Bearer ppk_...'
   schemas:
+    ServerLogChannel:
+      type: string
+      enum: [game, launcher, paldefender-rest, paldefender-summon-damage, paldefender-damage]
+    ServerLogSource:
+      type: string
+      enum: [file, docker, paldefender-game, paldefender-rest, paldefender-summon-damage, paldefender-damage, none]
+    ServerLogResult:
+      type: object
+      required: [logs, source, available]
+      properties:
+        logs: {type: string}
+        source: {$ref: '#/components/schemas/ServerLogSource'}
+        available: {type: boolean}
+        reason: {type: string}
+        updated_at: {type: string}
     SystemUpdateCheckItem:
       type: object
       required: [id, ok]

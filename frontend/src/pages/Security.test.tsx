@@ -107,4 +107,62 @@ describe('PalDefender security center', () => {
     fireEvent.click(screen.getByRole('button', { name: '恢复启用' }));
     await waitFor(() => expect(securityApi.enable).toHaveBeenCalled());
   });
+
+  it('exposes PalDefender v1.9.4/v1.10.0 anti-cheat switches, thresholds, log warnings, and ImportRules notice', async () => {
+    localStorage.setItem('palpanel.locale', 'zh-CN');
+    renderSecurity();
+
+    expect(await screen.findByText(/Pals\/ImportRules\/Default\.json/)).toBeInTheDocument();
+    expect(screen.getByText(/高负载服务器慎开，日志量极大/)).toBeInTheDocument();
+
+    const antiCheatKeys = [
+      'itemSpawnDetectionEnabled',
+      'flyDetectionEnabled',
+      'interactionDistanceDetectionEnabled',
+      'lockedRecipeDetectionEnabled',
+      'techPointDetectionEnabled',
+      'palSphereDetectionEnabled',
+      'palStatsDetectionEnabled',
+      'debugFunctionDetectionEnabled',
+      'forgedDamageDetectionEnabled',
+      'pvpDetectionEnabled',
+      'liftDetectionEnabled',
+      'dismantleDetectionEnabled',
+      'renameDetectionEnabled',
+      'containerAccessDetectionEnabled',
+      'itemDupeDetectionEnabled',
+      'inventoryProtectionEnabled',
+      'fleaMarketDetectionEnabled',
+    ];
+    for (const key of antiCheatKeys) {
+      expect(screen.getByRole('checkbox', { name: key })).toBeChecked();
+    }
+
+    expect(screen.getByRole('checkbox', { name: 'logFleaMarket' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'logSummonDamage' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'logAllDamage' })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'fleaMarketDetectionEnabled' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'logAllDamage' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'staminaCheatDetectionThresholdSeconds' }), {
+      target: { value: '8', valueAsNumber: 8 },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'damageCheatDetectionTolerancePercent' }), {
+      target: { value: '30', valueAsNumber: 30 },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'damageCheatDetectionWeaponBasePowerMultiplier' }), {
+      target: { value: '3.5', valueAsNumber: 3.5 },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+    await waitFor(() => expect(securityApi.putConfig).toHaveBeenCalledWith({
+      shouldWarnCheaters: true,
+      extension: { count: 7 },
+      fleaMarketDetectionEnabled: false,
+      logAllDamage: true,
+      staminaCheatDetectionThresholdSeconds: 8,
+      damageCheatDetectionTolerancePercent: 30,
+      damageCheatDetectionWeaponBasePowerMultiplier: 3.5,
+    }));
+  });
 });

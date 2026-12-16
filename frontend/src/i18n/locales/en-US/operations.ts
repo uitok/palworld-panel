@@ -66,6 +66,8 @@ export default {
   'ops.dashboard.noSource': "No source",
   'ops.dashboard.logSource': "Log source",
   'ops.dashboard.launcherOutput': "Launcher output",
+  'ops.dashboard.paldefenderSummonDamage': "Summon damage (PalDefender)",
+  'ops.dashboard.paldefenderDamage': "All damage (PalDefender)",
   'ops.dashboard.searchLogs': "Search logs by keyword",
   'ops.dashboard.allLogLevels': "All levels",
   'ops.dashboard.resetTitle': "Reset current world",

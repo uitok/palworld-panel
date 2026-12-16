@@ -34,7 +34,7 @@ export const usePalworldIni = (setMessage: (message: string) => void) => {
   const [fields, setFields] = useState<FieldSchema[]>([]);
   const [draft, setDraft] = useState<PalworldSettings>({});
   const [path, setPath] = useState('');
-  const [version, setVersion] = useState('1.0.0');
+  const [version, setVersion] = useState('1.1.0');
   const [versionInfo, setVersionInfo] = useState<ServerVersionInfo | null>(null);
   const [originalKeys, setOriginalKeys] = useState<Set<string>>(new Set());
   const [dirtyKeys, setDirtyKeys] = useState<Set<string>>(new Set());

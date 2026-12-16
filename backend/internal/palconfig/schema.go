@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const SchemaVersion = "1.0.0"
+const SchemaVersion = "1.1.0"
 
 type FieldType string
 
@@ -59,7 +59,7 @@ func Schema() []FieldSchema {
 		boolField("bAllowClientMod", "server_management", "True", "是否允许启用客户端 Mod 的玩家加入服务器。"),
 		boolField("bEnableBuildingPlayerUIdDisplay", "server_management", "False", "是否在建筑上显示创建者的玩家 ID。"),
 		intField("ChatPostLimitPerMinute", "server_management", "30", 1, 120, "每名玩家每分钟最多可发送的聊天消息数。"),
-		listField("CrossplayPlatforms", "server_management", "(Steam,Xbox,PS5,Mac)", "允许连接服务器的平台。默认值为 (Steam,Xbox,PS5,Mac)。"),
+		listEnumField("CrossplayPlatforms", "server_management", "(Steam,Xbox,PS5,Mac,Epic)", []string{"Steam", "Xbox", "PS5", "Mac", "Epic"}, "允许连接服务器的平台。默认值为 (Steam,Xbox,PS5,Mac,Epic)。"),
 
 		intField("BaseCampMaxNum", "performance", "128", 0, 0, "服务器中可存在的据点总数。"),
 		intField("BaseCampMaxNumInGuild", "performance", "4", 0, 10, "每个公会可拥有的最大据点数。官方上限为 10；提高该值会增加服务器负载。"),
@@ -68,6 +68,10 @@ func Schema() []FieldSchema {
 		intField("PhysicsActiveDropItemMaxNum", "performance", "-1", 0, 0, "可使用物理行为的掉落物最大数量；官方默认值为 -1。"),
 		intField("ServerReplicatePawnCullDistance", "performance", "15000", 5000, 15000, "玩家周围同步帕鲁的距离，单位为厘米，范围 5000 到 15000。"),
 		floatField("ItemContainerForceMarkDirtyInterval", "performance", "1.0", 0, 3600, "打开容器界面时强制重新同步的间隔，单位为秒。"),
+		intRangeField("MaxBuildingLimitNumPerPlayer", "performance", "0", 0, 1000000, "单名玩家可建造的建筑数量上限；0 表示不限制。"),
+		intRangeField("BuildingNameDisplayCacheTTLSeconds", "performance", "60", 0, 86400, "建筑名称显示信息的缓存有效时长，单位为秒。"),
+		intRangeField("MaxGuildsPerFrame", "performance", "10", 1, 10000, "服务端每帧最多处理的公会数量上限。"),
+		floatRangeField("PlayerDataPalStorageUpdateCheckTickInterval", "performance", "1.0", 0, 3600, "玩家帕鲁终端存储更新的检查间隔，单位为秒。"),
 
 		floatField("DayTimeSpeedRate", "game_balance", "1.0", 0.1, 10, "白天时间流逝速度倍率。"),
 		floatField("NightTimeSpeedRate", "game_balance", "1.0", 0.1, 10, "夜晚时间流逝速度倍率。"),
@@ -104,6 +108,8 @@ func Schema() []FieldSchema {
 		floatField("BlockRespawnTime", "game_balance", "5.0", 0, 3600, "死亡后可再次复活前的冷却时间，单位为秒。"),
 		floatField("RespawnPenaltyDurationThreshold", "game_balance", "0.0", 0, 0, "再次死亡时应用复活冷却倍率的生存时间阈值，单位为秒。"),
 		floatField("RespawnPenaltyTimeScale", "game_balance", "2.0", 0, 0, "连续死亡时应用到复活冷却的倍率。"),
+		intRangeField("MaxProductionReservationNum", "game_balance", "9999", 0, 999999, "据点或工作台单次可预约的最大生产数量。"),
+		floatRangeField("FishingDifficultyRate", "game_balance", "1.0", 0, 20, "钓鱼玩法的难度倍率。"),
 
 		boolField("bEnableFastTravel", "features", "True", "是否启用快速传送。"),
 		boolField("bEnableFastTravelOnlyBaseCamp", "features", "False", "是否将快速传送限制为仅在据点之间移动。"),
@@ -126,6 +132,10 @@ func Schema() []FieldSchema {
 		floatField("VoiceChatMaxVolumeDistance", "features", "3000.0", 0, 0, "语音聊天保持最大音量的距离。"),
 		floatField("VoiceChatZeroVolumeDistance", "features", "15000.0", 0, 0, "语音聊天音量衰减为零的距离。"),
 		boolField("bInvisibleOtherGuildBaseCampAreaFX", "features", "False", "是否隐藏其他公会的据点区域边界。"),
+		boolField("bAllowEnemyCampSpawnNearBaseCamp", "features", "False", "是否允许在玩家据点附近刷新敌方营地。"),
+		floatRangeField("AutoTransferMasterCheckIntervalSeconds", "features", "3600.0", 0, 604800, "公会会长离线自动转移的检查间隔时间，单位为秒。"),
+		intRangeField("AutoTransferMasterThresholdDays", "features", "14", 0, 3650, "公会会长离线触发自动转移的天数阈值；0 表示不启用。"),
+		boolField("EnablePredatorBossPal", "features", "True", "是否在世界中启用捕食者 Boss 帕鲁刷新。"),
 
 		boolField("bIsPvP", "pvp", "False", "是否启用 PvP。官方说明该功能仍为试用功能。"),
 		boolField("bEnablePlayerToPlayerDamage", "pvp", "False", "是否允许玩家之间互相造成伤害。启用 PvP 时官方建议一并开启。"),
@@ -222,8 +232,28 @@ func validateField(schema FieldSchema, value string) *ValidationIssue {
 		}
 		return &ValidationIssue{Field: schema.Key, Severity: "error", Message: fmt.Sprintf("必须是以下值之一：%s", strings.Join(schema.Enum, ", "))}
 	case TypeList:
-		if _, err := normalizeStructuredList(value); err != nil {
+		normalized, err := normalizeStructuredList(value)
+		if err != nil {
 			return &ValidationIssue{Field: schema.Key, Severity: "error", Message: "必须是括号包围、逗号分隔的安全列表"}
+		}
+		if len(schema.Enum) > 0 && normalized != "" && normalized != "()" {
+			for _, rawItem := range splitTopLevel(normalized[1 : len(normalized)-1]) {
+				item := unquote(strings.TrimSpace(rawItem))
+				matched := false
+				for _, allowed := range schema.Enum {
+					if strings.EqualFold(item, allowed) {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					return &ValidationIssue{
+						Field:    schema.Key,
+						Severity: "error",
+						Message:  fmt.Sprintf("仅支持以下平台：%s", strings.Join(schema.Enum, ", ")),
+					}
+				}
+			}
 		}
 	}
 	return nil
@@ -277,8 +307,28 @@ func enumField(key, group, def string, enum []string, desc string) FieldSchema {
 	return FieldSchema{Key: key, Group: group, Type: TypeEnum, Default: stringPointer(def), Enum: enum, RequiresRestart: true, Description: desc}
 }
 
+func intRangeField(key, group, def string, min, max float64, desc string) FieldSchema {
+	return FieldSchema{
+		Key: key, Group: group, Type: TypeInt, Default: stringPointer(def),
+		Min: stringNumberPointer(min), Max: stringNumberPointer(max),
+		RequiresRestart: true, Description: desc,
+	}
+}
+
+func floatRangeField(key, group, def string, min, max float64, desc string) FieldSchema {
+	return FieldSchema{
+		Key: key, Group: group, Type: TypeFloat, Default: stringPointer(def),
+		Min: stringNumberPointer(min), Max: stringNumberPointer(max),
+		RequiresRestart: true, Description: desc,
+	}
+}
+
 func listField(key, group, def, desc string) FieldSchema {
 	return FieldSchema{Key: key, Group: group, Type: TypeList, Default: stringPointer(def), RequiresRestart: true, Description: desc}
+}
+
+func listEnumField(key, group, def string, enum []string, desc string) FieldSchema {
+	return FieldSchema{Key: key, Group: group, Type: TypeList, Default: stringPointer(def), Enum: enum, RequiresRestart: true, Description: desc}
 }
 
 func optionalBoolField(key, group, desc string) FieldSchema {
@@ -413,6 +463,16 @@ var fieldLabels = map[string]string{
 	"bDisplayPvPItemNumOnWorldMap_BaseCamp":           "地图显示据点 PvP 物品数",
 	"bDisplayPvPItemNumOnWorldMap_Player":             "地图显示玩家 PvP 物品数",
 	"DenyTechnologyList":                              "禁用科技列表",
+	"MaxProductionReservationNum":                     "最大生产预约数量",
+	"bAllowEnemyCampSpawnNearBaseCamp":                "允许据点附近刷新敌方营地",
+	"BuildingNameDisplayCacheTTLSeconds":              "建筑名称显示缓存时长",
+	"AutoTransferMasterCheckIntervalSeconds":          "会长自动转移检查间隔",
+	"AutoTransferMasterThresholdDays":                 "会长自动转移离线天数",
+	"MaxGuildsPerFrame":                               "每帧处理公会上限",
+	"FishingDifficultyRate":                           "钓鱼难度倍率",
+	"PlayerDataPalStorageUpdateCheckTickInterval":     "帕鲁终端存储更新检查间隔",
+	"MaxBuildingLimitNumPerPlayer":                    "单名玩家建筑数量上限",
+	"EnablePredatorBossPal":                           "启用捕食者 Boss 帕鲁",
 }
 
 var enumLabels = map[string]map[string]string{

@@ -60,6 +60,47 @@ func TestLogsPalDefenderRESTChannelUsesLatestRESTLog(t *testing.T) {
 	}
 }
 
+func TestLogsPalDefenderDamageChannelsUseDedicatedDirectories(t *testing.T) {
+	m, cleanup := newLogTestManager(t, "")
+	defer cleanup()
+
+	for _, tc := range []struct {
+		channel string
+		dir     string
+	}{
+		{channel: "paldefender-summon-damage", dir: "SummonDamage"},
+		{channel: "paldefender-damage", dir: "Damage"},
+	} {
+		t.Run(tc.channel, func(t *testing.T) {
+			missing, err := m.Logs(context.Background(), LogQuery{Channel: tc.channel, Tail: 80})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if missing.Available || missing.Source != "none" || missing.Reason != "no_collection_source" {
+				t.Fatalf("expected missing source before logs exist, got %#v", missing)
+			}
+
+			logDir := filepath.Join(m.cfg.PalDefenderDir(), "Logs", tc.dir)
+			oldPath := filepath.Join(logDir, "2026-12-14.log")
+			latestPath := filepath.Join(logDir, "2026-12-15.log")
+			writeFile(t, oldPath, "older "+tc.channel+" hit\n")
+			writeFile(t, latestPath, "latest "+tc.channel+" hit\n")
+			oldTime := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(oldPath, oldTime, oldTime); err != nil {
+				t.Fatal(err)
+			}
+
+			result, err := m.Logs(context.Background(), LogQuery{Channel: tc.channel, Tail: 80})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Source != tc.channel || !result.Available || !strings.Contains(result.Logs, "latest "+tc.channel+" hit") || strings.Contains(result.Logs, "older ") {
+				t.Fatalf("unexpected %s log result: %#v", tc.channel, result)
+			}
+		})
+	}
+}
+
 func TestLogsLauncherChannelKeepsPersistentLauncherOutput(t *testing.T) {
 	m, cleanup := newLogTestManager(t, "")
 	defer cleanup()

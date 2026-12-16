@@ -33,6 +33,10 @@ func (m Manager) Logs(ctx context.Context, query LogQuery) (LogResult, error) {
 		return m.fileChannelLogs(ctx, query, "paldefender-game", m.latestGameLogPath)
 	case "paldefender-rest":
 		return m.fileChannelLogs(ctx, query, "paldefender-rest", m.latestPalDefenderRESTLogPath)
+	case "paldefender-summon-damage":
+		return m.fileChannelLogs(ctx, query, "paldefender-summon-damage", m.latestPalDefenderSummonDamageLogPath)
+	case "paldefender-damage":
+		return m.fileChannelLogs(ctx, query, "paldefender-damage", m.latestPalDefenderDamageLogPath)
 	case "", "launcher":
 	default:
 		return LogResult{}, fmt.Errorf("unsupported log channel %q", query.Channel)
@@ -108,6 +112,14 @@ func (m Manager) latestGameLogPath() (string, error) {
 
 func (m Manager) latestPalDefenderRESTLogPath() (string, error) {
 	return m.latestLogFile(m.cfg.PalDefenderDir(), filepath.Join("Logs", "RESTAPI"))
+}
+
+func (m Manager) latestPalDefenderSummonDamageLogPath() (string, error) {
+	return m.latestLogFile(m.cfg.PalDefenderDir(), filepath.Join("Logs", "SummonDamage"))
+}
+
+func (m Manager) latestPalDefenderDamageLogPath() (string, error) {
+	return m.latestLogFile(m.cfg.PalDefenderDir(), filepath.Join("Logs", "Damage"))
 }
 
 func (m Manager) latestLogFile(base, relative string) (string, error) {

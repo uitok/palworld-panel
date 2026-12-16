@@ -1,6 +1,11 @@
 package palconfig
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"testing"
+)
 
 func TestSchemaContainsOfficialEggField(t *testing.T) {
 	found := false
@@ -238,4 +243,115 @@ func assertIssueMessage(t *testing.T, issues []ValidationIssue, field, message s
 		}
 	}
 	t.Fatalf("expected %s issue %q, got %#v", field, message, issues)
+}
+
+func TestSchemaVersionOneDotOneAndNewOfficialFields(t *testing.T) {
+	if SchemaVersion != "1.1.0" {
+		t.Fatalf("SchemaVersion = %q, want 1.1.0", SchemaVersion)
+	}
+	schema := Schema()
+	if len(schema) != 107 {
+		t.Fatalf("len(Schema()) = %d, want 107", len(schema))
+	}
+
+	fields := schemaByKey()
+	crossplay := fields["CrossplayPlatforms"]
+	if crossplay.Default == nil || *crossplay.Default != "(Steam,Xbox,PS5,Mac,Epic)" {
+		t.Fatalf("CrossplayPlatforms default = %#v, want (Steam,Xbox,PS5,Mac,Epic)", crossplay.Default)
+	}
+	if issues := Validate(Settings{"CrossplayPlatforms": "(Steam,Xbox,PS5,Mac,Epic)"}); len(issues) != 0 {
+		t.Fatalf("CrossplayPlatforms with Epic should be valid, got %#v", issues)
+	}
+	if issues := Validate(Settings{"CrossplayPlatforms": "(Steam,UnknownConsole)"}); !hasIssue(issues, "CrossplayPlatforms", "error") {
+		t.Fatalf("CrossplayPlatforms with unsupported platform should fail: %#v", issues)
+	}
+
+	wantV11Defaults := map[string]struct {
+		typ FieldType
+		def string
+	}{
+		"MaxProductionReservationNum":                 {typ: TypeInt, def: "9999"},
+		"bAllowEnemyCampSpawnNearBaseCamp":            {typ: TypeBool, def: "False"},
+		"BuildingNameDisplayCacheTTLSeconds":          {typ: TypeInt, def: "60"},
+		"AutoTransferMasterCheckIntervalSeconds":      {typ: TypeFloat, def: "3600.0"},
+		"AutoTransferMasterThresholdDays":             {typ: TypeInt, def: "14"},
+		"MaxGuildsPerFrame":                           {typ: TypeInt, def: "10"},
+		"FishingDifficultyRate":                       {typ: TypeFloat, def: "1.0"},
+		"PlayerDataPalStorageUpdateCheckTickInterval": {typ: TypeFloat, def: "1.0"},
+		"MaxBuildingLimitNumPerPlayer":                {typ: TypeInt, def: "0"},
+		"EnablePredatorBossPal":                       {typ: TypeBool, def: "True"},
+	}
+	for key, expected := range wantV11Defaults {
+		field, ok := fields[key]
+		if !ok {
+			t.Fatalf("missing v1.1 schema field %s", key)
+		}
+		if field.Type != expected.typ {
+			t.Errorf("%s type = %q, want %q", key, field.Type, expected.typ)
+		}
+		if field.Default == nil || *field.Default != expected.def {
+			t.Errorf("%s default = %#v, want %q", key, field.Default, expected.def)
+		}
+		if field.Label == "" || field.Label == key {
+			t.Errorf("%s missing localized Chinese label, got %q", key, field.Label)
+		}
+	}
+
+	if issues := Validate(Settings{
+		"MaxProductionReservationNum":                 "9999",
+		"bAllowEnemyCampSpawnNearBaseCamp":            "False",
+		"BuildingNameDisplayCacheTTLSeconds":          "60",
+		"AutoTransferMasterCheckIntervalSeconds":      "3600.000000",
+		"AutoTransferMasterThresholdDays":             "14",
+		"MaxGuildsPerFrame":                           "10",
+		"FishingDifficultyRate":                       "1.000000",
+		"PlayerDataPalStorageUpdateCheckTickInterval": "1.000000",
+		"MaxBuildingLimitNumPerPlayer":                "0",
+		"EnablePredatorBossPal":                       "True",
+	}); len(issues) != 0 {
+		t.Fatalf("official v1.1 defaults produced validation issues: %#v", issues)
+	}
+
+	if issues := Validate(Settings{"MaxGuildsPerFrame": "0"}); !hasIssue(issues, "MaxGuildsPerFrame", "error") {
+		t.Fatalf("expected MaxGuildsPerFrame=0 to fail range validation: %#v", issues)
+	}
+}
+
+func TestSchemaMatchesFrontendLocaleKeyCounts107(t *testing.T) {
+	goFields := schemaByKey()
+	if len(goFields) != 107 {
+		t.Fatalf("Go Schema unique key count = %d, want 107", len(goFields))
+	}
+
+	keyPattern := regexp.MustCompile(`'palworldSchema\.([A-Za-z0-9_]+)\.(label|description)'\s*:`)
+	for _, locale := range []string{"zh-CN", "en-US"} {
+		localePath := filepath.Join("..", "..", "..", "frontend", "src", "i18n", "locales", locale, "palworldSchema.ts")
+		raw, err := os.ReadFile(localePath)
+		if err != nil {
+			t.Fatalf("read %s: %v", localePath, err)
+		}
+		labels := map[string]bool{}
+		descriptions := map[string]bool{}
+		for _, match := range keyPattern.FindAllStringSubmatch(string(raw), -1) {
+			fieldKey, kind := match[1], match[2]
+			if kind == "label" {
+				labels[fieldKey] = true
+			} else {
+				descriptions[fieldKey] = true
+			}
+		}
+		if len(labels) != 107 || len(descriptions) != 107 {
+			t.Fatalf("%s schema keys: labels=%d descriptions=%d, want 107 each", locale, len(labels), len(descriptions))
+		}
+		for key := range goFields {
+			if !labels[key] || !descriptions[key] {
+				t.Errorf("%s palworldSchema.ts missing label or description for %s", locale, key)
+			}
+		}
+		for key := range labels {
+			if _, ok := goFields[key]; !ok {
+				t.Errorf("%s palworldSchema.ts contains extra key %s not in Go Schema", locale, key)
+			}
+		}
+	}
 }

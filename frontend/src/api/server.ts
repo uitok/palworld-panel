@@ -166,7 +166,7 @@ export const mapLogs = (raw: unknown): ServerLogResponse => {
   }
   const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const logs = Array.isArray(data.logs) ? data.logs.join('\n') : typeof data.logs === 'string' ? data.logs : '';
-  const source = ['file', 'docker', 'paldefender-game', 'paldefender-rest', 'none'].includes(String(data.source)) ? String(data.source) : 'none';
+  const source = ['file', 'docker', 'paldefender-game', 'paldefender-rest', 'paldefender-summon-damage', 'paldefender-damage', 'none'].includes(String(data.source)) ? String(data.source) : 'none';
   return {
     logs,
     source: source as ServerLogResponse['source'],

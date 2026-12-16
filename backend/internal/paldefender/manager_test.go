@@ -475,3 +475,164 @@ func TestReloadConfigFallsBackToLegacyEndpoint(t *testing.T) {
 		t.Fatalf("unexpected paths: %#v", paths)
 	}
 }
+
+func TestSelectWindowsReleaseZipPriorities(t *testing.T) {
+	tests := []struct {
+		name   string
+		assets []Asset
+		want   string
+		ok     bool
+	}{
+		{
+			name: "v1.10.0 linux first then windows exact match",
+			assets: []Asset{
+				{Name: "PalDefender_Linux.zip"},
+				{Name: "PalDefender_Windows.zip"},
+			},
+			want: "PalDefender_Windows.zip",
+			ok:   true,
+		},
+		{
+			name: "case insensitive exact PalDefender_Windows.zip beats generic win64 zip",
+			assets: []Asset{
+				{Name: "PalDefender_Linux.zip"},
+				{Name: "PalDefender-win64.zip"},
+				{Name: "paldefender_windows.zip"},
+			},
+			want: "paldefender_windows.zip",
+			ok:   true,
+		},
+		{
+			name: "priority 2 win64 zip beats legacy PalDefender.zip",
+			assets: []Asset{
+				{Name: "PalDefender_Linux.zip"},
+				{Name: "PalDefender.zip"},
+				{Name: "PalDefender_Win64_v1.10.zip"},
+			},
+			want: "PalDefender_Win64_v1.10.zip",
+			ok:   true,
+		},
+		{
+			name: "priority 3 legacy PalDefender.zip beats generic non-linux zip",
+			assets: []Asset{
+				{Name: "PalDefender_v1.9.3.zip"},
+				{Name: "PalDefender.zip"},
+			},
+			want: "PalDefender.zip",
+			ok:   true,
+		},
+		{
+			name: "priority 4 generic non-linux paldefender zip",
+			assets: []Asset{
+				{Name: "PalDefender_Linux_x86_64.zip"},
+				{Name: "PalDefender_v1.9.3.zip"},
+			},
+			want: "PalDefender_v1.9.3.zip",
+			ok:   true,
+		},
+		{
+			name: "linux-only release returns false",
+			assets: []Asset{
+				{Name: "PalDefender_Linux.zip"},
+				{Name: "PalDefender_linux_win_compat.zip"},
+			},
+			want: "",
+			ok:   false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := selectWindowsReleaseZip(tt.assets)
+			if ok != tt.ok || got.Name != tt.want {
+				t.Fatalf("selectWindowsReleaseZip() = (%q, %v), want (%q, %v)", got.Name, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestInstallReleaseSelectsWindowsZipInV110AssetOrder(t *testing.T) {
+	var linuxBuf bytes.Buffer
+	linuxZip := zip.NewWriter(&linuxBuf)
+	w, err := linuxZip.Create("PalDefender.so")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("linux-shared-object")); err != nil {
+		t.Fatal(err)
+	}
+	if err := linuxZip.Close(); err != nil {
+		t.Fatal(err)
+	}
+	linuxBytes := linuxBuf.Bytes()
+	linuxSum := sha256.Sum256(linuxBytes)
+
+	winBytes := makePalDefenderZip(t)
+	winSum := sha256.Sum256(winBytes)
+
+	var requested []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = append(requested, r.URL.Path)
+		switch r.URL.Path {
+		case "/PalDefender_Linux.zip":
+			_, _ = w.Write(linuxBytes)
+		case "/PalDefender_Windows.zip":
+			_, _ = w.Write(winBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	manager, cleanup := testManager(t)
+	defer cleanup()
+	release := Release{
+		TagName: "v1.10.0",
+		Assets: []Asset{
+			{
+				Name:               "PalDefender_Linux.zip",
+				Size:               int64(len(linuxBytes)),
+				Digest:             "sha256:" + hex.EncodeToString(linuxSum[:]),
+				BrowserDownloadURL: server.URL + "/PalDefender_Linux.zip",
+			},
+			{
+				Name:               "PalDefender_Windows.zip",
+				Size:               int64(len(winBytes)),
+				Digest:             "sha256:" + hex.EncodeToString(winSum[:]),
+				BrowserDownloadURL: server.URL + "/PalDefender_Windows.zip",
+			},
+		},
+	}
+
+	if err := manager.installRelease(t.Context(), release); err != nil {
+		t.Fatalf("installRelease failed on v1.10.0 asset layout: %v", err)
+	}
+	if len(requested) != 1 || requested[0] != "/PalDefender_Windows.zip" {
+		t.Fatalf("unexpected asset downloads: %#v", requested)
+	}
+	for name, want := range map[string]string{
+		"PalDefender.dll": "paldefender",
+		"d3d9.dll":        "loader",
+	} {
+		got, readErr := os.ReadFile(filepath.Join(manager.cfg.Win64Dir(), name))
+		if readErr != nil || string(got) != want {
+			t.Fatalf("%s = %q, %v; want %q", name, got, readErr, want)
+		}
+	}
+}
+
+func TestInstallReleaseReportsClearErrorWhenReleaseOnlyHasLinuxZip(t *testing.T) {
+	manager, cleanup := testManager(t)
+	defer cleanup()
+	release := Release{
+		TagName: "v1.10.0",
+		Assets: []Asset{{
+			Name:               "PalDefender_Linux.zip",
+			Digest:             "sha256:d9862bce25864656b8b70e5ddec552aa8b851fca16e95e2fb67215b40b31e457",
+			BrowserDownloadURL: "https://example.invalid/PalDefender_Linux.zip",
+		}},
+	}
+	err := manager.installRelease(t.Context(), release)
+	if err == nil || !strings.Contains(err.Error(), "only provides Linux packages") || !strings.Contains(err.Error(), "Windows") {
+		t.Fatalf("expected clear Linux-only error, got: %v", err)
+	}
+}

@@ -84,7 +84,7 @@ export const Dashboard: React.FC = () => {
   const { status: cachedStatus, setStatus, metrics: cachedMetrics, setMetrics, autoRefresh, refreshKey, triggerRefresh, session } = useServerStore();
   const [logSearch, setLogSearch] = useState('');
   const [logLevel, setLogLevel] = useState('');
-  const [logChannel, setLogChannel] = useState<'game' | 'launcher' | 'paldefender-rest'>('game');
+  const [logChannel, setLogChannel] = useState<'game' | 'launcher' | 'paldefender-rest' | 'paldefender-summon-damage' | 'paldefender-damage'>('game');
   const [notice, setNotice] = useState<string | null>(null);
   const [copyResult, setCopyResult] = useState<{ address: string; success: boolean } | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
@@ -499,7 +499,7 @@ export const Dashboard: React.FC = () => {
             <h3 className="text-base font-bold tracking-tight text-slate-900">{t('ops.dashboard.liveLogs')}</h3>
             {logResponse && (
               <span className="truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
-                {logResponse.source === 'paldefender-game' ? t('ops.dashboard.gameEvents') : logResponse.source === 'paldefender-rest' ? 'PalDefender REST' : logResponse.source === 'file' ? t('ops.dashboard.launcherLogs') : logResponse.source === 'docker' ? t('ops.dashboard.dockerLogs') : t('ops.dashboard.noSource')}
+                {logResponse.source === 'paldefender-game' ? t('ops.dashboard.gameEvents') : logResponse.source === 'paldefender-rest' ? 'PalDefender REST' : logResponse.source === 'paldefender-summon-damage' ? t('ops.dashboard.paldefenderSummonDamage') : logResponse.source === 'paldefender-damage' ? t('ops.dashboard.paldefenderDamage') : logResponse.source === 'file' ? t('ops.dashboard.launcherLogs') : logResponse.source === 'docker' ? t('ops.dashboard.dockerLogs') : t('ops.dashboard.noSource')}
               </span>
             )}
           </div>
@@ -516,12 +516,14 @@ export const Dashboard: React.FC = () => {
           <select
             aria-label={t('ops.dashboard.logSource')}
             value={logChannel}
-            onChange={(event) => setLogChannel(event.target.value as 'game' | 'launcher' | 'paldefender-rest')}
+            onChange={(event) => setLogChannel(event.target.value as 'game' | 'launcher' | 'paldefender-rest' | 'paldefender-summon-damage' | 'paldefender-damage')}
             className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm focus:border-sky-500 focus:outline-none"
           >
             <option value="game">{t('ops.dashboard.gameEvents')}</option>
             <option value="launcher">{t('ops.dashboard.launcherOutput')}</option>
             <option value="paldefender-rest">PalDefender REST</option>
+            <option value="paldefender-summon-damage">{t('ops.dashboard.paldefenderSummonDamage')}</option>
+            <option value="paldefender-damage">{t('ops.dashboard.paldefenderDamage')}</option>
           </select>
           <input
             type="search"
