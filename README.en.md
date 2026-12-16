@@ -19,17 +19,17 @@ A self-hosted web panel for Palworld dedicated servers, supporting native Window
 
 ## Screenshots
 
-![Dashboard](docs/images/dashboard-new.png)
+![Dashboard](docs/images/en/dashboard-en.png)
 
-<p align="center">
-  <img src="docs/images/save-sources-new.png" width="49%" alt="Save Sources">
-  <img src="docs/images/breeding-lab-new.png" width="49%" alt="Breeding Lab">
-</p>
+| Live Map | Pal Granting |
+| --- | --- |
+| ![Live Map](docs/images/en/live-map-en.png) | ![Pal Granting](docs/images/en/pal-giveaway-en.png) |
 
-<p align="center">
-  <img src="docs/images/live-map-new.png" width="49%" alt="Live Map">
-  <img src="docs/images/backups-webdav-new.png" width="49%" alt="Backups and WebDAV">
-</p>
+| Item Granting | Breeding Lab |
+| --- | --- |
+| ![Item Granting](docs/images/en/giveaway-en.png) | ![Breeding Lab](docs/images/en/breeding-lab-en.png) |
+
+![Mod Management](docs/images/en/mods-en.png)
 
 ## Install, Update, and Uninstall
 
