@@ -21,15 +21,15 @@
 
 ![服务器总览](docs/images/dashboard-new.png)
 
-<p align="center">
-  <img src="docs/images/save-sources-new.png" width="49%" alt="存档中心">
-  <img src="docs/images/breeding-lab-new.png" width="49%" alt="配种实验室">
-</p>
+| 实时地图 | 帕鲁发放 |
+| --- | --- |
+| ![实时地图](docs/images/live-map-new.png) | ![帕鲁发放](docs/images/pal-giveaway-new.png) |
 
-<p align="center">
-  <img src="docs/images/live-map-new.png" width="49%" alt="实时地图">
-  <img src="docs/images/backups-webdav-new.png" width="49%" alt="备份与 WebDAV">
-</p>
+| 物品发放 | 配种实验室 |
+| --- | --- |
+| ![物品发放](docs/images/giveaway-new.png) | ![配种实验室](docs/images/breeding-lab-new.png) |
+
+![Mod 管理](docs/images/mods-new.png)
 
 ## 快速安装、更新与卸载
 
