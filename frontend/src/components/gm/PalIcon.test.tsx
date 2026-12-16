@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { PalIcon } from './PalIcon';
 
@@ -8,5 +8,13 @@ describe('PalIcon', () => {
     const image = screen.getByRole('img', { name: '丹烽图标' });
     expect(image).toHaveAttribute('src', '/assets/pals/winggolem_fire.png');
     expect(image.getAttribute('src')).not.toContain('githubusercontent.com');
+  });
+
+  it('falls back from variant ID to base Pal icon on image error', () => {
+    render(<PalIcon characterID="GYM_BlackGriffon_2" name="维克托 & 异构格里芬" />);
+    const image = screen.getByRole('img', { name: '维克托 & 异构格里芬图标' });
+    expect(image).toHaveAttribute('src', '/assets/pals/gym_blackgriffon_2.png');
+    fireEvent.error(image);
+    expect(screen.getByRole('img', { name: '维克托 & 异构格里芬图标' })).toHaveAttribute('src', '/assets/pals/blackgriffon.png');
   });
 });

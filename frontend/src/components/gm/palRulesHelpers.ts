@@ -171,6 +171,45 @@ const SUBSPECIES_SUFFIXES = [
   '_ground', '_earth', '_grass', '_leaf', '_flower', '_neutral', '_dragon',
 ];
 
+export function palBaseIdentity(id: string): string {
+  return id
+    .trim()
+    .toLowerCase()
+    .replace(/^(boss|predator|gym|raid|summon|tower)_/, '')
+    .replace(/(_quest|_otomo|_normal|_2|_3|_hard|_extreme)+$/g, '');
+}
+
+export function variantExplanation(kind: PalVariantKind, id: string, en: boolean): string {
+  const isHard = /(_2|_3|_hard|_extreme)$/i.test(id.trim());
+  const isOtomo = /_otomo$/i.test(id.trim());
+  if (en) {
+    switch (kind) {
+      case 'alpha': return 'Alpha variant: larger size & bonus HP, safe for normal player grants.';
+      case 'tower': return isOtomo
+        ? 'Recruitable Tower Boss companion variant (v1.1).'
+        : isHard
+          ? 'Hard / Extreme Tower Boss variant — may be blocked by server anti-cheat or ImportRules.'
+          : 'Tower Boss variant — normally use Standard or Alpha for everyday grants.';
+      case 'predator': return 'Rampaging Predator variant — special field encounter form.';
+      case 'raid': return 'Raid Boss variant — intended for special events/testing, not everyday grants.';
+      case 'subspecies': return 'Elemental subspecies variant, safe for normal raising and breeding.';
+      default: return 'Standard Pal — recommended for normal raising, breeding, and base work.';
+    }
+  }
+  switch (kind) {
+    case 'alpha': return '头目 Alpha 形态：体型更大、血量更高，适合常规发放与养成。';
+    case 'tower': return isOtomo
+      ? 'v1.1 可招募高塔搭档形态。'
+      : isHard
+        ? '高塔极难/世界树强化形态：可能受反作弊或导入规则限制，日常发放建议选「普通」或「头目」。'
+        : '高塔 Boss 专属形态：日常发放给玩家建议优先选「普通」或「头目」。';
+    case 'predator': return '捕食者狂暴形态：野外特殊狂暴个体。';
+    case 'raid': return '突袭团本 Boss 形态：一般仅用于活动或测试，不建议日常发放。';
+    case 'subspecies': return '属性亚种形态：可正常养成与繁育。';
+    default: return '普通形态：可正常养成、繁育与进据点，推荐日常发放。';
+  }
+}
+
 export function detectPalVariant(pal: { id: string; variant?: string }): PalVariantKind {
   const explicit = pal.variant?.trim().toLowerCase();
   if (

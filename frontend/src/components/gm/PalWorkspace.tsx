@@ -33,7 +33,7 @@ import { useI18n } from '../../i18n';
 import { CatalogFilterControls } from './CatalogFilterControls';
 import { matchesCatalogEntry, useCatalogFacets } from './catalogFacets';
 import { PalPresetsBar } from './PalPresetsBar';
-import { detectPalVariant, evaluatePalRuleRisks, type PalPresetDefinition, type PalVariantKind } from './palRulesHelpers';
+import { detectPalVariant, evaluatePalRuleRisks, palBaseIdentity, variantExplanation, type PalPresetDefinition, type PalVariantKind } from './palRulesHelpers';
 import { PalPickerSelectors } from './PalPickerSelectors';
 import { PalEggGrantCard } from './PalEggGrantCard';
 
@@ -638,6 +638,45 @@ export const PalWorkspace: React.FC<{
                 className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700 focus:border-sky-500 focus:outline-none"
               />
             </div>
+
+            {quickPalEntry && (() => {
+              const baseKey = palBaseIdentity(quickPalEntry.id);
+              const siblings = baseKey
+                ? palCatalog.filter((entry) => palBaseIdentity(entry.id) === baseKey)
+                : [];
+              const currentVariant = detectPalVariant(quickPalEntry);
+              return (
+                <div className="mt-2.5 rounded-xl border border-slate-200/80 bg-white/90 px-3 py-2">
+                  {siblings.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold text-slate-500">{en ? 'Forms:' : '同帕鲁形态：'}</span>
+                      {siblings.map((sibling) => {
+                        const active = sibling.id.toLowerCase() === quickPalEntry.id.toLowerCase();
+                        return (
+                          <button
+                            type="button"
+                            key={sibling.id}
+                            onClick={() => setPalID(sibling.id)}
+                            aria-pressed={active}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                              active
+                                ? 'border-sky-400 bg-sky-50 text-sky-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300'
+                            }`}
+                          >
+                            <span>{sibling.name}</span>
+                            <VariantBadge pal={sibling} en={en} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className={`${siblings.length > 1 ? 'mt-1.5' : ''} text-[11px] font-medium text-slate-500`}>
+                    {variantExplanation(currentVariant, quickPalEntry.id, en)}
+                  </p>
+                </div>
+              );
+            })()}
 
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div>
