@@ -31,14 +31,29 @@ export function PalDefenderGM() {
     return () => { active = false; };
   }, []);
   const degraded = capabilities && (capabilities.disabled || capabilities.degraded || !capabilities.rest_reachable);
-  const reason = capabilities?.disabled
-    ? 'PalDefender 已停用（安全模式）'
-    : capabilities?.degraded
-      ? `PalDefender 异常/未适配（降级）${capabilities.incompatible_reason ? `：${capabilities.incompatible_reason}` : ''}`
-      : 'PalDefender REST API 当前不可达，GM 扩展暂不可用';
+  const bannerMessage = (() => {
+    if (!capabilities) return '';
+    if (capabilities.disabled) {
+      return 'PalDefender 已停用（安全模式），基础玩家管理仍可使用，恢复启用后即可使用 GM 扩展。';
+    }
+    if (capabilities.degraded) {
+      return `PalDefender 异常/未适配（降级）${capabilities.incompatible_reason ? `：${capabilities.incompatible_reason}` : ''}。基础玩家管理仍可使用，GM 扩展待卫士更新后恢复。`;
+    }
+    if (capabilities.installed === false) {
+      return '尚未安装 PalDefender，基础玩家管理仍可使用，请前往安全中心安装。';
+    }
+    if (capabilities.rest_enabled === false) {
+      return 'PalDefender REST API 尚未启用，请前往安全中心生成 GM Token 并重启游戏服务端。';
+    }
+    if (capabilities.load_verified === false) {
+      return 'PalDefender 启动日志尚未确认加载，请确认游戏服务端已更新并正常启动。';
+    }
+    const detail = capabilities.warnings?.find((item) => item.trim().length > 0);
+    return `PalDefender REST API 当前不可达${detail ? `（${detail}）` : ''}。请确认游戏服务端已更新并正在运行，或前往安全中心排查。`;
+  })();
   return <div className="space-y-4">
     {degraded && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900">
-      <span>{reason}。基础玩家管理仍可使用，GM 扩展待卫士更新后恢复。</span>
+      <span>{bannerMessage}</span>
       <Link to="/security" className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100">前往安全中心</Link>
     </div>}
     <nav aria-label={locale === 'en-US' ? 'PalDefender workspaces' : 'PalDefender 管理工作区'} className="flex flex-wrap gap-2">

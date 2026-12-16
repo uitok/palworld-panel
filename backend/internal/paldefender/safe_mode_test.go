@@ -80,3 +80,26 @@ func TestStatusDetectsLatestPalDefenderScanFailures(t *testing.T) {
 		t.Fatalf("warnings = %#v", status.Warnings)
 	}
 }
+
+func TestStatusIgnoresEarlierSessionScanFailuresInSameDayLog(t *testing.T) {
+	manager, cleanup := testManager(t)
+	defer cleanup()
+	logDir := filepath.Join(manager.cfg.PalDefenderDir(), "Logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(logDir, "2026-12-16.log")
+	writeTestFile(t, logPath, strings.Join([]string{
+		"[info] Starting PalDefender Anti Cheat",
+		"[error] [PalDefender] [SCAN] PalCaptureSuccess = N/A",
+		"[info] Starting PalDefender Anti Cheat",
+		"[info] PalDefender v1.10.0 initialized successfully",
+	}, "\n"))
+	status, err := manager.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Degraded || len(status.ScanErrors) != 0 {
+		t.Fatalf("expected clean status after restart in same-day log, got %#v", status)
+	}
+}

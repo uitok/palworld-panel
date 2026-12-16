@@ -174,6 +174,21 @@ describe('PalDefender player center', () => {
     expect(screen.getByRole('link', { name: '前往安全中心' })).toHaveAttribute('href', '/security');
   });
 
+  it('shows the real unreachable detail instead of claiming PalDefender needs an update', async () => {
+    mocks.securityApi.capabilities.mockResolvedValue({
+      installed: true,
+      load_verified: true,
+      rest_enabled: true,
+      rest_reachable: false,
+      degraded: false,
+      disabled: false,
+      warnings: ['PalDefender REST is unavailable'],
+    });
+    renderPage();
+    expect(await screen.findByText(/PalDefender REST is unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/待卫士更新后恢复/)).not.toBeInTheDocument();
+  });
+
   it('silently keeps the GM page usable when capabilities cannot be loaded', async () => {
     mocks.securityApi.capabilities.mockRejectedValue(new Error('offline'));
     renderPage();

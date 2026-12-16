@@ -406,8 +406,15 @@ func (m Manager) palDefenderScanErrors() []string {
 	if err != nil {
 		return nil
 	}
+	lines := strings.Split(string(body), "\n")
+	startIndex := 0
+	for i, raw := range lines {
+		if strings.Contains(strings.ToLower(raw), "starting paldefender anti cheat") {
+			startIndex = i
+		}
+	}
 	var errors []string
-	for _, raw := range strings.Split(string(body), "\n") {
+	for _, raw := range lines[startIndex:] {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		lower := strings.ToLower(line)
 		if line == "" {
