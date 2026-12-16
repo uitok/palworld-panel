@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, Bell, Check, Clock, Copy, Cpu, Home, Play, RefreshCw, Square, Sword, Terminal, Trash2, Users, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowUpCircle, Bell, Check, Clock, Copy, Cpu, Home, Play, RefreshCw, Square, Sword, Terminal, Trash2, Users, Zap } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -91,8 +91,11 @@ export const Dashboard: React.FC = () => {
   const [resetConfirmation, setResetConfirmation] = useState('');
   const [resetJob, setResetJob] = useState<Job | null>(null);
   const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [versionJob, setVersionJob] = useState<Job | null>(null);
+  const [versionBusy, setVersionBusy] = useState(false);
   const debouncedLogSearch = useDebouncedValue(logSearch, 300);
   const canResetWorld = Boolean(session?.permissions.includes('world:reset'));
+  const canControlServer = !session || session.permissions.includes('server:control') || session.role === 'admin';
 
   const statusQuery = useQuery({
     queryKey: ['dashboard-status', refreshKey],
@@ -162,6 +165,16 @@ export const Dashboard: React.FC = () => {
     placeholderData: (previous) => previous,
   });
 
+  const versionQuery = useQuery({
+    queryKey: ['dashboard-version', refreshKey],
+    queryFn: () => (typeof serverApi.getVersion === 'function' ? serverApi.getVersion() : Promise.resolve(null)),
+    enabled: Boolean(status?.installed),
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
+  const versionInfo = versionQuery.data;
+  const zh = locale === 'zh-CN';
+
   useEffect(() => {
     if (!statusQuery.data) return;
     setStatus(statusQuery.data);
@@ -220,6 +233,35 @@ export const Dashboard: React.FC = () => {
       triggerRefresh();
     } catch (error) {
       setNotice(getErrorMessage(error));
+    }
+  };
+
+  const runVersionAction = async (kind: 'check' | 'update') => {
+    if (kind === 'update' && status?.status === 'running') {
+      const confirmed = await confirm({
+        title: zh ? '更新 Palworld 服务端' : 'Update Palworld Server',
+        message: zh
+          ? '服务端正在运行中，更新前将自动备份并停止游戏服务端，确认立即更新吗？'
+          : 'The server is running. It will be backed up and stopped before updating. Continue?',
+      });
+      if (!confirmed) return;
+    }
+    setVersionBusy(true);
+    try {
+      const job = kind === 'update' ? await serverApi.updateIfNeeded() : await serverApi.checkVersion();
+      setVersionJob(job);
+      const done = await tasksApi.waitForJob(job.id, setVersionJob);
+      setNotice(
+        done.status === 'success'
+          ? (done.message || (kind === 'update' ? (zh ? '服务端更新已完成' : 'Server update completed.') : (zh ? '版本检查已完成' : 'Version check completed.')))
+          : (done.error || (zh ? '服务端版本操作失败' : 'Server version task failed.')),
+      );
+      await Promise.all([statusQuery.refetch(), versionQuery.refetch()]);
+      triggerRefresh();
+    } catch (error) {
+      setNotice(getErrorMessage(error));
+    } finally {
+      setVersionBusy(false);
     }
   };
 
@@ -323,10 +365,77 @@ export const Dashboard: React.FC = () => {
         <span className="pp-hero__item">{t('ops.dashboard.onlinePlayers')}<strong>{metrics?.current_players || 0} / {metrics?.max_players || 32}</strong></span>
         <span className="pp-hero__item">Server FPS<strong>{metrics?.server_fps || 0}</strong></span>
         <div className="pp-hero__actions">
-          <button type="button" onClick={() => void control('start')} disabled={status?.status === 'running'} className="pp-btn pp-btn--ghost pp-btn--sm"><Play size={13} />{t('ops.dashboard.start')}</button>
-          <button type="button" onClick={() => void control('stop')} disabled={status?.status !== 'running'} className="pp-btn pp-btn--danger-ghost pp-btn--sm"><Square size={13} />{t('ops.dashboard.stop')}</button>
+          <button type="button" onClick={() => void control('start')} disabled={status?.status === 'running' || versionBusy} className="pp-btn pp-btn--ghost pp-btn--sm"><Play size={13} />{t('ops.dashboard.start')}</button>
+          <button type="button" onClick={() => void control('stop')} disabled={status?.status !== 'running' || versionBusy} className="pp-btn pp-btn--danger-ghost pp-btn--sm"><Square size={13} />{t('ops.dashboard.stop')}</button>
+          {canControlServer && status?.installed && (
+            versionInfo?.update_available ? (
+              <button
+                type="button"
+                disabled={versionBusy}
+                onClick={() => void runVersionAction('update')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
+              >
+                <ArrowUpCircle size={14} />
+                {zh ? '更新游戏服务端' : 'Update Server'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={versionBusy}
+                onClick={() => void runVersionAction('check')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={versionBusy ? 'animate-spin' : ''} />
+                {zh ? '检查游戏更新' : 'Check Game Update'}
+              </button>
+            )
+          )}
         </div>
       </section>
+
+      {(versionInfo?.update_available || (versionJob && versionJob.status === 'running')) && (
+        <section role="status" className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-amber-900">
+              <ArrowUpCircle size={17} className="shrink-0 text-amber-600" />
+              <span>
+                {versionJob && versionJob.status === 'running'
+                  ? (zh ? `正在执行版本任务：${versionJob.message || versionJob.type} (${versionJob.progress}%)` : `Running version task: ${versionJob.message || versionJob.type} (${versionJob.progress}%)`)
+                  : (zh ? `发现 Palworld 服务端新版本（Build ${versionInfo?.current_build_id || '-'} → ${versionInfo?.latest_build_id || '-'}）` : `Palworld server update available (Build ${versionInfo?.current_build_id || '-'} -> ${versionInfo?.latest_build_id || '-'})`)}
+              </span>
+            </div>
+            {versionInfo?.compatibility_warnings?.length ? (
+              <p className="mt-1 text-xs font-semibold text-amber-800">{versionInfo.compatibility_warnings.join('；')}</p>
+            ) : (
+              <p className="mt-1 text-xs font-medium text-amber-800">
+                {zh ? '点击右侧按钮将自动备份当前存档与配置，并通过 SteamCMD 更新服务端至最新版本。' : 'Click the button to back up saves/config and update the server via SteamCMD.'}
+              </p>
+            )}
+          </div>
+          {canControlServer && (
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={versionBusy}
+                onClick={() => void runVersionAction('update')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+              >
+                <ArrowUpCircle size={15} />
+                {zh ? '立即备份并更新服务端' : 'Backup & Update Server'}
+              </button>
+              <button
+                type="button"
+                disabled={versionBusy}
+                onClick={() => void runVersionAction('check')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={versionBusy ? 'animate-spin' : ''} />
+                {zh ? '重新检查' : 'Re-check'}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="dashboard-join-title" className="flex flex-col gap-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0">

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   authApi: { status: vi.fn(), me: vi.fn() },
   serverApi: {
     getStatus: vi.fn(), getMetrics: vi.fn(), getLogs: vi.fn(), getWorld: vi.fn(), resetWorld: vi.fn(),
+    getVersion: vi.fn(), checkVersion: vi.fn(), updateIfNeeded: vi.fn(),
     start: vi.fn(), stop: vi.fn(), forceStop: vi.fn(),
   },
   monitorApi: { history: vi.fn(), snapshot: vi.fn() },
@@ -54,6 +55,12 @@ describe('Dashboard', () => {
       active_world_id: 'ABC123', save_exists: true, last_modified: '2026-07-10T00:00:00Z', server_running: false, reset_available: true,
     });
     mocks.serverApi.resetWorld.mockResolvedValue({ id: 'job_reset', type: 'world_reset', status: 'waiting', progress: 0, created_at: '2026-07-10T00:00:00Z' });
+    mocks.serverApi.getVersion.mockResolvedValue({
+      installed: true, current_build_id: '20000000', latest_build_id: '20000000', update_available: false,
+      last_checked_at: '', source: '', manifest_path: '', compatibility_warnings: [],
+    });
+    mocks.serverApi.checkVersion.mockResolvedValue({ id: 'job_check', type: 'version_check', status: 'waiting', progress: 0, created_at: '2026-12-16T00:00:00Z' });
+    mocks.serverApi.updateIfNeeded.mockResolvedValue({ id: 'job_update', type: 'smart_update', status: 'waiting', progress: 0, created_at: '2026-12-16T00:00:00Z' });
     mocks.monitorApi.history.mockResolvedValue([]);
     mocks.monitorApi.snapshot.mockResolvedValue(null);
     mocks.tasksApi.waitForJob.mockResolvedValue({ id: 'job_reset', type: 'world_reset', status: 'success', progress: 100, message: 'done', created_at: '2026-07-10T00:00:00Z' });
@@ -162,5 +169,23 @@ describe('Dashboard', () => {
 
     await waitFor(() => expect(mocks.serverApi.resetWorld).toHaveBeenCalledWith('ABC123', 'RESET WORLD'));
     expect(mocks.tasksApi.waitForJob).toHaveBeenCalledWith('job_reset', expect.any(Function));
+  });
+
+  it('shows a prominent update banner and triggers smart update from Dashboard when a new build is available', async () => {
+    mocks.serverApi.getVersion.mockResolvedValue({
+      installed: true,
+      current_build_id: '20000000',
+      latest_build_id: '27199143',
+      update_available: true,
+      last_checked_at: '2026-12-16T00:00:00Z',
+      source: 'steamcmd_wine_runner',
+      manifest_path: '',
+      compatibility_warnings: [],
+    });
+    renderDashboard();
+    expect(await screen.findByText(/发现 Palworld 服务端新版本（Build 20000000 → 27199143）/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '立即备份并更新服务端' }));
+    await waitFor(() => expect(mocks.serverApi.updateIfNeeded).toHaveBeenCalledTimes(1));
+    expect(mocks.tasksApi.waitForJob).toHaveBeenCalledWith('job_update', expect.any(Function));
   });
 });
