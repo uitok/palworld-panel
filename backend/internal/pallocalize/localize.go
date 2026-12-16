@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"sync"
 )
 
 //go:embed catalog.zh-CN.json
@@ -73,7 +74,17 @@ type TechnologyEntry struct {
 	IconURL  string `json:"icon_url,omitempty"`
 }
 
-var names = loadCatalog()
+var (
+	catalogMu      sync.RWMutex
+	names          = loadCatalog()
+	overlayVersion string
+)
+
+func currentCatalog() normalizedCatalog {
+	catalogMu.RLock()
+	defer catalogMu.RUnlock()
+	return names
+}
 
 func loadCatalog() normalizedCatalog {
 	var source catalog
@@ -213,15 +224,15 @@ func normalize(value string) string {
 }
 
 func PalName(characterID string) string {
-	return lookup(names.pals, characterID)
+	return lookup(currentCatalog().pals, characterID)
 }
 
 func BreedingPalName(characterID string) string {
-	return lookup(names.breedingPals, characterID)
+	return lookup(currentCatalog().breedingPals, characterID)
 }
 
 func ItemName(itemID string) string {
-	return lookup(names.items, itemID)
+	return lookup(currentCatalog().items, itemID)
 }
 
 func SearchItems(query string, limit int) []ItemEntry {
@@ -232,8 +243,9 @@ func SearchItems(query string, limit int) []ItemEntry {
 		limit = 5000
 	}
 	query = normalize(query)
-	results := make([]ItemEntry, 0, min(limit, len(names.itemList)))
-	for _, item := range names.itemList {
+	cat := currentCatalog()
+	results := make([]ItemEntry, 0, min(limit, len(cat.itemList)))
+	for _, item := range cat.itemList {
 		if query != "" && !strings.Contains(normalize(item.ID), query) && !strings.Contains(normalize(item.Name), query) {
 			continue
 		}
@@ -252,8 +264,9 @@ func SearchPals(query string, limit int) []PalEntry {
 func SearchPalsWithOptions(query string, limit int, includeAdvanced bool) []PalEntry {
 	limit = normalizeSearchLimit(limit)
 	query = normalize(query)
-	results := make([]PalEntry, 0, min(limit, len(names.palList)))
-	for _, pal := range names.palList {
+	cat := currentCatalog()
+	results := make([]PalEntry, 0, min(limit, len(cat.palList)))
+	for _, pal := range cat.palList {
 		if pal.Kind == "advanced" && !includeAdvanced {
 			continue
 		}
@@ -271,8 +284,9 @@ func SearchPalsWithOptions(query string, limit int, includeAdvanced bool) []PalE
 func SearchPassives(query string, limit int) []PassiveEntry {
 	limit = normalizeSearchLimit(limit)
 	query = normalize(query)
-	results := make([]PassiveEntry, 0, min(limit, len(names.passiveList)))
-	for _, passive := range names.passiveList {
+	cat := currentCatalog()
+	results := make([]PassiveEntry, 0, min(limit, len(cat.passiveList)))
+	for _, passive := range cat.passiveList {
 		if query != "" && !strings.Contains(normalize(passive.ID), query) && !strings.Contains(normalize(passive.Name), query) {
 			continue
 		}
@@ -287,8 +301,9 @@ func SearchPassives(query string, limit int) []PassiveEntry {
 func SearchTechnologies(query string, limit int) []TechnologyEntry {
 	limit = normalizeSearchLimit(limit)
 	query = normalize(query)
-	results := make([]TechnologyEntry, 0, min(limit, len(names.techList)))
-	for _, technology := range names.techList {
+	cat := currentCatalog()
+	results := make([]TechnologyEntry, 0, min(limit, len(cat.techList)))
+	for _, technology := range cat.techList {
 		if query != "" &&
 			!strings.Contains(normalize(technology.ID), query) &&
 			!strings.Contains(normalize(technology.Name), query) &&
@@ -314,7 +329,7 @@ func normalizeSearchLimit(limit int) int {
 }
 
 func PassiveName(passiveID string) string {
-	return lookup(names.passives, passiveID)
+	return lookup(currentCatalog().passives, passiveID)
 }
 
 func GuildName(name string) string {

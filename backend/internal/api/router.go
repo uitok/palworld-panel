@@ -15,6 +15,7 @@ import (
 	"palpanel/internal/astrbotclient"
 	panelauth "palpanel/internal/auth"
 	"palpanel/internal/breeding"
+	"palpanel/internal/catalogsync"
 	"palpanel/internal/communityservers"
 	"palpanel/internal/db"
 	"palpanel/internal/events"
@@ -53,6 +54,7 @@ type Server struct {
 	cache           *ttlCache
 	gmIdempotency   *gmIdempotencyStore
 	saveImports     *saveImportInspectionStore
+	catalog         catalogsync.Manager
 	events          *events.Bus
 	webUI           fs.FS
 }
@@ -88,7 +90,11 @@ func NewRouter(cfg appconfig.Config, store *db.Store, serverManager server.Manag
 			communityAPI = NewCommunityServersHandler(service)
 		}
 	}
-	s := &Server{cfg: cfg, store: store, server: serverManager, mods: modsManager, defender: defenderManager, palrest: restClient, monitor: monitorManager, scheduler: schedulerManager, saveIndex: saveManager, serverSaveIndex: serverSaveManager, breeding: breeding.New(cfg, store, saveManager), community: communityService, communityAPI: communityAPI, astrbot: astrbotclient.New(cfg), ai: aitranslation.New(cfg, store), networkProxy: networkProxyService, auth: panelauth.New(store), authLimiter: newAuthRateLimiter(), cache: newTTLCache(), gmIdempotency: newGMIdempotencyStore(), saveImports: newSaveImportInspectionStore(defaultSaveImportInspectionTTL), events: events.NewBus(), webUI: webFiles}
+	catalogService := catalogsync.NewManager(cfg)
+	if err := catalogService.LoadInstalled(); err != nil {
+		log.Printf("catalog overlay load failed: %v", err)
+	}
+	s := &Server{cfg: cfg, store: store, server: serverManager, mods: modsManager, defender: defenderManager, palrest: restClient, monitor: monitorManager, scheduler: schedulerManager, saveIndex: saveManager, serverSaveIndex: serverSaveManager, breeding: breeding.New(cfg, store, saveManager), community: communityService, communityAPI: communityAPI, astrbot: astrbotclient.New(cfg), ai: aitranslation.New(cfg, store), networkProxy: networkProxyService, auth: panelauth.New(store), authLimiter: newAuthRateLimiter(), cache: newTTLCache(), gmIdempotency: newGMIdempotencyStore(), saveImports: newSaveImportInspectionStore(defaultSaveImportInspectionTTL), catalog: catalogService, events: events.NewBus(), webUI: webFiles}
 	jobs.BindEvents(store, s.events)
 	if cfg.SaveIndexerEnabled {
 		saveManager.SetOnRebuild(s.publishSaveIndexRebuild("active"))

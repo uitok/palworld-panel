@@ -361,6 +361,14 @@ paths:
   /system/debug:
     get: {operationId: getDebugLogging, tags: [system], x-palpanel-permission: read, responses: *readResponses}
     put: {operationId: updateDebugLogging, tags: [system], x-palpanel-permission: 'config:write', requestBody: *jsonRequest, responses: *writeResponses}
+  /system/catalog/status:
+    get: {operationId: getCatalogSyncStatus, tags: [system], x-palpanel-permission: read, responses: *readResponses}
+  /system/catalog/sync:
+    post: {operationId: syncCatalogFromGitHub, tags: [system], x-palpanel-permission: 'config:write', responses: *writeResponses}
+  /system/catalog/upload:
+    post: {operationId: uploadCatalogArchive, tags: [system], x-palpanel-permission: 'config:write', responses: *writeResponses}
+  /system/catalog/reset:
+    post: {operationId: resetCatalogOverlay, tags: [system], x-palpanel-permission: 'config:write', responses: *writeResponses}
   /system/update/check:
     get:
       operationId: checkSystemUpdate

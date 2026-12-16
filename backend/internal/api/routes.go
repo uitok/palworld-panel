@@ -69,6 +69,10 @@ func (s *Server) registerSystemRoutes(api *gin.RouterGroup) {
 	api.GET("/audit-logs", Require(PermAuditRead), s.listAuditLogs)
 	api.GET("/system/debug", s.debugLoggingStatus)
 	api.PUT("/system/debug", Require(PermConfigWrite), s.putDebugLogging)
+	api.GET("/system/catalog/status", s.catalogSyncStatus)
+	api.POST("/system/catalog/sync", Require(PermConfigWrite), s.catalogSyncLatest)
+	api.POST("/system/catalog/upload", Require(PermConfigWrite), s.catalogUploadArchive)
+	api.POST("/system/catalog/reset", Require(PermConfigWrite), s.catalogReset)
 	s.registerSelfUpdateRoutes(api)
 	api.GET("/settings/network-proxy", s.getNetworkProxyConfig)
 	api.PUT("/settings/network-proxy", Require(PermConfigWrite), s.putNetworkProxyConfig)
@@ -304,10 +308,14 @@ func (s *Server) registerWorldRoutes(api *gin.RouterGroup) {
 }
 
 func (s *Server) registerFrontendRoutes(router *gin.Engine) {
-	registerFrontendFilesystem(router, s.webUI)
+	registerFrontendFilesystemWithOverlay(router, s.webUI, s.tryServeCatalogAsset)
 }
 
 func registerFrontendFilesystem(router *gin.Engine, files fs.FS) {
+	registerFrontendFilesystemWithOverlay(router, files, nil)
+}
+
+func registerFrontendFilesystemWithOverlay(router *gin.Engine, files fs.FS, overlayAsset func(*gin.Context, string) bool) {
 	serve := func(name, cacheControl string) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			body, err := fs.ReadFile(files, name)
@@ -326,6 +334,9 @@ func registerFrontendFilesystem(router *gin.Engine, files fs.FS) {
 		router.HEAD("/", index)
 		asset := func(c *gin.Context) {
 			requested := strings.TrimPrefix(c.Param("path"), "/")
+			if overlayAsset != nil && overlayAsset(c, requested) {
+				return
+			}
 			name := "assets/" + requested
 			if requested == "" || !fs.ValidPath(name) {
 				c.Status(http.StatusNotFound)
@@ -340,6 +351,16 @@ func registerFrontendFilesystem(router *gin.Engine, files fs.FS) {
 			router.GET("/favicon.ico", favicon)
 			router.HEAD("/favicon.ico", favicon)
 		}
+	} else if overlayAsset != nil {
+		asset := func(c *gin.Context) {
+			requested := strings.TrimPrefix(c.Param("path"), "/")
+			if overlayAsset(c, requested) {
+				return
+			}
+			c.Status(http.StatusNotFound)
+		}
+		router.GET("/assets/*path", asset)
+		router.HEAD("/assets/*path", asset)
 	}
 	router.NoRoute(func(c *gin.Context) {
 		if c.Request.URL.Path == "/api" || strings.HasPrefix(c.Request.URL.Path, "/api/") {
