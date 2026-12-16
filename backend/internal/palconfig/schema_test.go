@@ -250,8 +250,8 @@ func TestSchemaVersionOneDotOneAndNewOfficialFields(t *testing.T) {
 		t.Fatalf("SchemaVersion = %q, want 1.1.0", SchemaVersion)
 	}
 	schema := Schema()
-	if len(schema) != 107 {
-		t.Fatalf("len(Schema()) = %d, want 107", len(schema))
+	if len(schema) != 123 {
+		t.Fatalf("len(Schema()) = %d, want 123", len(schema))
 	}
 
 	fields := schemaByKey()
@@ -317,10 +317,10 @@ func TestSchemaVersionOneDotOneAndNewOfficialFields(t *testing.T) {
 	}
 }
 
-func TestSchemaMatchesFrontendLocaleKeyCounts107(t *testing.T) {
+func TestSchemaMatchesFrontendLocaleKeyCounts123(t *testing.T) {
 	goFields := schemaByKey()
-	if len(goFields) != 107 {
-		t.Fatalf("Go Schema unique key count = %d, want 107", len(goFields))
+	if len(goFields) != 123 {
+		t.Fatalf("Go Schema unique key count = %d, want 123", len(goFields))
 	}
 
 	keyPattern := regexp.MustCompile(`'palworldSchema\.([A-Za-z0-9_]+)\.(label|description)'\s*:`)
@@ -340,8 +340,8 @@ func TestSchemaMatchesFrontendLocaleKeyCounts107(t *testing.T) {
 				descriptions[fieldKey] = true
 			}
 		}
-		if len(labels) != 107 || len(descriptions) != 107 {
-			t.Fatalf("%s schema keys: labels=%d descriptions=%d, want 107 each", locale, len(labels), len(descriptions))
+		if len(labels) != 123 || len(descriptions) != 123 {
+			t.Fatalf("%s schema keys: labels=%d descriptions=%d, want 123 each", locale, len(labels), len(descriptions))
 		}
 		for key := range goFields {
 			if !labels[key] || !descriptions[key] {
