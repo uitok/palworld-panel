@@ -158,6 +158,7 @@ func (s *Server) registerContentRoutes(api *gin.RouterGroup) {
 	api.GET("/mods/workshop/auth/qr/status", Require(PermSecurityWrite), s.workshopQRStatus)
 	api.DELETE("/mods/workshop/auth/qr", Require(PermSecurityWrite), SameOriginWrite(), s.cancelWorkshopQR)
 	api.GET("/mods/workshop/search", s.searchWorkshopMods)
+	api.GET("/mods/workshop/preview", s.workshopPreview)
 	api.GET("/mods/workshop/:id", s.getWorkshopMod)
 	api.POST("/mods/workshop/:id/translate", Require(PermModsWrite), s.translateWorkshopMod)
 	api.POST("/mods/import/inspect", Require(PermModsWrite), s.inspectModImport)

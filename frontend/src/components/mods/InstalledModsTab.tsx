@@ -1,9 +1,10 @@
-import { FileArchive, Power, RefreshCw, Trash2 } from 'lucide-react';
+import { Power, RefreshCw, Trash2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import type { ModItem, PalDefenderStatus, WorkshopItem } from '../../types';
 import { useI18n, type Translator } from '../../i18n';
 import { DataTable } from '../ui/DataTable';
 import { StatusBadge } from '../ui/StatusBadge';
+import { WorkshopPreviewImage } from './WorkshopPreviewImage';
 
 interface InstalledModsTabProps {
   active: boolean;
@@ -243,6 +244,6 @@ const ModCard: React.FC<{
 
 const ModPreview: React.FC<{ mod: ModItem }> = ({ mod }) => (
   <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-slate-400">
-    {mod.preview_url ? <img src={mod.preview_url} alt="" className="h-full w-full object-cover" loading="lazy" /> : <FileArchive size={16} />}
+    <WorkshopPreviewImage src={mod.preview_url} className="h-full w-full object-cover" iconSize={16} />
   </div>
 );

@@ -1,14 +1,15 @@
 import { useI18n } from '../../i18n';
 import { useEffect, useState } from 'react';
-import { KeyRound, Languages, RefreshCw, Save } from 'lucide-react';
+import { AlertCircle, CheckCircle2, KeyRound, Languages, RefreshCw, Save } from 'lucide-react';
 import { getErrorMessage } from '../../api/client';
 import { aiTranslationApi } from '../../api/aiTranslation';
 import type { AITranslationConfig, AITranslationConfigUpdate } from '../../types';
 
-export const AITranslationPanel = ({ setMessage }: { setMessage: (message: string) => void }) => {
+export const AITranslationPanel = ({ setMessage: _setMessage }: { setMessage?: (message: string) => void }) => {
   const { t } = useI18n();
   const [aiConfig, setAIConfig] = useState<AITranslationConfig | null>(null);
   const [aiConfigLoading, setAIConfigLoading] = useState(true);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [aiBaseURL, setAIBaseURL] = useState('');
   const [aiModel, setAIModel] = useState('');
   const [aiAPIKey, setAIAPIKey] = useState('');
@@ -38,7 +39,7 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
         setClearAICustomHeaders(false);
       })
       .catch((error) => {
-        if (active) setMessage(getErrorMessage(error));
+        if (active) setFeedback({ kind: 'error', text: getErrorMessage(error) });
       })
       .finally(() => {
         if (active) setAIConfigLoading(false);
@@ -46,7 +47,7 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
     return () => {
       active = false;
     };
-  }, [setMessage]);
+  }, []);
 
   const aiUpdate = (): AITranslationConfigUpdate => {
     let customHeaders: Record<string, string> | undefined;
@@ -78,6 +79,7 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
 
   const saveAIConfig = async () => {
     setAIBusy(true);
+    setFeedback(null);
     try {
       const saved = await aiTranslationApi.updateConfig(aiUpdate());
       setAIConfig(saved);
@@ -90,9 +92,12 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
       setClearAIProxy(false);
       setAICustomHeaders('');
       setClearAICustomHeaders(false);
-      setMessage(saved.configured ? t('settingsComponents.aiConfigSaved') : t('settingsComponents.aiConfigPartiallySaved'));
+      setFeedback({
+        kind: 'success',
+        text: saved.configured ? t('settingsComponents.aiConfigSaved') : t('settingsComponents.aiConfigPartiallySaved'),
+      });
     } catch (error) {
-      setMessage(getErrorMessage(error));
+      setFeedback({ kind: 'error', text: getErrorMessage(error) });
     } finally {
       setAIBusy(false);
     }
@@ -100,11 +105,13 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
 
   const testAIConfig = async () => {
     setAIBusy(true);
+    setFeedback(null);
     try {
-      await aiTranslationApi.testConfig(aiUpdate());
-      setMessage(t('settingsComponents.aiConnectionPassed'));
+      const result = await aiTranslationApi.testConfig(aiUpdate());
+      const detail = result?.model ? ` (${result.model})` : '';
+      setFeedback({ kind: 'success', text: `${t('settingsComponents.aiConnectionPassed')}${detail}` });
     } catch (error) {
-      setMessage(getErrorMessage(error));
+      setFeedback({ kind: 'error', text: getErrorMessage(error) });
     } finally {
       setAIBusy(false);
     }
@@ -138,6 +145,20 @@ export const AITranslationPanel = ({ setMessage }: { setMessage: (message: strin
           </button>
         </div>
       </div>
+
+      {feedback && (
+        <div
+          role="status"
+          className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-semibold ${
+            feedback.kind === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : 'border-rose-200 bg-rose-50 text-rose-700'
+          }`}
+        >
+          {feedback.kind === 'success' ? <CheckCircle2 size={15} className="shrink-0" /> : <AlertCircle size={15} className="shrink-0" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
         <label className="flex flex-col gap-2 text-xs font-bold text-slate-600 md:col-span-2">

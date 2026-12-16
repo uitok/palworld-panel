@@ -1,18 +1,19 @@
 import { useI18n } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
-import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { getErrorMessage } from '../../api/client';
 import { authApi } from '../../api/auth';
 import { useServerStore } from '../../store/useServerStore';
 import type { DevelopmentKey } from '../../types';
 
-export const DevApiKeysPanel = ({ setMessage }: { setMessage: (message: string) => void }) => {
+export const DevApiKeysPanel = ({ setMessage: _setMessage }: { setMessage?: (message: string) => void }) => {
   const { t } = useI18n();
   const { session } = useServerStore();
   const [developmentKeys, setDevelopmentKeys] = useState<DevelopmentKey[]>([]);
   const [developmentKeyName, setDevelopmentKeyName] = useState(t('settingsComponents.devKeyDefaultName'));
   const [revealedDevelopmentKey, setRevealedDevelopmentKey] = useState('');
   const [developmentKeysBusy, setDevelopmentKeysBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const revision = useRef(0);
   const changedKeys = useRef(new Map<string, number>());
 
@@ -32,22 +33,23 @@ export const DevApiKeysPanel = ({ setMessage }: { setMessage: (message: string) 
         ]);
       })
       .catch((error) => {
-        if (active) setMessage(getErrorMessage(error));
+        if (active) setFeedback({ kind: 'error', text: getErrorMessage(error) });
       });
     return () => { active = false; };
-  }, [session, setMessage]);
+  }, [session]);
 
   const createDevelopmentKey = async () => {
     if (!developmentKeyName.trim()) return;
     setDevelopmentKeysBusy(true);
+    setFeedback(null);
     try {
       const key = await authApi.createKey(developmentKeyName.trim());
       changedKeys.current.set(key.id, ++revision.current);
       setRevealedDevelopmentKey(key.token || '');
       setDevelopmentKeys((current) => [key, ...current.filter((existing) => existing.id !== key.id)]);
-      setMessage(t('settingsComponents.devKeyCreated'));
+      setFeedback({ kind: 'success', text: t('settingsComponents.devKeyCreated') });
     } catch (error) {
-      setMessage(getErrorMessage(error));
+      setFeedback({ kind: 'error', text: getErrorMessage(error) });
     } finally {
       setDevelopmentKeysBusy(false);
     }
@@ -55,13 +57,14 @@ export const DevApiKeysPanel = ({ setMessage }: { setMessage: (message: string) 
 
   const revokeDevelopmentKey = async (id: string) => {
     setDevelopmentKeysBusy(true);
+    setFeedback(null);
     try {
       await authApi.revokeKey(id);
       changedKeys.current.set(id, ++revision.current);
       setDevelopmentKeys((current) => current.map((key) => key.id === id ? { ...key, revoked_at: new Date().toISOString() } : key));
-      setMessage(t('settingsComponents.devKeyRevoked'));
+      setFeedback({ kind: 'success', text: t('settingsComponents.devKeyRevoked') });
     } catch (error) {
-      setMessage(getErrorMessage(error));
+      setFeedback({ kind: 'error', text: getErrorMessage(error) });
     } finally {
       setDevelopmentKeysBusy(false);
     }
@@ -88,6 +91,20 @@ export const DevApiKeysPanel = ({ setMessage }: { setMessage: (message: string) 
           </button>
         </div>
       </div>
+
+      {feedback && (
+        <div
+          role="status"
+          className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-semibold ${
+            feedback.kind === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : 'border-rose-200 bg-rose-50 text-rose-700'
+          }`}
+        >
+          {feedback.kind === 'success' ? <CheckCircle2 size={15} className="shrink-0" /> : <AlertCircle size={15} className="shrink-0" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
 
       {revealedDevelopmentKey && (
         <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">

@@ -81,6 +81,17 @@ func (s *Server) searchWorkshopMods(c *gin.Context) {
 	ok(c, result)
 }
 
+func (s *Server) workshopPreview(c *gin.Context) {
+	data, contentType, err := s.mods.FetchWorkshopPreview(c.Request.Context(), c.Query("url"))
+	if err != nil {
+		failWorkshop(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, max-age=3600")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, contentType, data)
+}
+
 func (s *Server) getWorkshopMod(c *gin.Context) {
 	item, err := s.mods.WorkshopDetail(c.Request.Context(), c.Param("id"))
 	if err != nil {

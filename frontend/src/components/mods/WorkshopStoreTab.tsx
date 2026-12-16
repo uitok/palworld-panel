@@ -1,10 +1,11 @@
-import { FileArchive, Info, LogIn, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
+import { Info, LogIn, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import React from 'react';
 import type { WorkshopItem } from '../../types';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { StatusBadge } from '../ui/StatusBadge';
 import { WorkshopAuthModal } from './WorkshopAuthModal';
 import { TagList, WorkshopDrawer } from './WorkshopDrawer';
+import { WorkshopPreviewImage } from './WorkshopPreviewImage';
 import { formatNumber, formatWorkshopBytes } from './workshopFormat';
 import { localizeSteamAuthMessage } from './steamAuthMessage';
 import type { useWorkshopStore } from './useWorkshopStore';
@@ -193,13 +194,7 @@ const WorkshopCard: React.FC<{
   return (
   <article className="flex min-h-[360px] flex-col overflow-hidden rounded-lg border border-slate-100 bg-white shadow-sm">
     <div className="aspect-[16/9] bg-slate-100">
-      {item.preview_url ? (
-        <img src={item.preview_url} alt="" className="h-full w-full object-cover" loading="lazy" />
-      ) : (
-        <div className="flex h-full w-full items-center justify-center text-slate-300">
-          <FileArchive size={36} />
-        </div>
-      )}
+      <WorkshopPreviewImage src={item.preview_url} className="h-full w-full object-cover" iconSize={36} />
     </div>
     <div className="flex flex-1 flex-col gap-3 p-4">
       <div className="flex items-start justify-between gap-3">

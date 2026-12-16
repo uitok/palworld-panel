@@ -6,6 +6,7 @@ import { ModalPortal } from '../ui/ModalPortal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { useModalFocus } from '../ui/useModalFocus';
 import { formatNumber, formatSteamTime, formatWorkshopBytes } from './workshopFormat';
+import { WorkshopPreviewImage } from './WorkshopPreviewImage';
 
 export const WorkshopDrawer: React.FC<{
   item: WorkshopItem;
@@ -40,7 +41,11 @@ export const WorkshopDrawer: React.FC<{
           <X size={16} />
         </button>
       </div>
-      {item.preview_url && <img src={item.preview_url} alt="" className="aspect-[16/9] w-full object-cover" />}
+      {item.preview_url && (
+        <div className="aspect-[16/9] w-full shrink-0 bg-slate-100">
+          <WorkshopPreviewImage src={item.preview_url} className="h-full w-full object-cover" iconSize={40} />
+        </div>
+      )}
       <div className="flex flex-col gap-5 p-5">
         {loading && (
           <div className="text-xs font-semibold text-slate-400">

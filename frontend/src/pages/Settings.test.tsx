@@ -391,4 +391,18 @@ describe('Settings page', () => {
 	expect(await screen.findByText('两次输入的新密码不一致')).toBeInTheDocument();
 	expect(auxiliaryMocks.changePassword).not.toHaveBeenCalled();
   });
+
+  it('displays inline feedback inside the AI translation card for connection tests', async () => {
+    renderSettings();
+
+    const testButton = await screen.findByRole('button', { name: '连接测试' });
+    fireEvent.click(testButton);
+
+    expect(await screen.findByText(/AI 翻译连接测试通过 \(translate-model\)/)).toBeInTheDocument();
+
+    auxiliaryMocks.testAIConfig.mockRejectedValueOnce(new Error('upstream timeout'));
+    fireEvent.click(testButton);
+
+    expect(await screen.findByText('upstream timeout')).toBeInTheDocument();
+  });
 });

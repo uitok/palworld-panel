@@ -799,6 +799,8 @@ paths:
         '403': *error
   /mods/workshop/search:
     get: {operationId: searchWorkshop, tags: [content], x-palpanel-permission: read, responses: *readResponses}
+  /mods/workshop/preview:
+    get: {operationId: getWorkshopPreviewImage, tags: [content], x-palpanel-permission: read, responses: *readResponses}
   /mods/workshop/{id}:
     parameters: [*idParameter]
     get: {operationId: getWorkshopItem, tags: [content], x-palpanel-permission: read, responses: *readResponses}

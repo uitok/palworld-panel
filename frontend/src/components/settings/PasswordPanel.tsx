@@ -1,30 +1,32 @@
 import { useI18n } from '../../i18n';
 import { useState, type FormEvent } from 'react';
-import { AlertTriangle, KeyRound } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, KeyRound } from 'lucide-react';
 import { getErrorMessage } from '../../api/client';
 import { authApi } from '../../api/auth';
 import { useServerStore } from '../../store/useServerStore';
 
-export const PasswordPanel = ({ setMessage }: { setMessage: (message: string) => void }) => {
+export const PasswordPanel = ({ setMessage: _setMessage }: { setMessage?: (message: string) => void }) => {
   const { t } = useI18n();
   const { refreshAuthentication } = useServerStore();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const changePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setFeedback(null);
     if (!currentPassword) {
-      setMessage(t('settingsComponents.currentPasswordRequired'));
+      setFeedback({ kind: 'error', text: t('settingsComponents.currentPasswordRequired') });
       return;
     }
     if (newPassword.length < 12 || newPassword.length > 128) {
-      setMessage(t('settingsComponents.newPasswordLength'));
+      setFeedback({ kind: 'error', text: t('settingsComponents.newPasswordLength') });
       return;
     }
     if (newPassword !== confirmPassword) {
-      setMessage(t('settingsComponents.passwordMismatch'));
+      setFeedback({ kind: 'error', text: t('settingsComponents.passwordMismatch') });
       return;
     }
     setPasswordBusy(true);
@@ -35,7 +37,7 @@ export const PasswordPanel = ({ setMessage }: { setMessage: (message: string) =>
       setConfirmPassword('');
       await refreshAuthentication();
     } catch (error) {
-      setMessage(getErrorMessage(error));
+      setFeedback({ kind: 'error', text: getErrorMessage(error) });
     } finally {
       setPasswordBusy(false);
     }
@@ -50,6 +52,19 @@ export const PasswordPanel = ({ setMessage }: { setMessage: (message: string) =>
           <p className="mt-1 text-xs font-medium leading-relaxed text-slate-400">{t('settingsComponents.changeAdminPasswordHelp')}</p>
         </div>
       </div>
+      {feedback && (
+        <div
+          role="status"
+          className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-semibold ${
+            feedback.kind === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : 'border-rose-200 bg-rose-50 text-rose-700'
+          }`}
+        >
+          {feedback.kind === 'success' ? <CheckCircle2 size={15} className="shrink-0" /> : <AlertCircle size={15} className="shrink-0" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
       <form onSubmit={(event) => void changePassword(event)} className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
         <label className="flex flex-col gap-2 text-xs font-bold text-slate-600">
           {t('settingsComponents.currentPassword')}

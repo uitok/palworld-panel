@@ -107,6 +107,7 @@ func TestNewContractRoutes(t *testing.T) {
 		"GET /api/mods/workshop/auth/qr/status",
 		"DELETE /api/mods/workshop/auth/qr",
 		"GET /api/mods/workshop/search",
+		"GET /api/mods/workshop/preview",
 		"GET /api/mods/workshop/:id",
 		"POST /api/mods/workshop/:id/translate",
 		"GET /api/ai/translation/config",
