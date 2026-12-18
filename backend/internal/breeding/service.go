@@ -158,8 +158,21 @@ func (s *Service) Submit(ctx context.Context, subject string, input SubmitInput,
 		return db.Job{}, errors.New("target pal is required")
 	}
 	index, status, err := s.saveIndex.Current(ctx)
-	if err != nil || status.State != "ready" {
+	if err != nil {
 		return db.Job{}, fmt.Errorf("save index is not ready: %w", err)
+	}
+	if status.State == "stale" || status.State == "not_indexed" {
+		rebuiltIndex, rebuiltStatus, rebuildErr := s.saveIndex.Rebuild(ctx)
+		if rebuildErr == nil && rebuiltStatus.State == "ready" {
+			index, status = rebuiltIndex, rebuiltStatus
+		} else if status.State != "stale" {
+			if rebuildErr != nil {
+				return db.Job{}, fmt.Errorf("save index is not ready: %w", rebuildErr)
+			}
+			return db.Job{}, fmt.Errorf("save index is not ready (state: %s)", rebuiltStatus.State)
+		}
+	} else if status.State != "ready" {
+		return db.Job{}, fmt.Errorf("save index is not ready (state: %s)", status.State)
 	}
 	owned := make([]map[string]any, 0, len(index.Pals))
 	for _, pal := range index.Pals {
