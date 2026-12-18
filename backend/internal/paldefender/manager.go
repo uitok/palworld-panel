@@ -656,10 +656,19 @@ func BalancedPreset() map[string]any {
 
 func (m Manager) installJob(ctx context.Context, typ, message string) (db.Job, error) {
 	return m.jobs.Submit(ctx, jobs.ClassLifecycle, typ, message, func(jobCtx context.Context, jobID string) {
-		m.update(jobID, "running", 5, "checking Palworld state and UE4SS dependency", "")
+		m.update(jobID, "running", 5, "checking Palworld server state", "")
+		if err := m.ensureGameStopped(jobCtx); err != nil {
+			m.update(jobID, "failed", 5, err.Error(), err.Error())
+			return
+		}
+		m.update(jobID, "running", 10, "checking UE4SS dependency", "")
 		if _, err := m.ensureUE4SS(jobCtx); err != nil {
 			status := m.UE4SSStatus()
-			m.update(jobID, "failed", 5, "UE4SS dependency stage failed: "+status.State, err.Error())
+			msg := "UE4SS dependency stage failed: " + err.Error()
+			if status.State != "" && status.State != UE4SSFailed {
+				msg = "UE4SS dependency stage failed (" + status.State + "): " + err.Error()
+			}
+			m.update(jobID, "failed", 10, msg, err.Error())
 			return
 		}
 		m.update(jobID, "running", 35, "UE4SS verified; fetching latest PalDefender release", "")
